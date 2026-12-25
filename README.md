@@ -7,11 +7,28 @@
 - **Go 原生实现**：EMF 文件头、记录解析、设备上下文和图形记录处理由 Go 实现。
 - **无需 cgo**：不调用 C/C++ 代码或平台原生动态库。
 - **记录解析与回放**：支持读取 EMF 记录，并通过绘制设备进行图形回放。
-- **图像输出**：提供栅格图像输出；同时保留 SVG 矢量输出适配接口。
+- **SVG 矢量输出适配**：源码包含 SVG 输出接口，具体独立使用状态见下文。
 
-> **关于 SVG 与独立模块的说明**
->
-> 源码中提供了 `RenderToSVG(data, maxW, maxH)` 和 `PlayOnDevice(...)` SVG/绘制设备适配接口。不过当前适配实现引用了宿主项目的 `penpilot/render` 包，因此它还不是一个可在任意 Go 项目中直接调用的完全独立 SVG 后端。独立化该适配层是后续工作；请勿将其误认为不需要任何宿主渲染接口的独立 SVG 编码器。
+## SVG 矢量输出
+
+源码提供以下 SVG/绘制设备接口：
+
+- `RenderToSVG(data, maxW, maxH) ([]byte, error)`：将 EMF 回放为 SVG 字节。
+- `PlayOnDevice(data, dev, maxW, maxH) error`：将 EMF 回放到已打开页面的绘制设备。
+
+调用形式：
+
+```go
+svg, err := emf.RenderToSVG(data, 1024, 1024)
+if err != nil {
+    return err
+}
+if err := os.WriteFile("output.svg", svg, 0644); err != nil {
+    return err
+}
+```
+
+**重要：当前独立模块的 SVG/栅格渲染代码仍引用宿主项目的 `penpilot/render` 包。** 因此上述接口目前是宿主工程中的渲染适配能力，尚不能作为一个完全独立、开箱即用的 Go module API 使用。要让 `go get github.com/jilieryuyi/go-emf` 后可独立编译和调用，需要先将渲染适配层从宿主包解耦。这里明确记录该限制，避免把源码中存在接口误写成独立模块已完成集成。
 
 ## 安装
 
@@ -19,48 +36,7 @@
 go get github.com/jilieryuyi/go-emf
 ```
 
-## 解析 EMF
-
-```go
-package main
-
-import (
-    "fmt"
-    "os"
-
-    emf "github.com/jilieryuyi/go-emf"
-)
-
-func main() {
-    data, err := os.ReadFile("sample.emf")
-    if err != nil {
-        panic(err)
-    }
-
-    doc, err := emf.Parse(data, nil)
-    if err != nil {
-        panic(err)
-    }
-
-    fmt.Printf("Parsed EMF: %+v\\n", doc)
-}
-```
-
-## SVG 矢量输出接口
-
-当应用环境提供项目的 `penpilot/render` 渲染适配包时，可使用现有 SVG 输出接口：
-
-```go
-svg, err := emf.RenderToSVG(data, 1024, 1024)
-if err != nil {
-    panic(err)
-}
-if err := os.WriteFile("output.svg", svg, 0644); err != nil {
-    panic(err)
-}
-```
-
-该接口输出 SVG 字节；宽、高参数用于限制输出尺寸。注意：此接口当前依赖宿主项目的渲染适配实现，尚未达到独立模块开箱即用的状态。
+> 当前版本的渲染相关源码仍有宿主包依赖；独立使用前请先确认该依赖已在你的构建环境中解决。
 
 ## English
 
@@ -71,11 +47,28 @@ if err := os.WriteFile("output.svg", svg, 0644); err != nil {
 - **Native Go implementation**: EMF headers, record parsing, device context, and drawing-record processing are implemented in Go.
 - **No cgo**: It does not call C/C++ code or platform-native shared libraries.
 - **Record parsing and playback**: Parses EMF records and replays drawing operations through a device interface.
-- **Image output**: Provides raster image output and retains an SVG vector-output adapter API.
+- **SVG vector-output adapter**: The source includes an SVG output API; see the standalone-integration status below.
 
-> **SVG and standalone-module status**
->
-> The source provides `RenderToSVG(data, maxW, maxH)` and `PlayOnDevice(...)` rendering adapter APIs. However, the current adapter imports the host application's `penpilot/render` package. It is therefore not yet a fully standalone SVG backend that can be called from an arbitrary Go module without the host rendering package. Decoupling this adapter remains follow-up work.
+### SVG vector output
+
+The source provides these SVG/rendering APIs:
+
+- `RenderToSVG(data, maxW, maxH) ([]byte, error)`: replays an EMF and returns SVG bytes.
+- `PlayOnDevice(data, dev, maxW, maxH) error`: replays an EMF onto an already-open drawing device page.
+
+Usage:
+
+```go
+svg, err := emf.RenderToSVG(data, 1024, 1024)
+if err != nil {
+    return err
+}
+if err := os.WriteFile("output.svg", svg, 0644); err != nil {
+    return err
+}
+```
+
+**Important: the current standalone module's SVG and raster rendering source still imports the host application's `penpilot/render` package.** These APIs therefore represent rendering-adapter functionality in the host application, not a fully standalone, ready-to-use Go module API yet. Before consumers can independently build and call the package after `go get github.com/jilieryuyi/go-emf`, the rendering adapter must be decoupled from the host package. This limitation is stated explicitly so the presence of the API in source is not mistaken for completed standalone integration.
 
 ### Installation
 
@@ -83,45 +76,4 @@ if err := os.WriteFile("output.svg", svg, 0644); err != nil {
 go get github.com/jilieryuyi/go-emf
 ```
 
-### Parse an EMF file
-
-```go
-package main
-
-import (
-    "fmt"
-    "os"
-
-    emf "github.com/jilieryuyi/go-emf"
-)
-
-func main() {
-    data, err := os.ReadFile("sample.emf")
-    if err != nil {
-        panic(err)
-    }
-
-    doc, err := emf.Parse(data, nil)
-    if err != nil {
-        panic(err)
-    }
-
-    fmt.Printf("Parsed EMF: %+v\\n", doc)
-}
-```
-
-### SVG vector output API
-
-In an application environment that provides the project's `penpilot/render` adapter package, the existing SVG API can be used:
-
-```go
-svg, err := emf.RenderToSVG(data, 1024, 1024)
-if err != nil {
-    panic(err)
-}
-if err := os.WriteFile("output.svg", svg, 0644); err != nil {
-    panic(err)
-}
-```
-
-The function returns SVG bytes and accepts maximum output dimensions. **The current adapter still depends on the host rendering package and is not yet standalone out of the box.**
+> Rendering-related source in the current revision still has a host-package dependency. Verify that dependency is resolved in your build environment before standalone use.
