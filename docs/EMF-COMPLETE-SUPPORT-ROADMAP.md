@@ -1,0 +1,590 @@
+# go-emf 完整协议支持开发计划
+
+> 状态：规划基线（2026-12-26）
+>
+> 目标：将 `github.com/jilieryuyi/go-emf` 建设为独立、跨平台、纯 Go 的 EMF 引擎，以 Microsoft [MS-EMF] 和配套 [MS-EMFPLUS] 规范为协议依据，最终达到定义范围内 **100% 记录类型覆盖、字段级解析验证、状态语义正确、可执行绘制语义完整、可回归验证**。
+>
+> 本文是持续更新的工程路线图，不代表下列功能已经实现。每个阶段必须以代码、测试和验收证据关闭。
+
+## 1. 目标与完成定义
+
+### 1.1 总体目标
+
+1. 完整读取并验证 EMF 文件头、记录流、记录边界、记录数量、EOF、句柄表及所有规范定义的数据结构。
+2. 覆盖 MS-EMF 规范定义的全部记录类型（包括状态记录、对象记录、绘图记录、位图记录、文本记录、色彩管理、注释和扩展记录）。
+3. 正确维护 GDI 设备上下文（DC）、对象句柄、保存/恢复栈、映射模式、坐标变换、裁剪区域、路径和绘制状态。
+4. 对每种有视觉或状态语义的记录执行规范定义的行为；不得把未实现的记录静默忽略并报告成功。
+5. 完整支持位图/DIB、ROP、AlphaBlend、TransparentBlt、渐变、调色板、字体与文本布局等复杂语义。
+6. 独立实现 EMF+ 解析和回放（按 MS-EMFPLUS 单独建立记录矩阵），正确处理 EMF+ only、dual、兼容 EMF 记录及其组合。
+7. 提供 renderer-neutral 的核心 API；SVG、栅格及宿主适配器与协议解析核心解耦。
+8. 在 Windows、Linux、macOS 上使用纯 Go 构建和测试；系统 GDI 只能作为可选对照 oracle，不得成为核心正确性的必要条件。
+9. 建立规范条款—记录类型—解析器—执行器—测试样本的可追踪矩阵，所有定义范围项目均有通过证据。
+
+### 1.2 “100% 支持”的验收定义
+
+只有同时满足以下条件，才可对外宣称 100% 支持：
+
+- **类型覆盖 100%**：规范定义的每一种 EMR/EMF+ Record 均登记在覆盖矩阵中，具有明确处理策略和自动化测试。
+- **结构覆盖 100%**：每个记录的固定字段、可变长度数组、偏移/长度对、对齐要求、保留字段和边界约束均被解析或验证。
+- **语义覆盖 100%**：所有状态变更、对象操作和绘图行为均按规范执行；有意忽略的记录必须有规范依据，且仍验证结构与状态副作用。
+- **错误覆盖完整**：畸形输入返回可定位错误，不得静默截断、越界、panic 或部分成功。
+- **组合覆盖**：不仅单条记录测试，还要验证记录序列、对象选择/删除、SaveDC/RestoreDC、裁剪、变换、路径、混合模式和 EMF/EMF+ 交互。
+- **视觉回归**：规范样例和真实文件集的输出有基准图像或可解释差异；差异阈值、字体环境和渲染器配置固定。
+- **独立性**：核心模块不依赖 `penpilot/render`、Windows GDI 或其他宿主应用私有包。
+- **跨平台**：目标平台构建、单元测试、模糊测试语料回归均通过。
+
+> “认识某个记录编号”不等于“支持该记录”。“不绘制”也不总是错误：规范定义为无视觉效果的记录可采用显式 no-op，但必须解析其结构、验证约束并执行其状态语义（若有）。
+
+### 1.3 规范范围与边界
+
+- 主协议：MS-EMF（Enhanced Metafile Format）。
+- 扩展协议：MS-EMFPLUS（Enhanced Metafile Plus），单独建模、单独统计，不把 EMF+ Comment 的存在检测当成 EMF+ 支持。
+- 文件容器、外部图像编解码器、字体文件解析和颜色配置文件解析可通过可插拔接口实现；接口必须定义错误、资源限制和确定性行为。
+- 对规范保留编号、未来扩展记录和厂商私有 Comment：保证安全识别、长度校验、原始数据保留及可配置兼容策略；不虚构其未知语义。此项不计入已发布规范记录的语义覆盖率，但必须进入前向兼容测试。
+- 参考规范的具体版本、勘误和章节号应在每个子任务开工时记录到覆盖矩阵，避免只依赖记忆或二手资料。
+
+## 2. 当前基线（2026-12-26 源码审阅）
+
+以下是规划起点，不是完整审计结论：
+
+| 子系统 | 当前观察 | 目标 |
+|---|---|---|
+| 文件识别/头部 | 有 EMF 识别和部分头字段读取 | 完整头结构、签名、版本、字节数、记录数、句柄数、描述串、像素格式/EOF 偏移等校验 |
+| 记录流 | Play 按 Size 迭代；非法 size/越界时 break，最终仍返回 nil | 严格记录边界、EOF、计数和偏移验证；错误可定位 |
+| EMR 分发 | `records.go` 有大量记录常量；`playRecord` 只实现其中一部分 | 每种规范记录显式分类、解析、执行或规范允许的 no-op |
+| DC 状态 | 已有映射、颜色、部分变换、Save/Restore、对象等 | 完整 GDI DC 状态、精确栈语义及所有状态记录 |
+| 图元与路径 | 常见线、多边形、椭圆、矩形和部分路径 | 完整曲线、PolyDraw、区域、路径变换/展宽/裁剪等 |
+| 位图 | 已有部分 DIB、StretchDIBits、BitBlt/PatBlt | 完整 DIB 变体、全部相关 blit、ROP3/ROP4、Alpha/透明、掩码与渐变 |
+| 文本 | 有 ExtTextOutA/W 基础实现 | 字符集、字体映射、对齐、间距、dx/PDY、裁剪/不透明矩形、布局和转义完整 |
+| 色彩管理/调色板 | 未见完整处理链 | ICM、颜色空间、配置文件、调色板生命周期及相关记录 |
+| EMF+ | 当前主要识别 Comment 标识；纯 Go 解码未实现 | 独立完整解析器、对象表、状态、绘图、图像、文本、路径、变换及 dual 模式 |
+| 渲染 API | Device 接口含内部 DC；渲染代码仍依赖宿主 `penpilot/render` | 公开 renderer-neutral API 和独立 SVG/栅格后端 |
+| 测试 | 有若干测试文件 | 规范矩阵测试、畸形输入、模糊测试、跨平台和真实文件回归 |
+
+## 3. 技术路线与架构原则
+
+### 3.1 分层架构
+
+建议逐步收敛为以下层次，迁移期间保留必要兼容 API：
+
+1. **container / parser**：文件头、记录流、偏移、长度、校验和/版本信息（若规范定义）、安全资源限制。
+2. **record schema**：每个 EMR/EMF+ 记录的独立结构解析器；解析结果不直接绘制。
+3. **semantic interpreter**：按序执行记录，管理 DC、句柄对象、路径、区域、坐标空间和协议状态。
+4. **display list / drawing model**：将语义转换为平台无关绘制命令，保留混合、裁剪、变换和图层语义。
+5. **renderer interfaces**：SVG、栅格及外部 renderer 实现；不得反向依赖宿主私有包。
+6. **adapters**：`penpilot` 等宿主集成独立放置，不能成为核心 module 的编译依赖。
+7. **EMF+ interpreter**：作为并列解释器，通过明确的 EMF Comment/dual-stream 协调层接入。
+
+### 3.2 关键工程约束
+
+- 解析阶段与绘制阶段分离；解析结构不能因 Device 为 nil 而跳过验证。
+- 所有偏移/长度使用安全算术，先检查溢出再切片；为记录大小、句柄数、数组数量、图像尺寸设资源上限。
+- 每条记录拥有统一的 RecordContext（记录类型、绝对偏移、记录序号、原始字节、版本/协议模式）。
+- 解析器返回明确错误；执行器返回错误或诊断，不再用静默 return 隐藏畸形记录。
+- 对不支持的语义返回可识别的 UnsupportedFeature/UnsupportedRecord 错误或诊断，提供严格模式和显式兼容模式；默认行为不能伪报成功。
+- 句柄表严格区分对象类型、创建、选择、删除、stock object、无效句柄和生命周期。
+- 保存/恢复 DC 必须复制规范要求的全部状态，避免浅拷贝共享可变对象。
+- 坐标转换、矩阵乘法顺序、整数舍入、负宽高、单位换算统一实现并测试。
+- 核心 API 只依赖标准库及经过审查的通用小依赖；避免引入平台限定实现。
+- 不为追求覆盖率而牺牲可读性：每一类记录按规范语义实现共享 helper，避免巨大 switch 内重复解析。
+
+## 4. 分阶段开发计划
+
+阶段按依赖顺序推进；可并行的规范研究、样本收集和测试建设可交错开展。每个阶段完成后更新第 5 节矩阵及本节状态。
+
+### P0 — 规范基线、覆盖矩阵和质量门禁
+
+**目标：** 建立可追踪的完整范围，确保后续没有遗漏。
+
+任务：
+- [ ] 固定 MS-EMF、MS-EMFPLUS 规范版本和勘误基线，记录章节、字段结构、语义和约束。
+- [ ] 从规范枚举自动/人工双重核对全部 EMR RecordType，不以当前 `records.go` 常量作为唯一清单。
+- [ ] 为每种记录登记：编号、名称、章节、最小/固定长度、可变字段、偏移规则、状态副作用、绘图副作用、处理等级、实现文件、测试文件。
+- [ ] 对所有记录分类：文件/控制、DC 状态、对象/句柄、路径/图元、区域/裁剪、位图/ROP、文本/字体、色彩/调色板、注释/扩展、保留/未知。
+- [ ] 建立覆盖率统计工具，分别统计结构解析、语义执行、自动测试，不允许单一数字掩盖短板。
+- [ ] 建立统一错误类型和诊断等级（malformed、unsupported、resource limit、compatibility warning）。
+- [ ] 收集微软规范样例、公开 EMF 文件、办公文档嵌入样本和跨平台 golden corpus；记录来源、授权和预期输出。
+- [ ] 建立 fuzz、race、跨平台构建和最小回归 CI。
+
+验收：
+- 覆盖矩阵包含规范枚举中的全部记录，数量由规范基线自动校验。
+- 所有记录均有明确状态，未实现项不得留空。
+- 新增记录常量或规范清单变更时，CI 能发现矩阵未登记项。
+
+### P1 — 文件结构、记录流和安全解析
+
+**目标：** 任何合法 EMF 文件都能完整、安全解析；任何非法结构都能准确失败。
+
+任务：
+- [ ] 完整解析 EMR_HEADER 的所有字段，包括 Header、描述字符串、可选像素格式/开放 GL 数据及其偏移长度关系。
+- [ ] 验证 Signature、Version、nBytes、nRecords、nHandles、Bounds、Frame、Device、Millimeters、Micrometers 等字段之间的一致性。
+- [ ] 完整解析 EMR_EOF 及 palette entries、偏移/长度和 EOF 位置约束。
+- [ ] 统一记录迭代器：记录头、Size 最小值、DWORD 对齐、边界、记录计数、EOF 必须性/位置规则。
+- [ ] 所有可变数组、字符串、DIB、Comment 数据都执行整数溢出、范围、对齐、重叠/别名及资源上限检查。
+- [ ] 明确支持合法的尾随数据/兼容情形，非法尾随数据产生诊断或错误。
+- [ ] 提供 Parse/Validate/Iterate API，解析与回放可以独立使用。
+- [ ] 将当前 Play 遇到非法 size/越界时静默 break 的行为改为可定位错误；确保 endPlayback 在错误路径也安全执行。
+- [ ] 为畸形输入建立稳定错误偏移、记录序号、记录类型信息。
+
+测试：
+- [ ] 最短头、截断头、错误签名、错误版本、非法 nBytes/nRecords/nHandles。
+- [ ] 记录 size 为 0、1、7、8、非对齐、超文件尾、整数溢出。
+- [ ] 缺失/重复/过早 EOF，EOF 偏移错误，记录数不匹配。
+- [ ] 每个偏移长度字段的负面测试、边界刚好合法测试。
+- [ ] fuzz 头部、单条记录和完整记录流；确保无 panic、无超限分配。
+
+### P2 — DC、坐标变换、对象和状态记录完整实现
+
+**目标：** 后续图形记录在正确的 GDI 状态下执行。
+
+任务：
+- [ ] 完整实现所有映射模式及窗口/视口原点、范围、比例变换。
+- [ ] 完整实现 World Transform 的初始化、设置、左右乘、身份矩阵及矩阵顺序。
+- [ ] 实现 GraphicsMode、Layout、ArcDirection、MiterLimit、BrushOrigin、MapperFlags、ColorAdjustment 等状态。
+- [ ] 完整实现背景/文本颜色、背景模式、填充模式、ROP2、StretchBltMode、TextAlign、TextJustification 等状态。
+- [ ] 实现 DC Save/Restore 的正负索引规则和所有状态成员的正确复制/恢复。
+- [ ] 完整实现句柄表上限、句柄复用、stock object、创建/选择/删除合法性。
+- [ ] 实现 Pen、Brush、Font、Palette、ColorSpace、Region 等对象类型和生命周期。
+- [ ] 明确状态记录的合法顺序、默认值和无效参数处理。
+
+测试：
+- [ ] 每条状态记录单测（输入字段、状态变化、非法参数）。
+- [ ] SaveDC/RestoreDC 嵌套、正负索引、跨对象/路径状态恢复。
+- [ ] 句柄创建—选择—删除—复用和非法句柄序列。
+- [ ] 变换组合顺序、各映射模式、负范围、零分母和精度边界。
+
+### P3 — 几何图元、路径、区域与裁剪
+
+**目标：** 所有矢量绘制记录和路径状态语义完整。
+
+任务：
+- [ ] 覆盖所有 32-bit/16-bit PolyBezier、Polygon、Polyline、To、PolyPoly 变体。
+- [ ] 实现 EMR_POLYDRAW/EMR_POLYDRAW16 的点类型与起始/结束标志语义。
+- [ ] 完整实现 Arc、ArcTo、AngleArc、Chord、Pie、方向、当前点更新和路径内行为。
+- [ ] 完整实现 Begin/End/Abort/Close、FlattenPath、WidenPath、FillPath、StrokePath、StrokeAndFillPath、SelectClipPath。
+- [ ] 统一 Path 数据模型，支持曲线、闭合子路径、填充规则、变换、裁剪和路径边界。
+- [ ] 实现 Region 创建/组合/填充/框架/反转/绘制与删除。
+- [ ] 实现 Intersect/Exclude/Offset/SetMeta/ExtSelectClipRgn 等全部裁剪操作和组合模式。
+- [ ] 完整实现线帽、线连接、虚线、几何画笔、画刷图案、hatch、brush origin 和 miter。
+- [ ] 处理空图元、重复点、极大坐标、退化矩形、反向矩形和精确舍入规则。
+
+测试：
+- [ ] 每条记录有结构和语义测试。
+- [ ] 路径操作序列测试、复杂曲线、裁剪交并差组合测试。
+- [ ] 16-bit/32-bit 对应记录输出一致性测试。
+- [ ] golden SVG/栅格样例和边界坐标测试。
+
+### P4 — DIB、位图传输、ROP 与高级合成
+
+**目标：** 所有位图记录按规范正确解码和合成，不以“能显示图片”作为完成。
+
+任务：
+- [ ] 完整支持 BITMAPINFOHEADER 及规范覆盖的后续 DIB header 变体。
+- [ ] 支持 1/2/4/8/16/24/32 bpp、索引色/真彩色、调色板、bitfields、alpha mask、行跨度、bottom-up/top-down。
+- [ ] 处理压缩格式、RLE、色彩表、掩码、像素偏移和截断错误。
+- [ ] 完整实现 CreateDIBPatternBrush、MonoBrush、PatternBrush 和所有位图画刷路径。
+- [ ] 实现 BITBLT、STRETCHBLT、MASKBLT、PLGBLT、SETDIBITSTODEVICE、STRETCHDIBITS 的全部字段与操作语义。
+- [ ] 实现 ROP3/ROP4 真值表运算，区分源、目标、画刷、掩码；删除当前对未知 ROP 退化为画刷覆盖的近似行为。
+- [ ] 实现 AlphaBlend、TransparentBlt 的 AlphaFormat、BlendFunction、透明色、预乘 alpha 等规则。
+- [ ] 实现 GradientFill 的矩形/三角形模式、顶点颜色插值及边界规则。
+- [ ] 实现所有涉及位图的源/目标坐标、裁剪、镜像、负尺寸和拉伸模式。
+- [ ] 资源限制：图像最大宽高、总像素、解压后字节数和累计内存。
+
+测试：
+- [ ] 每种 DIB header、bpp、压缩和方向的 fixture。
+- [ ] ROP3/ROP4 真值表穷举或等价属性测试。
+- [ ] AlphaBlend/TransparentBlt 边缘 alpha 与颜色空间测试。
+- [ ] 多源/掩码/裁剪/拉伸组合测试。
+- [ ] 恶意尺寸、解压炸弹、溢出和截断 fuzz。
+
+### P5 — 文本、字体与字符布局
+
+**目标：** 正确执行 EMF 的文本输出和字体状态，不只解码 UTF-16 字符串。
+
+任务：
+- [ ] 完整实现 EXTCREATEFONTINDIRECTW 及字体对象字段。
+- [ ] 实现 EXTTEXTOUTA/W 全部选项：字符串偏移、字符数、矩形、ETO 标志、dx/PDY、字体方向、对齐和当前点更新。
+- [ ] 支持 POLYTEXTOUTA/W 多段文本输出及各段独立选项/间距。
+- [ ] 支持 SMALLTEXTOUT 的标志、矩形、字符编码及紧凑布局。
+- [ ] 实现字体映射、字体替代策略、字符集/代码页、ANSI 解码和 UTF-16 错误处理。
+- [ ] 实现字符额外间距、字距、基线、水平/垂直字体方向、 escapement/orientation、weight/italic/underline/strikeout。
+- [ ] 正确实现 ETO_OPAQUE、ETO_CLIPPED、ETO_GLYPH_INDEX、ETO_RTLREADING、ETO_PDY 等选项。
+- [ ] 明确字体度量接口，分离布局与 renderer 字体绘制；固定字体 fallback 和测试环境。
+- [ ] 覆盖文本颜色/背景色、文本对齐、更新当前位置、裁剪和映射变换的组合。
+
+测试：
+- [ ] A/W 编码、多语言、代理项、非法序列、空字符串。
+- [ ] dx 与 PDY、负间距、旋转/倾斜字体、对齐模式组合。
+- [ ] 多段 PolyTextOut、Opaque/Clipped、RTL、GlyphIndex。
+- [ ] 固定测试字体下的文本布局 golden tests；无字体时验证确定性 fallback。
+
+### P6 — 调色板、色彩管理、颜色空间和其他记录
+
+**目标：** 补齐非主流但规范定义的协议语义，避免剩余记录成为永久黑洞。
+
+任务：
+- [ ] Create/Select/Set/Resize/Realize Palette 及 PaletteEntries 生命周期和颜色映射。
+- [ ] ICMODE、ColorAdjustment、ColorSpace A/W 创建/选择/删除及关联对象。
+- [ ] ICM Profile A/W 的偏移长度、配置文件字节和链接/嵌入模式。
+- [ ] ColorMatchToTargetW、ColorCorrectPalette、SetLinkedUFIs、ForceUFI Mapping 等记录的完整字段和语义。
+- [ ] PixelFormat、OpenGL/GLS 记录、Escape/NamedEscape/DrawEscape/ExtEscape 的规范处理策略。
+- [ ] 对设备相关、驱动相关或平台专属操作提供明确可插拔接口；无后端时报告 unsupported，而不是静默假成功。
+- [ ] 对规范要求忽略的保留/元数据记录执行结构校验并登记 no-op 原因。
+- [ ] 对 Comment 解析应用程序标识、公开注释、私有注释、压缩/嵌入数据和 EMF+ 数据。
+
+测试：
+- [ ] 每个记录结构解析、状态影响或 no-op 依据测试。
+- [ ] Palette/ColorSpace 对象生命周期和 Save/Restore 组合。
+- [ ] Profile 偏移、长度、编码、缺失/错误配置文件。
+- [ ] Escape/GLS 在有/无后端下的明确结果。
+
+### P7 — EMF+ 协议完整实现与 EMF/EMF+ 组合
+
+**目标：** 完整支持 MS-EMFPLUS 定义范围，并正确处理嵌入 EMF 的各种模式。
+
+任务：
+- [ ] 建立 EMF+ Comment record parser：标识、版本、记录头、类型、标志、大小、数据大小和对齐。
+- [ ] 实现 EMF+ Header、EndOfFile、GetDC 及 dual/only 模式状态机。
+- [ ] 建立 EMF+ 对象表：Brush、Pen、Path、Region、Image、Font、StringFormat、ImageAttributes、CustomLineCap 等规范对象。
+- [ ] 实现 Save/Restore、BeginContainer/EndContainer、SetWorldTransform/Multiply/Reset/Translate/Scale/Rotate 等状态与变换记录。
+- [ ] 实现 FillRects、DrawRects、FillPolygon、DrawLines、FillEllipse、DrawEllipse、FillPie、DrawPie、DrawArc、DrawBezier、DrawBeziers、DrawCurve、DrawClosedCurve、FillClosedCurve、FillPath、DrawPath、FillRegion、DrawImage、DrawString、DrawDriverString 等绘制记录。
+- [ ] 实现图像属性、裁剪、合成模式、插值模式、像素偏移、单位、页面变换、文本渲染提示和抗锯齿状态。
+- [ ] 实现压缩/未压缩图像数据、DPI、像素格式和资源边界。
+- [ ] 实现 EMF+ dual 模式中 GetDC 与后续 EMF 记录的协调，保证状态切换和输出顺序正确。
+- [ ] 处理未知 EMF+ 记录、保留标志和版本兼容；不能破坏后续记录同步。
+- [ ] 移除对 Windows GDI fallback 的正确性依赖；可保留为可选对照测试工具。
+
+测试：
+- [ ] 每种 EMF+ RecordType 和对象类型结构/语义测试。
+- [ ] EMF+ only、dual、GetDC 切换、嵌套状态和对象生命周期。
+- [ ] 图片、文字、路径、渐变、透明度、裁剪及变换 golden tests。
+- [ ] Windows/Linux/macOS 相同输入输出的可重复性测试。
+
+### P8 — 核心独立化、渲染器和公共 API
+
+**目标：** 将 go-emf 做成消费者可独立安装和复用的模块。
+
+任务：
+- [ ] 从核心包移除 `penpilot/render` 直接依赖（当前 `device_render.go`、`raster.go` 等是重点审计对象）。
+- [ ] 设计公开、稳定的 Renderer/Canvas/Path/Text/Image/State 接口，不暴露内部 `deviceContext`。
+- [ ] 将 EMF 解析、语义解释、display list 与 SVG/raster 后端分离。
+- [ ] 提供独立 SVG 后端和纯 Go 栅格后端；如引入第三方库，评估许可证、跨平台、色彩和字体行为。
+- [ ] 定义 ParseOptions、PlaybackOptions、Limits、Diagnostics、StrictMode、UnsupportedPolicy。
+- [ ] 提供 Validate、Inspect、Records、Replay、RenderSVG、RenderImage 等清晰 API（具体签名以兼容性评审为准）。
+- [ ] 保留已有导出 API 的兼容包装层，并提供迁移说明和弃用周期。
+- [ ] 设计 context cancellation、并发安全、重复回放、资源释放和错误语义。
+- [ ] 更新 README、示例、GoDoc、版本策略和独立消费者集成测试。
+
+测试：
+- [ ] 独立临时 Go module 执行 `go get`、`go test`、SVG/PNG 示例。
+- [ ] 确认依赖图无 `penpilot` 私有模块、Windows syscall 或 cgo 必需依赖。
+- [ ] 对外 API 示例在 CI 中编译运行。
+- [ ] 旧 API 兼容性测试和宿主项目迁移回归。
+
+### P9 — 规范符合性、差分验证与发布验收
+
+**目标：** 用证据关闭 100% 支持目标。
+
+任务：
+- [ ] 对覆盖矩阵每项执行最终审查：字段、约束、状态、副作用、错误行为和测试均可追踪。
+- [ ] 建立 MS-EMF/MS-EMFPLUS 记录级测试覆盖报表，逐项链接测试。
+- [ ] 用 Windows GDI/其他可信实现作为差分 oracle（仅在可用环境），把差异归类为规范歧义、字体差异、renderer 差异或实现 bug。
+- [ ] 对公开样本集、真实 Office/图表/工程图/设计软件文件执行批量回归。
+- [ ] 对 SVG 和栅格输出分别检查结构差异与像素差异。
+- [ ] 完成 fuzz corpus、长期 fuzz、崩溃/超时/内存上限回归。
+- [ ] 完成 Linux、Windows、macOS 的构建和测试；Windows fallback 不得成为必要路径。
+- [ ] 完成安全审查、性能基准、内存基准和 API 稳定性审查。
+- [ ] 更新支持声明：逐项公布 EMF/EMF+ 覆盖情况、限制、已知差异和测试证据。
+- [ ] 只有矩阵全部达到验收标准后才标记 100%；否则按真实数据报告百分比和未完成项。
+
+发布门槛：
+- [ ] 规范定义 EMR 结构解析覆盖率 100%。
+- [ ] 规范定义 EMR 语义处理覆盖率 100%（包括有依据的 no-op）。
+- [ ] EMF+ 定义范围记录/对象覆盖率 100%。
+- [ ] 记录级自动测试覆盖率 100%，序列/组合测试覆盖关键状态交互。
+- [ ] 所有 fuzz、跨平台、独立模块和真实文件回归门禁通过。
+- [ ] 无未声明的静默忽略、近似降级或宿主依赖。
+
+## 5. EMR 记录覆盖矩阵
+
+本矩阵先按规范记录类别列出当前代码常量对应的已知记录。它是审计工作表；P0 阶段必须逐条对照选定版本的 MS-EMF 枚举，补齐章节、字段长度、语义和测试链接。当前状态统一为“待逐项审计”，不得推断为已支持。
+
+状态定义：
+- `未审计`：尚未基于规范与代码/测试完成逐项核验。
+- `结构完成`：完整字段解析和约束校验通过。
+- `语义完成`：状态/绘制语义通过。
+- `测试完成`：独立测试、序列测试和必要 golden/fuzz 测试通过。
+- `规范 no-op`：规范允许无可观察效果，仍须解析校验并证明无状态副作用。
+- `不支持`：存在明确功能缺口；严格模式必须报告。
+
+### 5.1 文件、控制、状态与对象
+
+| 记录 | 类型 | 主要工作 |
+|---|---:|---|
+| EMR_HEADER | 1 | 完整文件头及可选字段 |
+| EMR_EOF | 14 | EOF、palette entries、偏移/长度 |
+| EMR_COMMENT | 70 | Comment 数据、应用标识、扩展和 EMF+ |
+| EMR_SETBRUSHORGEX | 13 | 画刷原点 |
+| EMR_SETMAPPERFLAGS | 16 | 字体映射器状态 |
+| EMR_SETMAPMODE | 17 | 映射模式 |
+| EMR_SETBKMODE | 18 | 背景模式 |
+| EMR_SETPOLYFILLMODE | 19 | 填充规则 |
+| EMR_SETROP2 | 20 | 二元 ROP |
+| EMR_SETSTRETCHBLTMODE | 21 | 拉伸模式 |
+| EMR_SETTEXTALIGN | 22 | 文本对齐 |
+| EMR_SETCOLORADJUSTMENT | 23 | 颜色调整 |
+| EMR_SETTEXTCOLOR | 24 | 文本颜色 |
+| EMR_SETBKCOLOR | 25 | 背景颜色 |
+| EMR_SETMETARGN | 28 | Meta region |
+| EMR_SETARCDIRECTION | 57 | 弧方向 |
+| EMR_SETMITERLIMIT | 58 | Miter limit |
+| EMR_SETWORLDTRANSFORM | 35 | 世界变换 |
+| EMR_MODIFYWORLDTRANSFORM | 36 | 世界变换组合 |
+| EMR_SAVEDC | 33 | 保存 DC |
+| EMR_RESTOREDC | 34 | 恢复 DC |
+| EMR_SETLAYOUT | 115 | 布局方向/镜像 |
+| EMR_SETTEXTJUSTIFICATION | 120 | 文本对齐间距 |
+| EMR_SETICMMODE | 98 | ICM 模式 |
+| EMR_CREATECOLORSPACE | 99 | 创建颜色空间 |
+| EMR_SETCOLORSPACE | 100 | 选择颜色空间 |
+| EMR_DELETECOLORSPACE | 101 | 删除颜色空间 |
+| EMR_CREATECOLORSPACEW | 122 | Unicode 颜色空间 |
+| EMR_SETICMPROFILEA | 112 | ANSI ICM profile |
+| EMR_SETICMPROFILEW | 113 | Unicode ICM profile |
+| EMR_COLORMATCHTOTARGETW | 121 | 目标颜色匹配 |
+| EMR_COLORCORRECTPALETTE | 111 | 调色板颜色校正 |
+| EMR_SETLINKEDUFIS | 119 | Linked UFI 状态 |
+| EMR_FORCEUFIMAPPING | 109 | 强制 UFI 映射 |
+| EMR_PIXELFORMAT | 104 | 像素格式 |
+| EMR_DRAWESCAPE | 105 | DrawEscape |
+| EMR_EXTESCAPE | 106 | ExtEscape |
+| EMR_NAMEDESCAPE | 110 | NamedEscape |
+| EMR_GLSRECORD | 102 | GLS 记录 |
+| EMR_GLSBOUNDEDRECORD | 103 | 有界 GLS 记录 |
+
+### 5.2 坐标、裁剪、路径与几何
+
+| 记录 | 类型 | 主要工作 |
+|---|---:|---|
+| EMR_SETWINDOWEXTEX | 9 | 窗口范围 |
+| EMR_SETWINDOWORGEX | 10 | 窗口原点 |
+| EMR_SETVIEWPORTEXTEX | 11 | 视口范围 |
+| EMR_SETVIEWPORTORGEX | 12 | 视口原点 |
+| EMR_OFFSETCLIPRGN | 26 | 裁剪偏移 |
+| EMR_EXCLUDECLIPRECT | 29 | 排除矩形 |
+| EMR_INTERSECTCLIPRECT | 30 | 相交矩形 |
+| EMR_SCALEVIEWPORTEXTEX | 31 | 缩放视口 |
+| EMR_SCALEWINDOWEXTEX | 32 | 缩放窗口 |
+| EMR_MOVETOEX | 27 | 当前点 |
+| EMR_LINETO | 54 | 直线 |
+| EMR_ANGLEARC | 41 | 角度弧 |
+| EMR_ARC | 45 | 弧 |
+| EMR_ARCTO | 55 | 弧并更新当前点 |
+| EMR_CHORD | 46 | 弦形 |
+| EMR_ELLIPSE | 42 | 椭圆 |
+| EMR_PIE | 47 | 饼形 |
+| EMR_RECTANGLE | 43 | 矩形 |
+| EMR_ROUNDRECT | 44 | 圆角矩形 |
+| EMR_BEGINPATH | 59 | 开始路径 |
+| EMR_ENDPATH | 60 | 结束路径 |
+| EMR_CLOSEFIGURE | 61 | 闭合图形 |
+| EMR_FILLPATH | 62 | 填充路径 |
+| EMR_STROKEANDFILLPATH | 63 | 描边并填充路径 |
+| EMR_STROKEPATH | 64 | 描边路径 |
+| EMR_FLATTENPATH | 65 | 曲线展平 |
+| EMR_WIDENPATH | 66 | 路径展宽 |
+| EMR_SELECTCLIPPATH | 67 | 路径裁剪 |
+| EMR_ABORTPATH | 68 | 中止路径 |
+| EMR_EXTSELECTCLIPRGN | 75 | 扩展裁剪区域 |
+| EMR_FILLRGN | 71 | 填充区域 |
+| EMR_FRAMERGN | 72 | 框架区域 |
+| EMR_INVERTRGN | 73 | 反转区域 |
+| EMR_PAINTRGN | 74 | 绘制区域 |
+
+### 5.3 多边形、曲线和点记录
+
+| 记录 | 类型 | 主要工作 |
+|---|---:|---|
+| EMR_POLYBEZIER | 2 | Bezier |
+| EMR_POLYGON | 3 | 多边形 |
+| EMR_POLYLINE | 4 | 折线 |
+| EMR_POLYBEZIERTO | 5 | 延续 Bezier |
+| EMR_POLYLINETO | 6 | 延续折线 |
+| EMR_POLYPOLYLINE | 7 | 多组折线 |
+| EMR_POLYPOLYGON | 8 | 多组多边形 |
+| EMR_POLYDRAW | 56 | 点类型混合绘制 |
+| EMR_POLYBEZIER16 | 85 | 16-bit Bezier |
+| EMR_POLYGON16 | 86 | 16-bit 多边形 |
+| EMR_POLYLINE16 | 87 | 16-bit 折线 |
+| EMR_POLYBEZIERTO16 | 88 | 16-bit 延续 Bezier |
+| EMR_POLYLINETO16 | 89 | 16-bit 延续折线 |
+| EMR_POLYPOLYLINE16 | 90 | 16-bit 多组折线 |
+| EMR_POLYPOLYGON16 | 91 | 16-bit 多组多边形 |
+| EMR_POLYDRAW16 | 92 | 16-bit 混合绘制 |
+| EMR_SETPIXELV | 15 | 单像素 |
+
+### 5.4 画笔、画刷、字体、调色板对象
+
+| 记录 | 类型 | 主要工作 |
+|---|---:|---|
+| EMR_SELECTOBJECT | 37 | 选择 GDI 对象 |
+| EMR_CREATEPEN | 38 | 创建画笔 |
+| EMR_CREATEBRUSHINDIRECT | 39 | 创建逻辑画刷 |
+| EMR_DELETEOBJECT | 40 | 删除对象 |
+| EMR_SELECTPALETTE | 48 | 选择调色板 |
+| EMR_CREATEPALETTE | 49 | 创建调色板 |
+| EMR_SETPALETTEENTRIES | 50 | 设置调色板项 |
+| EMR_RESIZEPALETTE | 51 | 调整调色板大小 |
+| EMR_REALIZEPALETTE | 52 | 实现调色板 |
+| EMR_EXTCREATEFONTINDIRECTW | 82 | 创建字体 |
+| EMR_CREATEMONOBRUSH | 93 | 单色位图画刷 |
+| EMR_CREATEDIBPATTERNBRUSHPT | 94 | DIB 图案画刷 |
+| EMR_EXTCREATEPEN | 95 | 扩展几何画笔 |
+
+### 5.5 位图、传输、混合和渐变
+
+| 记录 | 类型 | 主要工作 |
+|---|---:|---|
+| EMR_BITBLT | 76 | BitBlt/ROP |
+| EMR_STRETCHBLT | 77 | StretchBlt |
+| EMR_MASKBLT | 78 | MaskBlt |
+| EMR_PLGBLT | 79 | PlgBlt |
+| EMR_SETDIBITSTODEVICE | 80 | DIB 到设备 |
+| EMR_STRETCHDIBITS | 81 | 拉伸 DIB |
+| EMR_ALPHABLEND | 114 | AlphaBlend |
+| EMR_TRANSPARENTBLT | 116 | TransparentBlt |
+| EMR_GRADIENTFILL | 118 | 渐变填充 |
+
+### 5.6 文本记录
+
+| 记录 | 类型 | 主要工作 |
+|---|---:|---|
+| EMR_EXTTEXTOUTA | 83 | ANSI 扩展文本 |
+| EMR_EXTTEXTOUTW | 84 | Unicode 扩展文本 |
+| EMR_POLYTEXTOUTA | 96 | 多段 ANSI 文本 |
+| EMR_POLYTEXTOUTW | 97 | 多段 Unicode 文本 |
+| EMR_SMALLTEXTOUT | 108 | 紧凑文本输出 |
+
+> 每条记录的处理状态、测试链接和规范章节由 P0 的覆盖数据文件持续维护；本节名称清单不能替代逐字段审计。若规范版本存在新增类型，必须同步更新本矩阵。
+
+## 6. EMF+ 覆盖矩阵（独立维护）
+
+EMF+ 记录承载于 EMR_COMMENT，但它们不是 EMR RecordType 的同一枚举。P7 必须从 MS-EMFPLUS 规范枚举导出独立矩阵，至少覆盖：
+
+- 控制与状态：Header、EndOfFile、GetDC、Comment、MultiFormatStart/Section、Save、Restore、BeginContainer、BeginContainerNoParams、EndContainer。
+- 变换与页面状态：Set/Reset/MultiplyWorldTransform、Translate/Scale/RotateWorldTransform、SetPageTransform、SetRenderingOrigin、SetCompositingMode/Quality、SetInterpolationMode、SetPixelOffsetMode、SetTextRenderingHint、SetAntiAliasMode、SetClipRect/Path/Region、OffsetClip。
+- 对象与资源：Object、ContinuedObject、各类 Brush/Pen/Path/Region/Image/Font/StringFormat/ImageAttributes/CustomLineCap 等对象数据及 continuation。
+- 图元与填充：Clear、FillRects、DrawRects、FillPolygon、DrawLines、FillEllipse、DrawEllipse、FillPie、DrawPie、DrawArc、DrawBezier、DrawBeziers、DrawCurve、DrawClosedCurve、FillClosedCurve。
+- 路径/区域：FillPath、DrawPath、FillRegion。
+- 图像：DrawImage、DrawImagePoints、图像属性、源/目标矩形、单位、像素格式和压缩图像数据。
+- 文本：DrawString、DrawDriverString、StringFormat、字体对象、字形索引和文本渲染提示。
+- 兼容与扩展：未知记录、保留位、版本、压缩、记录大小和 EMF dual 模式协调。
+
+具体 RecordType 名称和编号必须以锁定的 MS-EMFPLUS 版本导出的正式枚举为准；不得把上面分类清单当作完整枚举。
+
+## 7. 测试与质量体系
+
+### 7.1 测试层级
+
+1. **结构单测**：每种记录的最小合法数据、典型数据、可变字段和每个边界。
+2. **语义单测**：DC 状态、对象、图元、文本、位图、色彩和 EMF+ 对象行为。
+3. **序列测试**：多记录组合、状态继承、对象生命周期、裁剪/变换和双流交互。
+4. **Golden tests**：规范样例及真实文件的 SVG/栅格结果。
+5. **Differential tests**：与 Windows GDI 或其他独立实现比较；差异必须分类并留档。
+6. **Fuzz tests**：头、记录、DIB、Comment、文本、EMF+ 和整文件流。
+7. **Integration tests**：独立 module 消费者和宿主项目迁移。
+8. **Cross-platform tests**：Windows/Linux/macOS 构建与输出确定性。
+
+### 7.2 CI 必备门禁
+
+- `gofmt`、`go vet`、`go test ./...`。
+- Linux、Windows、macOS 构建矩阵。
+- 记录矩阵一致性检查（新增常量必须登记）。
+- 覆盖统计按结构/语义/测试三个维度报告。
+- Fuzz corpus 回归和资源上限测试。
+- Golden image 差异报告。
+- 独立临时 module 消费测试。
+- 依赖审计，禁止核心包引入宿主私有依赖或平台限定必要依赖。
+
+### 7.3 测试数据管理
+
+每个 fixture 记录：
+- 来源 URL/仓库/生成方式及许可；
+- 对应规范章节和记录序列；
+- 预期解析状态、对象状态或绘制输出；
+- 字体、DPI、色彩空间、渲染后端和平台环境；
+- golden 更新原因和审阅者。
+
+不得把来源不明或许可不清的样本直接纳入公开测试集。
+
+## 8. 里程碑、优先级和推进顺序
+
+| 里程碑 | 交付物 | 完成条件 |
+|---|---|---|
+| M0 | 规范基线 + 全记录矩阵 + CI 门禁 | 全枚举登记、状态可追踪 |
+| M1 | 安全解析器和严格记录流 | 畸形文件可定位失败，合法样本完整遍历 |
+| M2 | 完整 DC/对象/坐标状态 | 状态记录和对象生命周期测试通过 |
+| M3 | 几何/路径/区域 | 所有几何与裁剪记录逐项通过 |
+| M4 | DIB/ROP/位图合成 | 全部位图记录与 ROP 测试通过 |
+| M5 | 文本与字体 | 文本记录和布局测试通过 |
+| M6 | 调色板/色彩/设备扩展 | 剩余 EMR 记录有明确语义和测试 |
+| M7 | EMF+ | EMF+ 枚举、对象、记录和 dual 模式测试通过 |
+| M8 | 独立 API/渲染器 | 独立消费者可安装、编译、渲染 |
+| M9 | 符合性验收 | 两套规范矩阵 100% 且全部发布门禁通过 |
+
+**优先级规则：**
+1. 先修复会导致合法文件解析错误、畸形文件假成功或状态污染的问题。
+2. 其次完成影响面广的 DC、对象、坐标、裁剪、文本和位图基础语义。
+3. 再完成高级色彩、设备扩展和 EMF+。
+4. 架构独立化与功能开发并行推进，但不能以重构为由停止协议覆盖。
+5. 每个开发批次必须包含实现、测试、覆盖矩阵更新和文档更新；不接受只新增常量或只增加空 case。
+
+## 9. 每项功能的 Definition of Done
+
+一个记录/功能只有全部满足以下条件才可标记完成：
+
+- [ ] 已核对锁定规范版本和章节。
+- [ ] 固定字段、可变字段、偏移/长度、对齐、保留位已解析或校验。
+- [ ] 状态副作用和绘图副作用与规范一致。
+- [ ] 非法输入有稳定错误，不 panic、不静默忽略。
+- [ ] 最小合法、典型合法、边界和非法测试齐全。
+- [ ] 至少一个记录序列/组合测试覆盖交互影响。
+- [ ] 若有绘制效果，提供 SVG/栅格 golden 或差分测试。
+- [ ] 资源限制、性能和跨平台行为已评估。
+- [ ] 覆盖矩阵的实现、测试和状态链接已更新。
+- [ ] 代码 review 确认没有近似行为冒充完整语义。
+
+## 10. 风险与应对
+
+| 风险 | 影响 | 应对 |
+|---|---|---|
+| 规范边界复杂、记录互相影响 | 单记录正确但组合错误 | 状态机和序列测试优先 |
+| GDI 语义与 SVG/栅格模型不一致 | 不同后端输出偏差 | display list 保留合成/裁剪/变换语义 |
+| 字体环境不一致 | 文本 golden 不稳定 | 固定字体包、抽离度量接口、差异分类 |
+| ROP/Alpha/ICM 难以精确映射 | 图像输出错误 | 独立像素级测试和差分 oracle |
+| EMF+ 规模大 | 进度被 EMF+ 长期拖延 | 独立矩阵、对象模型和里程碑 |
+| 兼容旧 API 的成本 | 主项目迁移风险 | 兼容包装层和弃用周期 |
+| 恶意文件导致资源耗尽 | 安全风险 | 统一 Limits、整数安全、fuzz 和解压上限 |
+| 平台 GDI 结果不可移植 | 形成隐藏平台依赖 | GDI 仅作 oracle，核心纯 Go |
+
+## 11. 进度记录模板
+
+每次完成一个批次，在此追加记录：
+
+| 日期 | 阶段/范围 | 完成内容 | 测试证据 | Commit | 未完成/风险 |
+|---|---|---|---|---|---|
+| 2026-12-26 | 规划基线 | 建立完整开发路线图和验收定义 | 待后续开发验证 | 待提交 | P0 规范逐条核对尚未开始 |
+
+后续批次必须更新本表，并同步更新第 5、6 节覆盖矩阵。不得仅因代码中出现 case 就把记录状态标为完成。
+
+## 12. 参考规范
+
+- [MS-EMF: Enhanced Metafile Format](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/)
+- [MS-EMFPLUS: Enhanced Metafile Plus Specification](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/)
+- [Windows GDI documentation](https://learn.microsoft.com/en-us/windows/win32/gdi/windows-gdi)
+
+规范在线页面可能持续修订；实施时需锁定具体版本/修订日期，并在覆盖矩阵中记录章节和勘误。
+
+---
+
+**最终承诺口径：** 本项目以 100% 支持 MS-EMF 与约定范围内 MS-EMFPLUS 为工程目标；在全部记录、结构、语义、组合、跨平台和独立模块验收门禁通过之前，README 和版本说明必须如实标注部分支持，不得提前宣称完整实现。
