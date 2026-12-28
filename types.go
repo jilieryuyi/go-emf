@@ -3,6 +3,7 @@ package emf
 import (
 	"image"
 	"image/color"
+	"math"
 )
 
 type PointL struct {
@@ -64,6 +65,11 @@ type EmrHeader struct {
 	Handles        uint16
 	DeviceSize     SizeL
 	MillimeterSize SizeL
+	MicrometerSize SizeL
+	Description    string
+	PixelFormat    uint32
+	OpenGL         bool
+	Size           uint32
 }
 
 type gdiObject interface {
@@ -86,10 +92,162 @@ type penObj struct {
 func (penObj) gdiObject() {}
 
 type fontObj struct {
-	height int32
-	weight int32
-	italic uint8
-	face   string
+	height   int32
+	weight   int32
+	italic   uint8
+	underline uint8
+	strikeOut uint8
+	face     string
+	charset  uint8
+	escapement int32
+	orientation int32
+	quality  uint8
+	pitchAndFamily uint8
 }
 
 func (fontObj) gdiObject() {}
+
+type paletteObj struct {
+	entries []color.RGBA
+}
+
+func (paletteObj) gdiObject() {}
+
+type regionObj struct {
+	rects []RectL
+}
+
+func (regionObj) gdiObject() {}
+
+func (r *regionObj) clone() *regionObj {
+	if r == nil {
+		return nil
+	}
+	return &regionObj{rects: append([]RectL(nil), r.rects...)}
+}
+
+// bounds returns the bounding rectangle of the region's rectangles.
+func (r *regionObj) bounds() RectL {
+	if r == nil || len(r.rects) == 0 {
+		return RectL{}
+	}
+	out := r.rects[0]
+	for _, rc := range r.rects[1:] {
+		if rc.Left < out.Left {
+			out.Left = rc.Left
+		}
+		if rc.Top < out.Top {
+			out.Top = rc.Top
+		}
+		if rc.Right > out.Right {
+			out.Right = rc.Right
+		}
+		if rc.Bottom > out.Bottom {
+			out.Bottom = rc.Bottom
+		}
+	}
+	return out
+}
+
+// intersectRect intersects two axis-aligned rectangles.
+func intersectRegionRect(r *regionObj, rc RectL) *regionObj {
+	if r == nil {
+		if rc.Empty() {
+			return &regionObj{}
+		}
+		return &regionObj{rects: []RectL{rc}}
+	}
+	out := &regionObj{}
+	for _, a := range r.rects {
+		ir := intersectRect(&a, &rc)
+		if !ir.Empty() {
+			out.rects = append(out.rects, *ir)
+		}
+	}
+	return out
+}
+
+// intersectRect returns the intersection of two rectangles.
+func intersectRect(a, b *RectL) *RectL {
+	if a == nil {
+		return b
+	}
+	if b == nil {
+		return a
+	}
+	left := a.Left
+	if b.Left > left {
+		left = b.Left
+	}
+	top := a.Top
+	if b.Top > top {
+		top = b.Top
+	}
+	right := a.Right
+	if b.Right < right {
+		right = b.Right
+	}
+	bottom := a.Bottom
+	if b.Bottom < bottom {
+		bottom = b.Bottom
+	}
+	if left >= right || top >= bottom {
+		return &RectL{}
+	}
+	return &RectL{Left: left, Top: top, Right: right, Bottom: bottom}
+}
+
+type colorSpaceObj struct {
+	kind   uint32
+	data   []byte
+}
+
+func (colorSpaceObj) gdiObject() {}
+
+// DIBColors enumerates the DIBColors enumeration (MS-EMF §2.1.6).
+type DIBColors uint32
+
+const (
+	DibRGBColors  DIBColors = 0
+	DibPalColors  DIBColors = 1
+	DibPalIndices DIBColors = 2
+)
+
+// RegionCombineMode enumerates the RegionCombineMode enumeration (MS-EMF §2.1.23).
+type RegionCombineMode uint32
+
+const (
+	RgnAnd  RegionCombineMode = 1
+	RgnOr   RegionCombineMode = 2
+	RgnXor  RegionCombineMode = 3
+	RgnDiff RegionCombineMode = 4
+	RgnCopy RegionCombineMode = 5
+)
+
+func maskWidth(mask uint32) int {
+	if mask == 0 {
+		return 0
+	}
+	n := 0
+	for m := mask; m&1 == 0; m >>= 1 {
+		n++
+	}
+	w := 0
+	for m := mask >> n; m&1 == 1; m >>= 1 {
+		w++
+	}
+	return w
+}
+
+func clampFloat(v, lo, hi float64) float64 {
+	if math.IsNaN(v) {
+		return lo
+	}
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}

@@ -1,0 +1,1316 @@
+package emf
+
+import (
+	"encoding/binary"
+	"errors"
+	"image/color"
+	"testing"
+)
+
+// posDevice extends recDevice with position tracking for text output.
+type posDevice struct {
+	*recDevice
+	xs []float64
+	ys []float64
+}
+
+func (d *posDevice) drawText(x, y float64, s string, dc *deviceContext) {
+	d.xs = append(d.xs, x)
+	d.ys = append(d.ys, y)
+	d.recDevice.drawText(x, y, s, dc)
+}
+
+func newPosHarness() (*EMF, *posDevice) {
+	pd := &posDevice{recDevice: &recDevice{}}
+	e := &EMF{
+		dc:   *newDeviceContext(),
+		plus: newPlusState(),
+		dev:  pd,
+		opts: ParseOptions{Strict: true, UnsupportedPolicy: UnsupportedIgnored},
+	}
+	return e, pd
+}
+
+// ---------- record builders ----------
+
+// polyRec builds a POLY* record: 16-byte fixed part, count at body[16:20], points after.
+func polyRec(typ uint32, pts ...PointL) []byte {
+	return rawRec(typ, bCat(make([]byte, 16), bU32(uint32(len(pts))), ptsL(pts...)))
+}
+
+// polyRec16 builds a 16-bit POLY* record.
+func polyRec16(typ uint32, pts ...PointL) []byte {
+	return rawRec(typ, bCat(make([]byte, 16), bU32(uint32(len(pts))), pts16(pts...)))
+}
+
+// polyPolyRec builds a POLY* with counts + points; short selects 16-bit points.
+func polyPolyRec(typ uint32, counts []int, short bool, pts ...PointL) []byte {
+	body := make([]byte, 16)
+	body = bCat(body, bU32(uint32(len(counts))), bU32(uint32(len(pts))))
+	for _, c := range counts {
+		body = bCat(body, bU32(uint32(c)))
+	}
+	if short {
+		body = bCat(body, pts16(pts...))
+	} else {
+		body = bCat(body, ptsL(pts...))
+	}
+	return rawRec(typ, body)
+}
+
+// polyDrawRec builds a POLYDRAW/POLYDRAW16 record.
+func polyDrawRec(typ uint32, short bool, pts []PointL, types []byte) []byte {
+	body := bCat(make([]byte, 16), bU32(uint32(len(pts))))
+	if short {
+		body = bCat(body, pts16(pts...))
+	} else {
+		body = bCat(body, ptsL(pts...))
+	}
+	body = bCat(body, types)
+	return rawRec(typ, body)
+}
+
+// gradientRec builds an EMR_GRADIENTFILL record with nTri entries.
+func gradientRec(typ uint32, nTri uint32, pts ...PointL) []byte {
+	body := bCat(make([]byte, 16), bU32(nTri), make([]byte, 8))
+	for _, p := range pts {
+		body = bCat(body, bI32(p.X), bI32(p.Y), bU32(0))
+	}
+	return rawRec(typ, body)
+}
+
+// dibBitmapRec builds a bitmap record body containing an embedded 1x1 24bpp
+// DIB located at offset 64, padded to total bytes.
+func dibBitmapRec(prefixLen int) []byte {
+	bmi := bih(1, 1, 24, biRGB, 0)
+	bits := []byte{1, 2, 3, 0}
+	rec := make([]byte, prefixLen)
+	offBmi := prefixLen
+	offBits := offBmi + len(bmi)
+	rec = append(rec, bmi...)
+	rec = append(rec, bits...)
+	binary.LittleEndian.PutUint32(rec[48:], uint32(offBmi))
+	binary.LittleEndian.PutUint32(rec[52:], uint32(len(bmi)))
+	binary.LittleEndian.PutUint32(rec[56:], uint32(offBits))
+	binary.LittleEndian.PutUint32(rec[60:], uint32(len(bits)))
+	return rec
+}
+
+// ---------- polyline / bezier helpers ----------
+
+func TestPlayPolyBezierL(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true})
+
+	// Too short.
+	e.playPolyBezierL(nil, false)
+	// Count below 4 must be rejected.
+	e.playPolyBezierL(polyRec(EMR_POLYBEZIER, PointL{0, 0}, PointL{1, 1}, PointL{2, 2}), false)
+	if len(e.dev.(*recDevice).beziers) != 0 {
+		t.Fatal("short bezier stroked")
+	}
+	// Count exceeding payload is rejected.
+	rec := rawRec(EMR_POLYBEZIER, bCat(make([]byte, 16), bU32(50), ptsL(PointL{0, 0}, PointL{1, 1}, PointL{2, 2}, PointL{3, 3})))
+	e.playPolyBezierL(rec, false)
+	if len(e.dev.(*recDevice).beziers) != 0 {
+		t.Fatal("oversized count stroked")
+	}
+
+	dev := e.dev.(*recDevice)
+	pts := []PointL{{0, 0}, {10, 10}, {20, 10}, {30, 0}}
+	e.playPolyBezierL(polyRec(EMR_POLYBEZIER, pts...), false)
+	if len(dev.beziers) != 1 || len(dev.beziers[0]) != 4 {
+		t.Fatalf("beziers=%v", dev.beziers)
+	}
+	if e.dc.current != pts[len(pts)-1] {
+		t.Fatalf("current=%v", e.dc.current)
+	}
+	// Relative variant prepends the current point (5 points total for a 4-point list).
+	e.dc.current = PointL{5, 5}
+	e.playPolyBezierL(polyRec(EMR_POLYBEZIERTO, pts...), true)
+	if len(dev.beziers) != 2 || len(dev.beziers[1]) != 5 {
+		t.Fatalf("relative beziers=%v", dev.beziers)
+	}
+}
+
+func TestPlayBezierPtsBranches(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true})
+	dev := e.dev.(*recDevice)
+
+	// Fewer than four points does nothing.
+	e.playBezierPts([]PointL{{0, 0}, {1, 1}, {2, 2}}, false)
+	if len(dev.beziers) != 0 {
+		t.Fatal("short bezier pts stroked")
+	}
+	// Relative with no points at all adds the current point (1 point) and returns.
+	e.dc.current = PointL{4, 4}
+	e.playBezierPts(nil, true)
+	if len(dev.beziers) != 0 {
+		t.Fatal("empty relative bezier stroked")
+	}
+
+	// In-path mode: absolute starts a new subpath at pts[0].
+	e.dc.inPath = true
+	pts := []PointL{{0, 0}, {10, 10}, {20, 10}, {30, 0}}
+	e.playBezierPts(pts, false)
+	if len(e.dc.path.pts) != 2 || !e.dc.path.pts[0].Move || !e.dc.path.pts[1].Curve {
+		t.Fatalf("absolute in-path bezier pts=%v", e.dc.path.pts)
+	}
+	if e.dc.current != (PointL{30, 0}) {
+		t.Fatalf("current=%v", e.dc.current)
+	}
+	// In-path relative appends without a new move.
+	e.dc.path.reset()
+	e.dc.inPath = true
+	e.playBezierPts(pts, true)
+	if len(e.dc.path.pts) == 0 || e.dc.path.pts[0].Move {
+		t.Fatalf("relative in-path bezier pts=%v", e.dc.path.pts)
+	}
+
+	// Non-path relative strokes a 5-point curve.
+	e.dc.inPath = false
+	e.dc.current = PointL{1, 1}
+	e.playBezierPts(pts, true)
+	if len(dev.beziers) != 1 || len(dev.beziers[0]) != 5 {
+		t.Fatalf("relative beziers=%v", dev.beziers)
+	}
+
+	// More than one cubic segment (7 points -> two curveTo calls in path mode).
+	e.dc.inPath = true
+	e.dc.path.reset()
+	seven := []PointL{{0, 0}, {1, 1}, {2, 1}, {3, 0}, {4, 1}, {5, 1}, {6, 0}}
+	e.playBezierPts(seven, false)
+	if len(e.dc.path.pts) != 3 {
+		t.Fatalf("multi-segment bezier pts=%v", e.dc.path.pts)
+	}
+}
+
+func TestPlayPolyLineToL(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true})
+	dev := e.dev.(*recDevice)
+
+	e.playPolyLineToL(nil)
+	// Count 0 rejected.
+	e.playPolyLineToL(rawRec(EMR_POLYLINETO, bCat(make([]byte, 16), bU32(0))))
+	// Oversized count rejected.
+	e.playPolyLineToL(rawRec(EMR_POLYLINETO, bCat(make([]byte, 16), bU32(99), ptsL(PointL{1, 1}))))
+	if len(dev.strokes) != 0 {
+		t.Fatalf("invalid polylineto stroked: %v", dev.strokes)
+	}
+
+	e.dc.current = PointL{0, 0}
+	e.playPolyLineToL(polyRec(EMR_POLYLINETO, PointL{10, 0}, PointL{10, 10}))
+	if len(dev.strokes) != 1 || len(dev.strokes[0]) != 3 {
+		t.Fatalf("polylineto strokes=%v", dev.strokes)
+	}
+	if e.dc.current != (PointL{10, 10}) {
+		t.Fatalf("current=%v", e.dc.current)
+	}
+
+	// In-path appends to the path and does not stroke.
+	e.dc.inPath = true
+	e.dc.path.reset()
+	e.playPolyLineToL(polyRec(EMR_POLYLINETO, PointL{20, 20}, PointL{30, 30}))
+	if len(dev.strokes) != 1 {
+		t.Fatal("in-path polylineto stroked")
+	}
+	if len(e.dc.path.pts) != 2 {
+		t.Fatalf("in-path path=%v", e.dc.path.pts)
+	}
+	if e.dc.current != (PointL{30, 30}) {
+		t.Fatalf("in-path current=%v", e.dc.current)
+	}
+}
+
+func TestPlayPolyLFillsAndStrokes(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true})
+	dev := e.dev.(*recDevice)
+
+	e.playPolyL(nil, true)
+	// Oversized count rejected.
+	e.playPolyL(rawRec(EMR_POLYGON, bCat(make([]byte, 16), bU32(99), ptsL(PointL{1, 1}))), true)
+	if len(dev.fills) != 0 || len(dev.strokes) != 0 {
+		t.Fatal("invalid polyL emitted output")
+	}
+
+	pts := []PointL{{0, 0}, {10, 0}, {10, 10}}
+	// Filled polygon with brush and pen: both fill and closed stroke.
+	e.playPolyL(polyRec(EMR_POLYGON, pts...), true)
+	if len(dev.fills) != 1 || len(dev.strokes) != 1 {
+		t.Fatalf("fill=%d stroke=%d", len(dev.fills), len(dev.strokes))
+	}
+	if len(dev.strokes[0]) != 4 || dev.strokes[0][3] != pts[0] {
+		t.Fatalf("ring=%v", dev.strokes[0])
+	}
+
+	// Polyline never fills.
+	e.playPolyL(polyRec(EMR_POLYLINE, pts...), false)
+	if len(dev.fills) != 1 || len(dev.strokes) != 2 {
+		t.Fatalf("polyline fill=%d stroke=%d", len(dev.fills), len(dev.strokes))
+	}
+
+	// Null brush / null pen suppression.
+	e.dc.brush = stockBrush(5)
+	e.dc.pen = stockPen(8)
+	e.playPolyL(polyRec(EMR_POLYGON, pts...), true)
+	if len(dev.fills) != 1 || len(dev.strokes) != 2 {
+		t.Fatalf("null objects still drew: fill=%d stroke=%d", len(dev.fills), len(dev.strokes))
+	}
+
+	// Fill with pen but a single point must not produce a stroke ring.
+	e.dc.brush = stockBrush(0)
+	e.dc.pen = stockPen(7)
+	e.playPolyL(polyRec(EMR_POLYGON, PointL{1, 1}), true)
+	if len(dev.fills) != 2 || len(dev.strokes) != 2 {
+		t.Fatalf("single point fill=%d stroke=%d", len(dev.fills), len(dev.strokes))
+	}
+}
+
+func TestPlayPolyPolyL(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true})
+	dev := e.dev.(*recDevice)
+
+	e.playPolyPolyL(nil, true)
+	// Offsets out of range.
+	e.playPolyPolyL(rawRec(EMR_POLYPOLYGON, bCat(make([]byte, 16), bU32(1), bU32(99), bU32(3), ptsL(PointL{1, 1}))), true)
+	if len(dev.fills) != 0 {
+		t.Fatal("invalid polypoly emitted")
+	}
+
+	tri := []PointL{{0, 0}, {10, 0}, {10, 10}}
+	pts := append(append([]PointL(nil), tri...), tri...)
+	e.playPolyPolyL(polyPolyRec(EMR_POLYPOLYGON, []int{3, 3}, false, pts...), true)
+	if len(dev.fills) != 2 {
+		t.Fatalf("fills=%v", dev.fills)
+	}
+	// Second count overflows the point list: loop breaks after the first polygon.
+	strokesBefore := len(dev.strokes)
+	e.playPolyPolyL(polyPolyRec(EMR_POLYPOLYLINE, []int{3, 9}, false, pts...), false)
+	if len(dev.strokes) != strokesBefore+1 {
+		t.Fatalf("strokes=%v", dev.strokes)
+	}
+}
+
+func TestPlayPoly16Variants(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true})
+	dev := e.dev.(*recDevice)
+
+	e.playPoly16(nil, EMR_POLYLINE16)
+	// Out-of-range point array.
+	e.playPoly16(rawRec(EMR_POLYLINE16, bCat(make([]byte, 16), bU32(99), pts16(PointL{1, 1}))), EMR_POLYLINE16)
+	if len(dev.strokes) != 0 {
+		t.Fatal("invalid poly16 stroked")
+	}
+
+	curve := []PointL{{0, 0}, {10, 10}, {20, 10}, {30, 0}}
+	e.playPoly16(polyRec16(EMR_POLYBEZIER16, curve...), EMR_POLYBEZIER16)
+	if len(dev.beziers) != 1 {
+		t.Fatalf("bezier16=%v", dev.beziers)
+	}
+	// Relative bezier16.
+	e.dc.current = PointL{2, 2}
+	e.playPoly16(polyRec16(EMR_POLYBEZIERTO16, curve...), EMR_POLYBEZIERTO16)
+	if len(dev.beziers) != 2 {
+		t.Fatalf("bezierto16=%v", dev.beziers)
+	}
+
+	// POLYGON16 fills (and also strokes the closed ring).
+	e.playPoly16(polyRec16(EMR_POLYGON16, curve[:3]...), EMR_POLYGON16)
+	if len(dev.fills) != 1 {
+		t.Fatalf("polygon16 fills=%v", dev.fills)
+	}
+
+	// POLYLINE16 default branch strokes.
+	strokesBefore := len(dev.strokes)
+	e.playPoly16(polyRec16(EMR_POLYLINE16, curve[:3]...), EMR_POLYLINE16)
+	if len(dev.strokes) != strokesBefore+1 {
+		t.Fatalf("polyline16 strokes=%v", dev.strokes)
+	}
+
+	// POLYLINETO16 non-path strokes from the current point.
+	e.dc.current = PointL{1, 1}
+	strokesBefore = len(dev.strokes)
+	e.playPoly16(polyRec16(EMR_POLYLINETO16, PointL{5, 5}, PointL{9, 9}), EMR_POLYLINETO16)
+	if len(dev.strokes) != strokesBefore+1 {
+		t.Fatalf("polylineto16 strokes=%v", dev.strokes)
+	}
+	if e.dc.current != (PointL{9, 9}) {
+		t.Fatalf("polylineto16 current=%v", e.dc.current)
+	}
+	// Empty POLYLINETO16 leaves current untouched.
+	e.dc.current = PointL{3, 3}
+	e.playPoly16(polyRec16(EMR_POLYLINETO16), EMR_POLYLINETO16)
+	if e.dc.current != (PointL{3, 3}) {
+		t.Fatalf("empty polylineto16 current=%v", e.dc.current)
+	}
+
+	// POLYLINETO16 in path mode.
+	e.dc.inPath = true
+	e.dc.path.reset()
+	strokesBefore = len(dev.strokes)
+	e.playPoly16(polyRec16(EMR_POLYLINETO16, PointL{7, 7}), EMR_POLYLINETO16)
+	if len(e.dc.path.pts) != 1 || len(dev.strokes) != strokesBefore {
+		t.Fatalf("in-path polylineto16 path=%d strokes=%d", len(e.dc.path.pts), len(dev.strokes))
+	}
+}
+
+func TestPlayPolyPoly16(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true})
+	dev := e.dev.(*recDevice)
+
+	e.playPolyPoly16(nil, true)
+	e.playPolyPoly16(rawRec(EMR_POLYPOLYGON16, bCat(make([]byte, 16), bU32(1), bU32(99), bU32(3), pts16(PointL{1, 1}))), true)
+	if len(dev.fills) != 0 {
+		t.Fatal("invalid polypoly16 emitted")
+	}
+
+	tri := []PointL{{0, 0}, {10, 0}, {10, 10}}
+	pts := append(append([]PointL(nil), tri...), tri...)
+	e.playPolyPoly16(polyPolyRec(EMR_POLYPOLYGON16, []int{3, 3}, true, pts...), true)
+	if len(dev.fills) != 2 {
+		t.Fatalf("fills=%v", dev.fills)
+	}
+	strokesBefore := len(dev.strokes)
+	e.playPolyPoly16(polyPolyRec(EMR_POLYPOLYLINE16, []int{3, 3}, true, pts...), false)
+	if len(dev.strokes) != strokesBefore+2 {
+		t.Fatalf("strokes=%v", dev.strokes)
+	}
+}
+
+func TestPlayPolyDraw(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true})
+	dev := e.dev.(*recDevice)
+
+	e.playPolyDraw(nil, false)
+	// Zero points.
+	e.playPolyDraw(rawRec(EMR_POLYDRAW, bCat(make([]byte, 16), bU32(0))), false)
+	if len(dev.strokes) != 0 {
+		t.Fatal("empty polydraw stroked")
+	}
+	// Missing abTypes bytes.
+	e.playPolyDraw(rawRec(EMR_POLYDRAW, bCat(make([]byte, 16), bU32(2), ptsL(PointL{1, 1}, PointL{2, 2}))), false)
+	if len(dev.strokes) != 0 {
+		t.Fatal("truncated polydraw stroked")
+	}
+
+	// Non-path: MOVETO, LINETO, BEZIERTO and an unknown type.
+	pts := []PointL{{1, 1}, {5, 5}, {9, 9}, {12, 12}}
+	rec := polyDrawRec(EMR_POLYDRAW, false, pts, []byte{0x06, 0x02, 0x04, 0x00})
+	e.dc.current = PointL{0, 0}
+	e.playPolyDraw(rec, false)
+	// LINETO and BEZIERTO stroke; the unknown type only moves the current point.
+	if len(dev.strokes) != 2 {
+		t.Fatalf("non-path polydraw strokes=%v", dev.strokes)
+	}
+	if e.dc.current != (PointL{12, 12}) {
+		t.Fatalf("polydraw current=%v", e.dc.current)
+	}
+
+	// 16-bit variant.
+	e.playPolyDraw(polyDrawRec(EMR_POLYDRAW16, true, []PointL{{2, 2}, {6, 6}}, []byte{0x06, 0x02}), true)
+	if len(dev.strokes) != 3 {
+		t.Fatalf("polydraw16 strokes=%d", len(dev.strokes))
+	}
+
+	// In-path: move/line/close figure.
+	e.dc.inPath = true
+	e.dc.path.reset()
+	e.playPolyDraw(polyDrawRec(EMR_POLYDRAW, false, pts, []byte{0x06, 0x02, 0x04, 0x04|0x01}), false)
+	if len(e.dc.path.pts) == 0 {
+		t.Fatal("in-path polydraw empty path")
+	}
+	foundClose := false
+	for _, p := range e.dc.path.pts {
+		if p.Close {
+			foundClose = true
+		}
+	}
+	if !foundClose {
+		t.Fatalf("expected close figure in path: %v", e.dc.path.pts)
+	}
+	// In-path unknown type still appends a line.
+	e.dc.path.reset()
+	e.playPolyDraw(polyDrawRec(EMR_POLYDRAW, false, []PointL{{1, 1}}, []byte{0x00}), false)
+	if len(e.dc.path.pts) != 1 {
+		t.Fatalf("in-path unknown type path=%v", e.dc.path.pts)
+	}
+}
+
+// ---------- bitmap / patblt ----------
+
+func TestPlayBitmapRecordBranches(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true})
+	dev := e.dev.(*recDevice)
+
+	// Image nil and non-BITBLT record: nothing happens.
+	e.playBitmapRecord(EMR_MASKBLT, make([]byte, 16))
+	if len(dev.dibs) != 0 {
+		t.Fatal("nil image drew")
+	}
+	// Image nil and BITBLT: falls back to PatBlt when long enough.
+	pat := make([]byte, 44)
+	binary.LittleEndian.PutUint32(pat[24:], 5)
+	binary.LittleEndian.PutUint32(pat[28:], 6)
+	binary.LittleEndian.PutUint32(pat[32:], 10)
+	binary.LittleEndian.PutUint32(pat[36:], 20)
+	binary.LittleEndian.PutUint32(pat[40:], ropBLACKNESS)
+	e.playBitmapRecord(EMR_BITBLT, pat)
+	if len(dev.solids) != 1 {
+		t.Fatalf("bitblt fallback solids=%v", dev.solids)
+	}
+	// STRETCHBLT fallback as well.
+	e.playBitmapRecord(EMR_STRETCHBLT, pat)
+	if len(dev.solids) != 2 {
+		t.Fatalf("stretchblt fallback solids=%v", dev.solids)
+	}
+
+	// Short STRETCHDIBITS with valid image: len < 80 returns early.
+	shortDib := dibBitmapRec(32)
+	if len(shortDib) >= 80 {
+		t.Fatalf("short DIB unexpectedly long: %d", len(shortDib))
+	}
+	e.playBitmapRecord(EMR_STRETCHDIBITS, shortDib)
+	if len(dev.dibs) != 0 {
+		t.Fatal("short stretchdibits drew")
+	}
+	// Embedded BMP inside a 64..79-byte record: image is found via the scan
+	// fallback but the STRETCHDIBITS length guard still rejects it.
+	bmp := makeBMP(bih(1, 1, 24, biRGB, 0), []byte{1, 2, 3, 0})
+	shortRec := append(make([]byte, 16), bmp...)
+	if len(shortRec) < 64 || len(shortRec) >= 80 {
+		t.Fatalf("shortRec len = %d", len(shortRec))
+	}
+	if extractRecordDIB(shortRec) == nil {
+		t.Fatal("embedded BMP not detected")
+	}
+	e.playBitmapRecord(EMR_STRETCHDIBITS, shortRec)
+	if len(dev.dibs) != 0 {
+		t.Fatal("short embedded stretchdibits drew")
+	}
+
+	// Long STRETCHDIBITS: dest from offset 24, size from offset 72. The DIB
+	// offsets at 48/52/56/60 must stay intact, so only widths/heights are set.
+	bmi := bih(1, 1, 24, biRGB, 0)
+	bits := []byte{1, 2, 3, 0}
+	long := make([]byte, 96)
+	offBmi := 96
+	offBits := offBmi + len(bmi)
+	long = append(long, bmi...)
+	long = append(long, bits...)
+	binary.LittleEndian.PutUint32(long[24:], 11)
+	binary.LittleEndian.PutUint32(long[28:], 22)
+	binary.LittleEndian.PutUint32(long[48:], uint32(offBmi))
+	binary.LittleEndian.PutUint32(long[52:], uint32(len(bmi)))
+	binary.LittleEndian.PutUint32(long[56:], uint32(offBits))
+	binary.LittleEndian.PutUint32(long[60:], uint32(len(bits)))
+	binary.LittleEndian.PutUint32(long[72:], 33)
+	binary.LittleEndian.PutUint32(long[76:], 44)
+	before := len(dev.dibs)
+	e.playBitmapRecord(EMR_STRETCHDIBITS, long)
+	if len(dev.dibs) != before+1 {
+		t.Fatalf("stretchdibits dibs=%d", len(dev.dibs))
+	}
+	// SETDIBITSTODEVICE uses the same offsets.
+	e.playBitmapRecord(EMR_SETDIBITSTODEVICE, long)
+	if len(dev.dibs) != before+2 {
+		t.Fatalf("setdibitstodevice dibs=%d", len(dev.dibs))
+	}
+}
+
+func TestPlayPatBltFromRecord(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true})
+	dev := e.dev.(*recDevice)
+
+	e.playPatBltFromRecord(nil)
+	if len(dev.solids) != 0 {
+		t.Fatal("short patblt drew")
+	}
+
+	rec := make([]byte, 44)
+	binary.LittleEndian.PutUint32(rec[24:], 1)
+	binary.LittleEndian.PutUint32(rec[28:], 2)
+	binary.LittleEndian.PutUint32(rec[32:], 15)
+	binary.LittleEndian.PutUint32(rec[36:], 25)
+	binary.LittleEndian.PutUint32(rec[40:], ropWHITENESS)
+	e.playPatBltFromRecord(rec)
+	if len(dev.solids) != 1 || dev.solids[0] != (color.RGBA{R: 255, G: 255, B: 255, A: 255}) {
+		t.Fatalf("patblt solids=%v", dev.solids)
+	}
+}
+
+func TestPlayPlgBlt(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true})
+	dev := e.dev.(*recDevice)
+
+	e.playPlgBlt(nil)
+	if len(dev.dibs) != 0 {
+		t.Fatal("short plgblt drew")
+	}
+	// No embedded image.
+	e.playPlgBlt(make([]byte, 64))
+	if len(dev.dibs) != 0 {
+		t.Fatal("plgblt without image drew")
+	}
+
+	// Record with embedded DIB plus three source points forming a bounding box.
+	rec := make([]byte, 64)
+	bmi := bih(1, 1, 24, biRGB, 0)
+	bits := []byte{1, 2, 3, 0}
+	offBmi := 64
+	offBits := offBmi + len(bmi)
+	rec = bCat(rec, bmi, bits)
+	binary.LittleEndian.PutUint32(rec[48:], uint32(offBmi))
+	binary.LittleEndian.PutUint32(rec[52:], uint32(len(bmi)))
+	binary.LittleEndian.PutUint32(rec[56:], uint32(offBits))
+	binary.LittleEndian.PutUint32(rec[60:], uint32(len(bits)))
+	copy(rec[8:], ptsL(PointL{30, 40}, PointL{10, 20}, PointL{50, 60}))
+	e.playPlgBlt(rec)
+	if len(dev.dibs) != 1 {
+		t.Fatalf("plgblt dibs=%v", dev.dibs)
+	}
+}
+
+func TestPlayPatBltROPs(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true})
+	dev := e.dev.(*recDevice)
+
+	// Zero dimensions are ignored.
+	e.playPatBlt(0, 0, 0, 10, ropBLACKNESS)
+	e.playPatBlt(0, 0, 10, 0, ropBLACKNESS)
+	if len(dev.solids) != 0 {
+		t.Fatal("zero size patblt drew")
+	}
+
+	// Negative extents are normalized.
+	e.playPatBlt(10, 10, -5, -5, ropBLACKNESS)
+	if len(dev.solids) != 1 {
+		t.Fatalf("blackness solids=%v", dev.solids)
+	}
+
+	// Whitening.
+	e.playPatBlt(0, 0, 5, 5, ropWHITENESS)
+	if len(dev.solids) != 2 || dev.solids[1] != (color.RGBA{R: 255, G: 255, B: 255, A: 255}) {
+		t.Fatalf("whiteness solids=%v", dev.solids)
+	}
+
+	// DSTINVERT.
+	e.playPatBlt(0, 0, 5, 5, ropDSTINVERT)
+	if dev.inverts != 1 {
+		t.Fatalf("inverts=%d", dev.inverts)
+	}
+
+	// PATINVERT with a brush.
+	e.playPatBlt(0, 0, 5, 5, ropPATINVERT)
+	if dev.xors != 1 {
+		t.Fatalf("xors=%d", dev.xors)
+	}
+	// PATINVERT with a null brush does nothing.
+	e.dc.brush = stockBrush(5)
+	e.playPatBlt(0, 0, 5, 5, ropPATINVERT)
+	if dev.xors != 1 {
+		t.Fatalf("null brush xor=%d", dev.xors)
+	}
+
+	// PATCOPY fills when a brush is selected.
+	e.dc.brush = stockBrush(2)
+	before := len(dev.rects)
+	e.playPatBlt(0, 0, 5, 5, ropPATCOPY)
+	if len(dev.rects) != before+1 {
+		t.Fatal("patcopy did not fill")
+	}
+	// Unknown ROP defaults to PATCOPY behaviour.
+	e.playPatBlt(0, 0, 5, 5, 0x12345678)
+	if len(dev.rects) != before+2 {
+		t.Fatal("default rop did not fill")
+	}
+	// PATCOPY with a null brush does nothing.
+	e.dc.brush = stockBrush(5)
+	e.playPatBlt(0, 0, 5, 5, ropPATCOPY)
+	if len(dev.rects) != before+2 {
+		t.Fatal("null brush patcopy filled")
+	}
+	// ROP_D is a no-op.
+	e.dc.brush = stockBrush(0)
+	e.playPatBlt(0, 0, 5, 5, ropD)
+	if len(dev.rects) != before+2 {
+		t.Fatal("ropD filled")
+	}
+}
+
+// ---------- text ----------
+
+func TestPlayExtTextOutVariants(t *testing.T) {
+	e, pd := newPosHarness()
+
+	// Too short.
+	e.playExtTextOut(nil, false)
+	// Invalid offsets.
+	bad := rawRec(EMR_EXTTEXTOUTA, bCat(make([]byte, 28), bI32(1), bI32(2), bU32(3), bU32(0)))
+	e.playExtTextOut(bad, false)
+	bad = rawRec(EMR_EXTTEXTOUTA, bCat(make([]byte, 28), bI32(1), bI32(2), bU32(3), bU32(9999)))
+	e.playExtTextOut(bad, false)
+	bad = rawRec(EMR_EXTTEXTOUTA, bCat(make([]byte, 28), bI32(1), bI32(2), bU32(0), bU32(48), []byte("abc")))
+	e.playExtTextOut(bad, false)
+	if len(pd.texts) != 0 {
+		t.Fatalf("invalid exttextout drew: %v", pd.texts)
+	}
+
+	// ANSI: body offset 48 -> absolute offset 56 (record header is 8 bytes,
+	// and this record body is 16 bytes fixed + 28 bytes params + string).
+	// Build a record where offString points to the trailing payload.
+	build := func(wide bool, ref PointL, nChars, offString uint32, payload []byte) []byte {
+		body := bCat(
+			make([]byte, 28),           // fixed fields before ptlReference (body offset 28 -> rec 36)
+			bI32(ref.X), bI32(ref.Y),   // ptlReference at rec 36
+			bU32(nChars),               // nChars at rec 44
+			bU32(offString),            // offString at rec 48
+			make([]byte, 4),            // options
+			payload,
+		)
+		return rawRec(EMR_EXTTEXTOUTA, body)
+	}
+	// rec starts at 8; offString is absolute within rec. Header + 28 + 8 + 4 + 4 = 52.
+	rec := build(false, PointL{10, 20}, 3, 56, []byte("ABC"))
+	e.playExtTextOut(rec, false)
+	if len(pd.texts) != 1 || pd.texts[0] != "ABC" {
+		t.Fatalf("ansi texts=%v", pd.texts)
+	}
+
+	// TextAlign UPDATECP uses the DC current point instead of ptlReference.
+	e.dc.textAlign = TA_UPDATECP
+	e.dc.current = PointL{7, 8}
+	recUpd := build(false, PointL{10, 20}, 3, 56, []byte("XYZ"))
+	e.playExtTextOut(recUpd, false)
+	if len(pd.texts) != 2 || pd.texts[1] != "XYZ" {
+		t.Fatalf("updatecp texts=%v", pd.texts)
+	}
+	if pd.xs[0] != 10 || pd.ys[0] != 20 || pd.xs[1] != 7 || pd.ys[1] != 8 {
+		t.Fatalf("positions=%v %v", pd.xs, pd.ys)
+	}
+	e.dc.textAlign = TA_NOUPDATECP
+
+	// UTF-16LE wide string: "Hi" = 0x0048 0x0069.
+	widePayload := bCat(bU16('H'), bU16('i'))
+	recWide := build(true, PointL{0, 0}, 2, 56, widePayload)
+	e.playExtTextOut(recWide, true)
+	if len(pd.texts) != 3 || pd.texts[2] != "Hi" {
+		t.Fatalf("wide texts=%v", pd.texts)
+	}
+}
+
+func TestDecodeEMFString(t *testing.T) {
+	rec := bCat(make([]byte, 8), []byte("ABCD"), bU16('x'), bU16('y'))
+	if got := decodeEMFString(rec, 8, 4, false); got != "ABCD" {
+		t.Fatalf("ansi=%q", got)
+	}
+	// ANSI clamps to the record end.
+	if got := decodeEMFString(rec, 8, 99, false); got != "ABCDx\x00y\x00" {
+		t.Fatalf("ansi clamp=%q", got)
+	}
+	// Wide string.
+	if got := decodeEMFString(rec, 12, 2, true); got != "xy" {
+		t.Fatalf("wide=%q", got)
+	}
+	// Wide clamps to the record end.
+	if got := decodeEMFString(rec, 12, 99, true); got != "xy" {
+		t.Fatalf("wide clamp=%q", got)
+	}
+	// 非法偏移/长度直接返回空串，不做任何分配。
+	if got := decodeEMFString(rec, -1, 4, false); got != "" {
+		t.Fatalf("negative offset=%q", got)
+	}
+	if got := decodeEMFString(rec, len(rec), 4, true); got != "" {
+		t.Fatalf("offset at end=%q", got)
+	}
+	if got := decodeEMFString(rec, 8, 0, true); got != "" {
+		t.Fatalf("zero chars=%q", got)
+	}
+}
+
+func TestPlayPolyTextOutVariants(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true})
+	dev := e.dev.(*recDevice)
+
+	e.playPolyTextOut(nil, false)
+	// n == 0.
+	e.playPolyTextOut(rawRec(EMR_POLYTEXTOUTA, bCat(make([]byte, 40), bU32(0))), false)
+	if len(dev.texts) != 0 {
+		t.Fatal("zero polytextout drew")
+	}
+
+	// One valid ANSI entry, one invalid offset, one clipped entry (loop break).
+	// Layout: header 8 + fixed 16 + 24 params = 48, n at 48..52, entries from 52.
+	// String payload starts at absolute offset 52 + 16 = 68.
+	body := make([]byte, 40)
+	body = bCat(body, bU32(3)) // n = 3 at rec 48
+	// entry 1: nChars=2, offStr=76 (absolute)
+	body = bCat(body, bU32(2), bU32(76))
+	// entry 2: invalid offset
+	body = bCat(body, bU32(2), bU32(0))
+	// entry 3: nChars=0 invalid
+	body = bCat(body, bU32(0), bU32(76))
+	body = bCat(body, []byte("AB"))
+	rec := rawRec(EMR_POLYTEXTOUTA, body)
+	e.playPolyTextOut(rec, false)
+	if len(dev.texts) != 1 || dev.texts[0] != "AB" {
+		t.Fatalf("polytextout texts=%v", dev.texts)
+	}
+
+	// Wide variant.
+	bodyW := make([]byte, 40)
+	bodyW = bCat(bodyW, bU32(1))
+	bodyW = bCat(bodyW, bU32(2), bU32(60))
+	bodyW = bCat(bodyW, bU16('O'), bU16('K'))
+	recW := rawRec(EMR_POLYTEXTOUTW, bodyW)
+	e.playPolyTextOut(recW, true)
+	if len(dev.texts) != 2 || dev.texts[1] != "OK" {
+		t.Fatalf("polytextout wide texts=%v", dev.texts)
+	}
+
+	// Loop break when the entry table is truncated.
+	trunc := rawRec(EMR_POLYTEXTOUTA, bCat(make([]byte, 40), bU32(5), bU32(1)))
+	e.playPolyTextOut(trunc, false)
+	if len(dev.texts) != 2 {
+		t.Fatalf("truncated polytextout drew: %v", dev.texts)
+	}
+}
+
+func TestPlaySmallTextOut(t *testing.T) {
+	e, pd := newPosHarness()
+
+	e.playSmallTextOut(nil)
+	// Invalid offset / count (records long enough to reach the checks).
+	bad := rawRec(EMR_SMALLTEXTOUT, bCat(bI32(1), bI32(2), bU32(3), bU32(0), make([]byte, 20)))
+	e.playSmallTextOut(bad)
+	bad = rawRec(EMR_SMALLTEXTOUT, bCat(bI32(1), bI32(2), bU32(3), bU32(999), make([]byte, 20)))
+	e.playSmallTextOut(bad)
+	bad = rawRec(EMR_SMALLTEXTOUT, bCat(bI32(1), bI32(2), bU32(0), bU32(40), make([]byte, 20)))
+	e.playSmallTextOut(bad)
+	if len(pd.texts) != 0 {
+		t.Fatalf("invalid smalltextout drew: %v", pd.texts)
+	}
+
+	// header 8 + x(4) + y(4) + nChars(4) + offString(4) + pad(16) -> string at 40.
+	rec := rawRec(EMR_SMALLTEXTOUT, bCat(bI32(15), bI32(25), bU32(2), bU32(40), make([]byte, 16), []byte("hi")))
+	e.playSmallTextOut(rec)
+	if len(pd.texts) != 1 || pd.texts[0] != "hi" {
+		t.Fatalf("smalltextout texts=%v", pd.texts)
+	}
+	if pd.xs[0] != 15 || pd.ys[0] != 25 {
+		t.Fatalf("positions=%v %v", pd.xs, pd.ys)
+	}
+}
+
+// ---------- regions / palettes / gradients ----------
+
+func TestPlayRegionOp(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true})
+	dev := e.dev.(*recDevice)
+
+	e.playRegionOp(EMR_FILLRGN, nil)
+	if len(dev.rects) != 0 || dev.inverts != 0 {
+		t.Fatal("short region op drew")
+	}
+
+	r := RectL{1, 2, 3, 4}
+	body := bCat(bI32(r.Left), bI32(r.Top), bI32(r.Right), bI32(r.Bottom), make([]byte, 16))
+	rec := rawRec(EMR_FILLRGN, body)
+	e.playRegionOp(EMR_FILLRGN, rec)
+	if len(dev.rects) != 1 || dev.rects[0] != r {
+		t.Fatalf("fillrgn rects=%v", dev.rects)
+	}
+	e.playRegionOp(EMR_FRAMERGN, rec)
+	if len(dev.rects) != 2 {
+		t.Fatalf("framergn rects=%v", dev.rects)
+	}
+	e.playRegionOp(EMR_PAINTRGN, rec)
+	if len(dev.rects) != 3 {
+		t.Fatalf("paintrgn rects=%v", dev.rects)
+	}
+	e.playRegionOp(EMR_INVERTRGN, rec)
+	if dev.inverts != 1 {
+		t.Fatalf("invertrgn inverts=%d", dev.inverts)
+	}
+	// Null brush suppresses fill.
+	e.dc.brush = stockBrush(5)
+	e.playRegionOp(EMR_FILLRGN, rec)
+	if len(dev.rects) != 3 {
+		t.Fatal("null brush fillrgn drew")
+	}
+}
+
+func TestPlaySetPaletteEntries(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true})
+
+	e.playSetPaletteEntries(nil)
+	// start/n beyond the maximum are rejected.
+	big := rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(maxPaletteEntries+1), bU32(1)))
+	e.playSetPaletteEntries(big)
+	big = rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(0), bU32(maxPaletteEntries+1)))
+	e.playSetPaletteEntries(big)
+	big = rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(maxPaletteEntries), bU32(2)))
+	e.playSetPaletteEntries(big)
+
+	// Missing handle / wrong object type.
+	e.playSetPaletteEntries(rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(9), bU32(0), bU32(1), []byte{1, 2, 3, 0})))
+	e.dc.objects[2] = &penObj{}
+	e.playSetPaletteEntries(rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(2), bU32(0), bU32(1), []byte{1, 2, 3, 0})))
+
+	pal := &paletteObj{}
+	e.dc.objects[1] = pal
+	// Write two entries starting at index 1; the slice is extended with opaque entries.
+	rec := rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(1), bU32(2), []byte{10, 20, 30, 0}, []byte{40, 50, 60, 0}))
+	e.playSetPaletteEntries(rec)
+	if len(pal.entries) != 3 {
+		t.Fatalf("palette len=%d", len(pal.entries))
+	}
+	if pal.entries[0] != (color.RGBA{A: 255}) {
+		t.Fatalf("prepended entry=%v", pal.entries[0])
+	}
+	if pal.entries[1] != (color.RGBA{R: 10, G: 20, B: 30, A: 255}) ||
+		pal.entries[2] != (color.RGBA{R: 40, G: 50, B: 60, A: 255}) {
+		t.Fatalf("entries=%v", pal.entries)
+	}
+
+	// Fewer bytes than declared entries: only available entries are written.
+	rec = rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(0), bU32(3), []byte{7, 8, 9, 0}))
+	e.playSetPaletteEntries(rec)
+	if pal.entries[0] != (color.RGBA{R: 7, G: 8, B: 9, A: 255}) {
+		t.Fatalf("partial write=%v", pal.entries[0])
+	}
+}
+
+func TestPlayResizePalette(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true})
+
+	e.dc.objects[1] = &paletteObj{entries: make([]color.RGBA, 3)}
+	// Too large.
+	e.playResizePalette(rawRec(EMR_RESIZEPALETTE, bCat(bU32(1), bU32(maxPaletteEntries+1))))
+	if len(e.dc.objects[1].(*paletteObj).entries) != 3 {
+		t.Fatal("oversized resize changed palette")
+	}
+	// Missing handle / wrong type.
+	e.playResizePalette(rawRec(EMR_RESIZEPALETTE, bCat(bU32(7), bU32(1))))
+	e.dc.objects[2] = &penObj{}
+	e.playResizePalette(rawRec(EMR_RESIZEPALETTE, bCat(bU32(2), bU32(1))))
+
+	// Shrink.
+	e.playResizePalette(rawRec(EMR_RESIZEPALETTE, bCat(bU32(1), bU32(2))))
+	if len(e.dc.objects[1].(*paletteObj).entries) != 2 {
+		t.Fatalf("shrink len=%d", len(e.dc.objects[1].(*paletteObj).entries))
+	}
+	// Equal size is a no-op resize.
+	e.playResizePalette(rawRec(EMR_RESIZEPALETTE, bCat(bU32(1), bU32(2))))
+	if len(e.dc.objects[1].(*paletteObj).entries) != 2 {
+		t.Fatal("equal resize changed palette")
+	}
+	// Grow pads opaque entries.
+	e.playResizePalette(rawRec(EMR_RESIZEPALETTE, bCat(bU32(1), bU32(5))))
+	pal := e.dc.objects[1].(*paletteObj)
+	if len(pal.entries) != 5 || pal.entries[4] != (color.RGBA{A: 255}) {
+		t.Fatalf("grow entries=%v", pal.entries)
+	}
+}
+
+func TestPlayGradientFill(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true})
+	dev := e.dev.(*recDevice)
+
+	e.playGradientFill(nil)
+	// nTri == 0 / negative.
+	e.playGradientFill(gradientRec(EMR_GRADIENTFILL, 0))
+	zeroBody := rawRec(EMR_GRADIENTFILL, bCat(make([]byte, 16), bU32(0), make([]byte, 16)))
+	e.playGradientFill(zeroBody)
+	if len(dev.fills) != 0 {
+		t.Fatal("zero gradient drew")
+	}
+
+	// Three vertices produce a polygon fill.
+	pts := []PointL{{0, 0}, {10, 0}, {0, 10}}
+	e.playGradientFill(gradientRec(EMR_GRADIENTFILL, 3, pts...))
+	if len(dev.fills) != 1 || len(dev.fills[0]) != 3 {
+		t.Fatalf("gradient fills=%v", dev.fills)
+	}
+
+	// Declared count larger than bytes: loop breaks early.
+	rec := gradientRec(EMR_GRADIENTFILL, 5, pts...)
+	e.playGradientFill(rec)
+	if len(dev.fills) != 2 {
+		t.Fatalf("truncated gradient fills=%d", len(dev.fills))
+	}
+
+	// Fewer than 3 collected vertices: no fill.
+	e.playGradientFill(gradientRec(EMR_GRADIENTFILL, 2, PointL{0, 0}, PointL{5, 5}))
+	if len(dev.fills) != 2 {
+		t.Fatal("two-vertex gradient filled")
+	}
+}
+
+// ---------- playRecord dispatch branches ----------
+
+func TestPlayRecordClipAndState(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true, UnsupportedPolicy: UnsupportedIgnored})
+
+	// SAVEDC then RESTOREDC.
+	if err := e.playRecord(EMR_SETBKCOLOR, rawRec(EMR_SETBKCOLOR, []byte{1, 2, 3, 0})); err != nil {
+		t.Fatalf("bkcolor: %v", err)
+	}
+	if err := e.playRecord(EMR_SAVEDC, nil); err != nil {
+		t.Fatalf("savedc: %v", err)
+	}
+	if err := e.playRecord(EMR_SETBKCOLOR, rawRec(EMR_SETBKCOLOR, []byte{9, 9, 9, 0})); err != nil {
+		t.Fatalf("bkcolor2: %v", err)
+	}
+	if err := e.playRecord(EMR_RESTOREDC, rawRec(EMR_RESTOREDC, bI32(-1))); err != nil {
+		t.Fatalf("restoredc: %v", err)
+	}
+	if e.dc.bkColor.Red != 1 {
+		t.Fatalf("restore did not revert bkColor: %v", e.dc.bkColor)
+	}
+
+	// Clip rectangles: intersect, exclude, offset.
+	if err := e.playRecord(EMR_INTERSECTCLIPRECT, rawRec(EMR_INTERSECTCLIPRECT, bCat(bI32(0), bI32(0), bI32(100), bI32(100)))); err != nil {
+		t.Fatalf("intersect: %v", err)
+	}
+	if e.dc.clip == nil || len(e.dc.clip.rects) != 1 {
+		t.Fatalf("clip after intersect=%v", e.dc.clip)
+	}
+	if err := e.playRecord(EMR_EXCLUDECLIPRECT, rawRec(EMR_EXCLUDECLIPRECT, bCat(bI32(10), bI32(10), bI32(20), bI32(20)))); err != nil {
+		t.Fatalf("exclude: %v", err)
+	}
+	if len(e.dc.clip.rects) != 4 {
+		t.Fatalf("clip after exclude=%v", e.dc.clip.rects)
+	}
+	if err := e.playRecord(EMR_OFFSETCLIPRGN, rawRec(EMR_OFFSETCLIPRGN, bCat(bI32(5), bI32(7)))); err != nil {
+		t.Fatalf("offset: %v", err)
+	}
+	if e.dc.clip.rects[0].Left < 5 {
+		t.Fatalf("offset clip=%v", e.dc.clip.rects)
+	}
+	// Offset with no clip is a no-op.
+	e.dc.clip = nil
+	if err := e.playRecord(EMR_OFFSETCLIPRGN, rawRec(EMR_OFFSETCLIPRGN, bCat(bI32(5), bI32(7)))); err != nil {
+		t.Fatalf("offset nil: %v", err)
+	}
+	if e.dc.clip != nil {
+		t.Fatal("offset created clip")
+	}
+
+	// SELECTCLIPPATH and EXTSELECTCLIPRGN dispatch.
+	e.dc.clip = nil
+	e.dc.path.moveTo(PointL{0, 0})
+	e.dc.path.lineTo(PointL{10, 0})
+	e.dc.path.lineTo(PointL{10, 10})
+	e.dc.path.closeFigure()
+	if err := e.playRecord(EMR_SELECTCLIPPATH, rawRec(EMR_SELECTCLIPPATH, bU32(uint32(RgnCopy)))); err != nil {
+		t.Fatalf("selectclippath: %v", err)
+	}
+	if e.dc.clip == nil {
+		t.Fatal("selectclippath did not set clip")
+	}
+	if err := e.playRecord(EMR_EXTSELECTCLIPRGN, rawRec(EMR_EXTSELECTCLIPRGN, bCat(bU32(uint32(RgnCopy)), bU32(0)))); err != nil {
+		t.Fatalf("extselectcliprgn: %v", err)
+	}
+	if e.dc.clip != nil {
+		t.Fatal("extselectcliprgn copy did not clear clip")
+	}
+}
+
+func TestPlayRecordObjectsAndPaths(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true, UnsupportedPolicy: UnsupportedIgnored})
+
+	// CREATEBRUSHINDIRECT, SELECTOBJECT, DELETEOBJECT.
+	brush := rawRec(EMR_CREATEBRUSHINDIRECT, bCat(bU32(1), bU32(BS_SOLID), []byte{10, 20, 30, 0}, bU32(0)))
+	if err := e.playRecord(EMR_CREATEBRUSHINDIRECT, brush); err != nil {
+		t.Fatalf("createbrush: %v", err)
+	}
+	if _, ok := e.dc.objects[1].(*brushObj); !ok {
+		t.Fatalf("brush not created: %v", e.dc.objects)
+	}
+	if err := e.playRecord(EMR_SELECTOBJECT, rawRec(EMR_SELECTOBJECT, bU32(1))); err != nil {
+		t.Fatalf("select: %v", err)
+	}
+	if e.dc.brush != e.dc.objects[1].(*brushObj) {
+		t.Fatal("brush not selected")
+	}
+	// Deleting the selected brush is refused.
+	if err := e.playRecord(EMR_DELETEOBJECT, rawRec(EMR_DELETEOBJECT, bU32(1))); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if _, ok := e.dc.objects[1]; !ok {
+		t.Fatal("selected brush was deleted")
+	}
+	// Select the stock brush, then delete the created one.
+	e.playRecord(EMR_SELECTOBJECT, rawRec(EMR_SELECTOBJECT, bU32(stockObjectFlag|0)))
+	if err := e.playRecord(EMR_DELETEOBJECT, rawRec(EMR_DELETEOBJECT, bU32(1))); err != nil {
+		t.Fatalf("delete2: %v", err)
+	}
+	if _, ok := e.dc.objects[1]; ok {
+		t.Fatal("brush not deleted")
+	}
+
+	// MOVETOEX / LINETO in and out of path.
+	e.playRecord(EMR_MOVETOEX, rawRec(EMR_MOVETOEX, bCat(bI32(3), bI32(4))))
+	if e.dc.current != (PointL{3, 4}) {
+		t.Fatalf("moveto current=%v", e.dc.current)
+	}
+	e.playRecord(EMR_LINETO, rawRec(EMR_LINETO, bCat(bI32(9), bI32(9))))
+	if e.dc.current != (PointL{9, 9}) || len(e.dev.(*recDevice).strokes) != 1 {
+		t.Fatalf("lineto current=%v strokes=%v", e.dc.current, e.dev.(*recDevice).strokes)
+	}
+
+	// Path lifecycle.
+	e.playRecord(EMR_BEGINPATH, nil)
+	if !e.dc.inPath {
+		t.Fatal("beginpath did not enter path mode")
+	}
+	e.playRecord(EMR_MOVETOEX, rawRec(EMR_MOVETOEX, bCat(bI32(0), bI32(0))))
+	e.playRecord(EMR_LINETO, rawRec(EMR_LINETO, bCat(bI32(5), bI32(0))))
+	if len(e.dc.path.pts) != 2 {
+		t.Fatalf("path pts=%v", e.dc.path.pts)
+	}
+	e.playRecord(EMR_CLOSEFIGURE, nil)
+	e.playRecord(EMR_ENDPATH, nil)
+	if e.dc.inPath {
+		t.Fatal("endpath left inPath set")
+	}
+	// ABORTPATH clears the path.
+	e.playRecord(EMR_ABORTPATH, nil)
+	if len(e.dc.path.pts) != 0 || e.dc.inPath {
+		t.Fatalf("abortpath path=%v inPath=%v", e.dc.path.pts, e.dc.inPath)
+	}
+	e.playRecord(EMR_BEGINPATH, nil)
+	e.playRecord(EMR_MOVETOEX, rawRec(EMR_MOVETOEX, bCat(bI32(0), bI32(0))))
+	e.playRecord(EMR_LINETO, rawRec(EMR_LINETO, bCat(bI32(5), bI32(0))))
+	e.playRecord(EMR_ENDPATH, nil)
+
+	// FLATTENPATH / WIDENPATH.
+	e.playRecord(EMR_FLATTENPATH, nil)
+	e.playRecord(EMR_WIDENPATH, nil)
+
+	// FILLPATH / STROKEANDFILLPATH / STROKEPATH.
+	dev := e.dev.(*recDevice)
+	e.playRecord(EMR_BEGINPATH, nil)
+	e.playRecord(EMR_MOVETOEX, rawRec(EMR_MOVETOEX, bCat(bI32(0), bI32(0))))
+	e.playRecord(EMR_LINETO, rawRec(EMR_LINETO, bCat(bI32(5), bI32(0))))
+	e.playRecord(EMR_FILLPATH, nil)
+	if dev.paths != 1 || len(e.dc.path.pts) != 0 || e.dc.inPath {
+		t.Fatalf("fillpath paths=%d pts=%d inPath=%v", dev.paths, len(e.dc.path.pts), e.dc.inPath)
+	}
+	e.playRecord(EMR_BEGINPATH, nil)
+	e.playRecord(EMR_MOVETOEX, rawRec(EMR_MOVETOEX, bCat(bI32(0), bI32(0))))
+	e.playRecord(EMR_LINETO, rawRec(EMR_LINETO, bCat(bI32(5), bI32(0))))
+	e.playRecord(EMR_STROKEANDFILLPATH, nil)
+	if dev.paths != 3 || len(e.dc.path.pts) != 0 || e.dc.inPath {
+		t.Fatalf("strokeandfill paths=%d", dev.paths)
+	}
+	e.playRecord(EMR_BEGINPATH, nil)
+	e.playRecord(EMR_MOVETOEX, rawRec(EMR_MOVETOEX, bCat(bI32(0), bI32(0))))
+	e.playRecord(EMR_LINETO, rawRec(EMR_LINETO, bCat(bI32(5), bI32(0))))
+	e.playRecord(EMR_STROKEPATH, nil)
+	if dev.paths != 4 || len(e.dc.path.pts) != 0 || e.dc.inPath {
+		t.Fatalf("strokepath paths=%d", dev.paths)
+	}
+
+	// EXTCREATEFONTINDIRECTW creates a font object.
+	lf := make([]byte, 92)
+	binary.LittleEndian.PutUint32(lf[0:], 24)
+	binary.LittleEndian.PutUint32(lf[16:], 700)
+	face := bCat(bU16('A'), bU16('r'), bU16('i'), bU16('a'), bU16(0))
+	copy(lf[28:], face)
+	fontBody := bCat(bU32(5), lf, face)
+	if err := e.playRecord(EMR_EXTCREATEFONTINDIRECTW, rawRec(EMR_EXTCREATEFONTINDIRECTW, fontBody)); err != nil {
+		t.Fatalf("extcreatefont: %v", err)
+	}
+	fo, ok := e.dc.objects[5].(*fontObj)
+	if !ok || fo.face != "Aria" || fo.weight != 700 {
+		t.Fatalf("font object = %#v", e.dc.objects[5])
+	}
+}
+
+func TestPlayRecordObjectLimits(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true, Limits: Limits{MaxObjects: 1}, UnsupportedPolicy: UnsupportedIgnored})
+	e.dc.objects[9] = &penObj{}
+
+	// Each create record must report a resource limit error once the object
+	// map is full.
+	cases := []struct {
+		typ  uint32
+		body []byte
+	}{
+		{EMR_CREATEBRUSHINDIRECT, bCat(bU32(1), bU32(BS_SOLID), []byte{0, 0, 0, 0}, bU32(0))},
+		{EMR_CREATEPEN, bCat(bU32(1), bU32(PS_SOLID), bI32(1), bI32(0), []byte{0, 0, 0, 0})},
+		{EMR_EXTCREATEPEN, make([]byte, 36)},
+		{EMR_CREATEDIBPATTERNBRUSHPT, make([]byte, 32)},
+		{EMR_CREATEMONOBRUSH, make([]byte, 32)},
+		{EMR_CREATEPALETTE, make([]byte, 16)},
+		{EMR_CREATECOLORSPACE, make([]byte, 12)},
+		{EMR_CREATECOLORSPACEW, make([]byte, 12)},
+	}
+	for _, c := range cases {
+		body := append([]byte(nil), c.body...)
+		binary.LittleEndian.PutUint32(body[0:], 1)
+		rec := rawRec(c.typ, body)
+		err := e.playRecord(c.typ, rec)
+		if err == nil {
+			t.Fatalf("%s: expected limit error", RecordName(c.typ))
+		}
+		var pe *ParseError
+		if !errors.As(err, &pe) || pe.Kind != ErrResourceLimit {
+			t.Fatalf("%s: unexpected error %v", RecordName(c.typ), err)
+		}
+	}
+
+	// In non-strict mode limit errors are swallowed.
+	lax := playHarness(ParseOptions{Strict: false, Limits: Limits{MaxObjects: 1}})
+	lax.dc.objects[9] = &penObj{}
+	for _, c := range cases[:1] {
+		body := append([]byte(nil), c.body...)
+		binary.LittleEndian.PutUint32(body[0:], 1)
+		if err := lax.playRecord(c.typ, rawRec(c.typ, body)); err != nil {
+			t.Fatalf("lax %s: %v", RecordName(c.typ), err)
+		}
+	}
+}
+
+func TestPlayRecordPolyDispatch(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true, UnsupportedPolicy: UnsupportedIgnored})
+	dev := e.dev.(*recDevice)
+
+	curve := []PointL{{0, 0}, {10, 10}, {20, 10}, {30, 0}}
+	tri := []PointL{{0, 0}, {10, 0}, {10, 10}}
+	bodies := []struct {
+		typ  uint32
+		body []byte
+	}{
+		{EMR_POLYGON, bCat(make([]byte, 16), bU32(3), ptsL(tri...))},
+		{EMR_POLYLINE, bCat(make([]byte, 16), bU32(3), ptsL(tri...))},
+		{EMR_POLYBEZIER, bCat(make([]byte, 16), bU32(4), ptsL(curve...))},
+		{EMR_POLYBEZIERTO, bCat(make([]byte, 16), bU32(4), ptsL(curve...))},
+		{EMR_POLYLINETO, bCat(make([]byte, 16), bU32(2), ptsL(PointL{1, 2}, PointL{3, 4}))},
+		{EMR_POLYPOLYGON, bCat(make([]byte, 16), bU32(1), bU32(3), bU32(3), ptsL(tri...))},
+		{EMR_POLYPOLYLINE, bCat(make([]byte, 16), bU32(1), bU32(3), bU32(3), ptsL(tri...))},
+		{EMR_POLYGON16, bCat(make([]byte, 16), bU32(3), pts16(tri...))},
+		{EMR_POLYLINE16, bCat(make([]byte, 16), bU32(3), pts16(tri...))},
+		{EMR_POLYBEZIER16, bCat(make([]byte, 16), bU32(4), pts16(curve...))},
+		{EMR_POLYBEZIERTO16, bCat(make([]byte, 16), bU32(4), pts16(curve...))},
+		{EMR_POLYLINETO16, bCat(make([]byte, 16), bU32(2), pts16(PointL{1, 2}, PointL{3, 4}))},
+		{EMR_POLYPOLYGON16, bCat(make([]byte, 16), bU32(1), bU32(3), bU32(3), pts16(tri...))},
+		{EMR_POLYPOLYLINE16, bCat(make([]byte, 16), bU32(1), bU32(3), bU32(3), pts16(tri...))},
+		{EMR_POLYDRAW, bCat(make([]byte, 16), bU32(2), ptsL(PointL{1, 1}, PointL{2, 2}), []byte{0x06, 0x02})},
+		{EMR_POLYDRAW16, bCat(make([]byte, 16), bU32(2), pts16(PointL{1, 1}, PointL{2, 2}), []byte{0x06, 0x02})},
+	}
+	for _, c := range bodies {
+		if err := e.playRecord(c.typ, rawRec(c.typ, c.body)); err != nil {
+			t.Fatalf("%s: %v", RecordName(c.typ), err)
+		}
+	}
+	if len(dev.fills) == 0 || len(dev.strokes) == 0 || len(dev.beziers) == 0 {
+		t.Fatalf("dispatch produced fills=%d strokes=%d beziers=%d", len(dev.fills), len(dev.strokes), len(dev.beziers))
+	}
+}
+
+func TestPlayRecordDrawingDispatch(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true, UnsupportedPolicy: UnsupportedIgnored})
+	dev := e.dev.(*recDevice)
+
+	// SetPixelV / ExtFloodFill.
+	e.playRecord(EMR_SETPIXELV, rawRec(EMR_SETPIXELV, bCat(bI32(1), bI32(2), []byte{3, 4, 5, 0})))
+	e.playRecord(EMR_EXTFLOODFILL, rawRec(EMR_EXTFLOODFILL, bCat([]byte{3, 4, 5, 0}, bI32(0), bI32(1), bI32(2))))
+	if len(dev.pixels) != 2 {
+		t.Fatalf("pixels=%v", dev.pixels)
+	}
+
+	// Region ops.
+	r := bCat(bI32(0), bI32(0), bI32(10), bI32(10), make([]byte, 16))
+	e.playRecord(EMR_FILLRGN, rawRec(EMR_FILLRGN, r))
+	e.playRecord(EMR_FRAMERGN, rawRec(EMR_FRAMERGN, r))
+	e.playRecord(EMR_INVERTRGN, rawRec(EMR_INVERTRGN, r))
+	e.playRecord(EMR_PAINTRGN, rawRec(EMR_PAINTRGN, r))
+	if dev.inverts != 1 || len(dev.rects) != 3 {
+		t.Fatalf("region dispatch inverts=%d rects=%d", dev.inverts, len(dev.rects))
+	}
+
+	// Gradient fill.
+	e.playRecord(EMR_GRADIENTFILL, gradientRec(EMR_GRADIENTFILL, 3, PointL{0, 0}, PointL{5, 0}, PointL{0, 5}))
+
+	// Palettes: create, select, entries, resize.
+	e.playRecord(EMR_CREATEPALETTE, rawRec(EMR_CREATEPALETTE, bCat(bU32(1), bU32(0), bU32(0), make([]byte, 4))))
+	if _, ok := e.dc.objects[1].(*paletteObj); !ok {
+		t.Fatalf("palette not created: %v", e.dc.objects)
+	}
+	e.playRecord(EMR_SELECTPALETTE, rawRec(EMR_SELECTPALETTE, bU32(1)))
+	if e.dc.palette == nil {
+		t.Fatal("palette not selected")
+	}
+	e.playRecord(EMR_SETPALETTEENTRIES, rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(0), bU32(1), []byte{1, 2, 3, 0})))
+	e.playRecord(EMR_RESIZEPALETTE, rawRec(EMR_RESIZEPALETTE, bCat(bU32(1), bU32(3))))
+
+	// Color spaces: create, select, delete.
+	e.playRecord(EMR_CREATECOLORSPACE, rawRec(EMR_CREATECOLORSPACE, bCat(bU32(2), make([]byte, 12))))
+	if _, ok := e.dc.objects[2].(*colorSpaceObj); !ok {
+		t.Fatalf("colorspace not created: %v", e.dc.objects)
+	}
+	e.playRecord(EMR_SETCOLORSPACE, rawRec(EMR_SETCOLORSPACE, bU32(2)))
+	if e.dc.colorSpace == nil {
+		t.Fatal("colorspace not selected")
+	}
+	e.playRecord(EMR_DELETECOLORSPACE, rawRec(EMR_DELETECOLORSPACE, bU32(2)))
+	if _, ok := e.dc.objects[2]; ok {
+		t.Fatal("colorspace not deleted")
+	}
+
+	// Text records.
+	e.playExtTextOut(nil, false)
+	e.playPolyTextOut(nil, false)
+	e.playSmallTextOut(nil)
+	if err := e.playRecord(EMR_EXTTEXTOUTW, rawRec(EMR_EXTTEXTOUTW, make([]byte, 48))); err != nil {
+		t.Fatalf("exttextout: %v", err)
+	}
+	if err := e.playRecord(EMR_EXTTEXTOUTA, rawRec(EMR_EXTTEXTOUTA, make([]byte, 48))); err != nil {
+		t.Fatalf("exttextouta: %v", err)
+	}
+	if err := e.playRecord(EMR_POLYTEXTOUTA, rawRec(EMR_POLYTEXTOUTA, make([]byte, 44))); err != nil {
+		t.Fatalf("polytextouta: %v", err)
+	}
+	if err := e.playRecord(EMR_POLYTEXTOUTW, rawRec(EMR_POLYTEXTOUTW, make([]byte, 44))); err != nil {
+		t.Fatalf("polytextoutw: %v", err)
+	}
+	if err := e.playRecord(EMR_SMALLTEXTOUT, rawRec(EMR_SMALLTEXTOUT, make([]byte, 28))); err != nil {
+		t.Fatalf("smalltextout: %v", err)
+	}
+
+	// Bitmaps: dispatch through the record switch.
+	dib := dibBitmapRec(64)
+	for len(dib) < 88 {
+		dib = append(dib, 0)
+	}
+	for _, typ := range []uint32{EMR_STRETCHDIBITS, EMR_SETDIBITSTODEVICE, EMR_STRETCHBLT, EMR_BITBLT, EMR_MASKBLT, EMR_ALPHABLEND, EMR_TRANSPARENTBLT} {
+		if err := e.playRecord(typ, rawRec(typ, dib)); err != nil {
+			t.Fatalf("%s: %v", RecordName(typ), err)
+		}
+	}
+	if len(dev.dibs) == 0 {
+		t.Fatal("bitmap dispatch drew nothing")
+	}
+
+	// PLGBLT.
+	if err := e.playRecord(EMR_PLGBLT, rawRec(EMR_PLGBLT, dib)); err != nil {
+		t.Fatalf("plgblt: %v", err)
+	}
+
+	// Arc dispatch.
+	arcBody := bCat(bI32(0), bI32(0), bI32(100), bI32(100), bI32(0), bI32(50), bI32(100), bI32(50))
+	for _, typ := range []uint32{EMR_ARC, EMR_CHORD, EMR_PIE, EMR_ARCTO} {
+		if err := e.playRecord(typ, rawRec(typ, arcBody)); err != nil {
+			t.Fatalf("%s: %v", RecordName(typ), err)
+		}
+	}
+	if err := e.playRecord(EMR_ANGLEARC, rawRec(EMR_ANGLEARC, bCat(bI32(50), bI32(50), bU32(20), bF32(0), bF32(90)))); err != nil {
+		t.Fatalf("anglearc: %v", err)
+	}
+	// RoundRect needs 32 bytes.
+	e.playRecord(EMR_ROUNDRECT, rawRec(EMR_ROUNDRECT, bCat(bI32(0), bI32(0), bI32(20), bI32(20), bI32(5), bI32(5))))
+	if len(e.dev.(*recDevice).rects) < 4 {
+		t.Fatalf("roundrect not drawn: %v", dev.rects)
+	}
+}

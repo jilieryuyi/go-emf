@@ -4,13 +4,11 @@ import (
 	"image"
 	"image/color"
 	"math"
-
-	"penpilot/render"
 )
 
-// RenderBackend plays EMF primitives onto a render.Device (SVG / raster / PDF).
+// RenderBackend plays EMF primitives onto a RenderDevice (SVG by default).
 type RenderBackend struct {
-	dev          render.Device
+	dev          RenderDevice
 	emf          *EMF
 	own          bool
 	skipBeginEnd bool
@@ -22,16 +20,18 @@ type RenderBackend struct {
 // RenderOption configures a RenderBackend.
 type RenderOption func(*RenderBackend)
 
+// WithRenderMaxWidth caps the output width in device units.
 func WithRenderMaxWidth(w float64) RenderOption {
 	return func(b *RenderBackend) { b.maxW = w }
 }
 
+// WithRenderMaxHeight caps the output height in device units.
 func WithRenderMaxHeight(h float64) RenderOption {
 	return func(b *RenderBackend) { b.maxH = h }
 }
 
-// NewRenderBackend wraps an existing render.Device (caller owns Begin/EndPage).
-func NewRenderBackend(dev render.Device, opts ...RenderOption) *RenderBackend {
+// NewRenderBackend wraps an existing RenderDevice (caller owns Begin/EndPage).
+func NewRenderBackend(dev RenderDevice, opts ...RenderOption) *RenderBackend {
 	b := &RenderBackend{dev: dev, skipBeginEnd: true}
 	for _, opt := range opts {
 		opt(b)
@@ -39,7 +39,7 @@ func NewRenderBackend(dev render.Device, opts ...RenderOption) *RenderBackend {
 	return b
 }
 
-// NewSVGBackend creates a backend that owns a render.SVGDevice.
+// NewSVGBackend creates a backend that owns a built-in SVGDevice.
 func NewSVGBackend(opts ...RenderOption) *RenderBackend {
 	b := &RenderBackend{own: true, maxW: 720, maxH: 720}
 	for _, opt := range opts {
@@ -48,6 +48,7 @@ func NewSVGBackend(opts ...RenderOption) *RenderBackend {
 	return b
 }
 
+// Bytes returns the SVG bytes produced by the backend.
 func (b *RenderBackend) Bytes() []byte { return b.result }
 
 func (b *RenderBackend) setMaxSize(w, h float64) {
@@ -64,12 +65,6 @@ func (b *RenderBackend) beginPlayback(e *EMF) {
 	w, h := e.OutputSize(b.maxW, b.maxH)
 	b.pageW = float64(w)
 	b.pageH = float64(h)
-	if b.pageW < 1 {
-		b.pageW = 1
-	}
-	if b.pageH < 1 {
-		b.pageH = 1
-	}
 
 	// Logical bounds as page size in points; dpi scales to OutputSize pixels.
 	bw := float64(e.header.Bounds.Right - e.header.Bounds.Left)
@@ -86,16 +81,13 @@ func (b *RenderBackend) beginPlayback(e *EMF) {
 	}
 
 	if b.own && !b.skipBeginEnd {
-		// 同 doc/render.go：EMF 回放只在绘完后取 Bytes("svg")，从不调用
-		// SnapshotBackdrop（那只服务 PDF 的非隔离透明组）⇒ 关掉镜像页，
-		// 省掉整页 RGBA 分配和每张图多一次解码+缩放。
-		b.dev = render.NewSVGDeviceNoBackdrop()
+		b.dev = NewSVGDevice()
 		b.dev.BeginPage(bw, bh, dpi)
 	}
 	if b.dev == nil {
 		return
 	}
-	// EMF device coords are Y-down; render.Device is Y-up.
+	// EMF device coords are Y-down; SVGDevice is Y-up.
 	b.dev.Concat(1, 0, 0, -1, 0, bh)
 	// Offset so Bounds.Left/Top maps to origin.
 	b.dev.Concat(1, 0, 0, 1, -float64(e.header.Bounds.Left), -float64(e.header.Bounds.Top))
@@ -107,9 +99,7 @@ func (b *RenderBackend) endPlayback() {
 	}
 	if b.own && !b.skipBeginEnd {
 		b.dev.EndPage()
-		if data, err := b.dev.Bytes("svg"); err == nil {
-			b.result = data
-		}
+		b.result = b.dev.Bytes()
 	}
 }
 
@@ -141,10 +131,8 @@ func (b *RenderBackend) applyPen() bool {
 	if dc.miterLimit > 0 {
 		b.dev.SetMiterLimit(dc.miterLimit)
 	}
+	// penWidth() never returns less than 1.
 	pw := int(lw)
-	if pw < 1 {
-		pw = 1
-	}
 	switch dc.pen.style & PS_STYLE_MASK {
 	case PS_DASH:
 		b.dev.SetDash([]float64{float64(pw * 10), float64(pw * 10)}, 0)
@@ -241,12 +229,23 @@ func (b *RenderBackend) fillRectSolid(r RectL, c color.RGBA) {
 	b.dev.Fill(false)
 }
 
+// invertRect：矢量后端无像素异或，按黑色常量近似 GDI DSTINVERT 的可见效果。
 func (b *RenderBackend) invertRect(r RectL) {
-	// 矢量后端无像素 XOR；PatBlt DSTINVERT 在光栅路径处理。
+	if b.dev == nil {
+		return
+	}
+	x1, y1 := b.emf.dc.toDevice(float64(r.Left), float64(r.Top))
+	x2, y2 := b.emf.dc.toDevice(float64(r.Right), float64(r.Bottom))
+	b.dev.SetFillRGB(0, 0, 0)
+	b.dev.Rect(math.Min(x1, x2), math.Min(y1, y2), math.Abs(x2-x1), math.Abs(y2-y1))
+	b.dev.Fill(false)
 }
 
 func (b *RenderBackend) xorRect(r RectL, c color.RGBA) {
-	// 矢量后端无像素 XOR；PatBlt PATINVERT 在光栅路径处理。
+	if b.dev == nil {
+		return
+	}
+	b.fillRectSolid(r, c)
 }
 
 func (b *RenderBackend) strokeRect(r RectL) {
@@ -297,18 +296,15 @@ func (b *RenderBackend) strokeEllipse(r RectL) {
 	}
 }
 
-func (b *RenderBackend) roundRectPath(r RectL, corner SizeL) bool {
+func (b *RenderBackend) roundRectPath(r RectL, corner SizeL) {
 	x1, y1 := b.emf.dc.toDevice(float64(r.Left), float64(r.Top))
 	x2, y2 := b.emf.dc.toDevice(float64(r.Right), float64(r.Bottom))
 	x, y := math.Min(x1, x2), math.Min(y1, y2)
 	w, h := math.Abs(x2-x1), math.Abs(y2-y1)
-	rx := math.Abs(float64(corner.CX)) / 2
-	ry := math.Abs(float64(corner.CY)) / 2
-	// Scale corner by viewport/window.
 	cx0, cy0 := b.emf.dc.toDevice(0, 0)
 	cx1, cy1 := b.emf.dc.toDevice(float64(corner.CX), float64(corner.CY))
-	rx = math.Abs(cx1-cx0) / 2
-	ry = math.Abs(cy1-cy0) / 2
+	rx := math.Abs(cx1-cx0) / 2
+	ry := math.Abs(cy1-cy0) / 2
 	if rx > w/2 {
 		rx = w / 2
 	}
@@ -326,7 +322,6 @@ func (b *RenderBackend) roundRectPath(r RectL, corner SizeL) bool {
 	b.dev.LineTo(x, y+ry)
 	b.dev.CurveTo(x, y+ry-ry*k, x+rx-rx*k, y, x+rx, y)
 	b.dev.ClosePath()
-	return true
 }
 
 func (b *RenderBackend) fillRoundRect(r RectL, corner SizeL) {
@@ -349,10 +344,8 @@ func (b *RenderBackend) drawArc(r RectL, start, end PointL, kind int) {
 	if b.dev == nil {
 		return
 	}
+	// sampleArcPoints always yields at least two points.
 	pts := sampleArcPoints(r, start, end, b.emf.dc.arcDir)
-	if len(pts) < 2 {
-		return
-	}
 	x0, y0 := b.mapPt(pts[0])
 	b.dev.MoveTo(x0, y0)
 	for i := 1; i < len(pts); i++ {
@@ -483,9 +476,8 @@ func (b *RenderBackend) drawText(x, y float64, text string, dc *deviceContext) {
 		italic = dc.font.italic != 0
 	}
 	fill := dc.textColor.RGBA()
-	// MS-EMF TextAlignmentMode：TA_TOP 基线=y+ascent（非整字高），避免字脚画出字格。
-	sizePt := fh * 72 / 96
-	ascent, descent := render.StringAscentDescentPx(name, sizePt)
+	// MS-EMF TextAlignmentMode：TA_TOP 基线=y+ascent（非整字高）。
+	ascent, descent := textAscentDescent(fh)
 	ty := y
 	vAlign := dc.textAlign & 0x18
 	switch {
@@ -495,11 +487,7 @@ func (b *RenderBackend) drawText(x, y float64, text string, dc *deviceContext) {
 	default:
 		ty = y + ascent
 	}
-	if sd, ok := b.dev.(render.StyledTextCapable); ok {
-		sd.DrawTextStyled(text, fh, fill, name, bold, italic, fh, 0, 0, -fh, x, ty)
-		return
-	}
-	b.dev.DrawText(text, fh, fill, fh, 0, 0, -fh, x, ty)
+	b.dev.DrawTextStyled(text, fh, fill, name, bold, italic, fh, 0, 0, -fh, x, ty)
 }
 
 func (b *RenderBackend) drawPixel(x, y float64, c ColorRef) {
@@ -511,7 +499,7 @@ func (b *RenderBackend) drawPixel(x, y float64, c ColorRef) {
 	b.dev.Fill(false)
 }
 
-// RenderToSVG plays an EMF onto render.SVGDevice and returns SVG bytes.
+// RenderToSVG plays an EMF onto a built-in SVGDevice and returns SVG bytes.
 func RenderToSVG(data []byte, maxW, maxH float64) ([]byte, error) {
 	b := NewSVGBackend(WithRenderMaxWidth(maxW), WithRenderMaxHeight(maxH))
 	e, err := Parse(data, b)
@@ -524,8 +512,8 @@ func RenderToSVG(data []byte, maxW, maxH float64) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// PlayOnDevice plays an EMF onto an already-open render.Device page.
-func PlayOnDevice(data []byte, dev render.Device, maxW, maxH float64) error {
+// PlayOnDevice plays an EMF onto an already-open RenderDevice page.
+func PlayOnDevice(data []byte, dev RenderDevice, maxW, maxH float64) error {
 	b := NewRenderBackend(dev, WithRenderMaxWidth(maxW), WithRenderMaxHeight(maxH))
 	e, err := Parse(data, b)
 	if err != nil {

@@ -2,18 +2,21 @@ package emf
 
 import (
 	"encoding/binary"
+	"image"
 	"image/color"
 	"math"
 	"unicode/utf16"
 )
 
-func (e *EMF) playRecord(typ uint32, rec []byte) {
-	if e.dev == nil {
-		return
-	}
+// playRecord dispatches one record. Unsupported records consult the
+// UnsupportedPolicy; structural problems in strict mode return ParseError.
+func (e *EMF) playRecord(typ uint32, rec []byte) error {
+	lim := e.opts.Limits.normalized()
 	switch typ {
-	case EMR_HEADER, EMR_EOF, EMR_COMMENT:
-		return
+	case EMR_HEADER, EMR_EOF:
+		return nil
+	case EMR_COMMENT:
+		return e.playComment(rec)
 	case EMR_SETMAPMODE:
 		if len(rec) >= 12 {
 			e.dc.mapMode = binary.LittleEndian.Uint32(rec[8:12])
@@ -96,6 +99,20 @@ func (e *EMF) playRecord(typ uint32, rec []byte) {
 		if len(rec) >= 12 {
 			e.dc.miterLimit = float64(math.Float32frombits(binary.LittleEndian.Uint32(rec[8:12])))
 		}
+	case EMR_SETMAPPERFLAGS:
+		if len(rec) >= 12 {
+			e.dc.mapperFlags = binary.LittleEndian.Uint32(rec[8:12])
+		}
+	case EMR_SETCOLORADJUSTMENT:
+		if len(rec) >= 24 {
+			e.dc.colorAdjustment[0] = int32(binary.LittleEndian.Uint32(rec[8:12]))
+			e.dc.colorAdjustment[1] = int32(binary.LittleEndian.Uint32(rec[12:16]))
+			e.dc.colorAdjustment[2] = int32(binary.LittleEndian.Uint32(rec[16:20]))
+		}
+	case EMR_SETBRUSHORGEX:
+		if len(rec) >= 16 {
+			e.dc.brushOrg = readPointL(rec, 8)
+		}
 	case EMR_SETWORLDTRANSFORM:
 		if len(rec) >= 32 {
 			e.dc.world = readXForm(rec, 8)
@@ -116,38 +133,71 @@ func (e *EMF) playRecord(typ uint32, rec []byte) {
 	case EMR_INTERSECTCLIPRECT:
 		if len(rec) >= 24 {
 			r := readRectL(rec, 8)
-			e.dc.clip = intersectRectL(e.dc.clip, &r)
+			e.dc.clip = intersectRegionRect(e.dc.clip, r)
 		}
 	case EMR_EXCLUDECLIPRECT:
-		// Region-difference clip not fully modeled.
+		if len(rec) >= 24 {
+			r := readRectL(rec, 8)
+			e.dc.clip = excludeClipRect(e.dc.clip, r)
+		}
+	case EMR_OFFSETCLIPRGN:
+		if len(rec) >= 16 {
+			off := readPointL(rec, 8)
+			if e.dc.clip != nil {
+				shifted := &regionObj{}
+				for _, r := range e.dc.clip.rects {
+					shifted.rects = append(shifted.rects, RectL{
+						Left: r.Left + off.X, Top: r.Top + off.Y,
+						Right: r.Right + off.X, Bottom: r.Bottom + off.Y,
+					})
+				}
+				e.dc.clip = shifted
+			}
+		}
+	case EMR_SETMETARGN:
+		// Metaregion is not modeled; keep the current clip.
+	case EMR_SELECTCLIPPATH:
+		if len(rec) >= 12 {
+			e.playSelectClipPath(binary.LittleEndian.Uint32(rec[8:12]))
+		}
+	case EMR_EXTSELECTCLIPRGN:
+		e.playExtSelectClipRgn(rec)
 	case EMR_CREATEBRUSHINDIRECT:
-		// MS-EMF EMR_CREATEBRUSHINDIRECT 定长 24：Type+Size+ihBrush+LogBrush(12)。
-		// 旧条件 >=28 导致画刷未入库，随后 BITBLT/PATCOPY 无色（图例表头底色丢失）。
 		if len(rec) >= 24 {
 			ih := binary.LittleEndian.Uint32(rec[8:12])
-			e.dc.objects[ih] = &brushObj{brush: LogBrush{
+			if err := e.dc.createObject(ih, &brushObj{brush: LogBrush{
 				Style: binary.LittleEndian.Uint32(rec[12:16]),
 				Color: readColorRef(rec, 16),
 				Hatch: binary.LittleEndian.Uint32(rec[20:24]),
-			}}
+			}}, lim.MaxObjects); err != nil {
+				return e.limitError(typ, "MaxObjects exceeded")
+			}
 		}
 	case EMR_CREATEPEN:
-		e.playCreatePen(rec)
+		if err := e.playCreatePen(rec, lim.MaxObjects); err != nil {
+			return e.limitError(typ, "MaxObjects exceeded")
+		}
 	case EMR_EXTCREATEPEN:
-		e.playExtCreatePen(rec)
+		if err := e.playExtCreatePen(rec, lim.MaxObjects); err != nil {
+			return e.limitError(typ, "MaxObjects exceeded")
+		}
 	case EMR_CREATEDIBPATTERNBRUSHPT:
-		// MS-EMF EMR_CREATEDIBPATTERNBRUSHPT：以嵌入 DIB 定义图案画刷；
-		// 表1 camera 折线阴影用 8×8 1bpp 网点 + R2_MASKPEN，缺此记录则实心灰经二次 PATINVERT 变黑。
-		e.playCreateDIBPatternBrushPT(rec)
+		if err := e.playCreateDIBPatternBrushPT(rec, lim.MaxObjects); err != nil {
+			return e.limitError(typ, "MaxObjects exceeded")
+		}
+	case EMR_CREATEMONOBRUSH:
+		if err := e.playCreateMonoBrush(rec, lim.MaxObjects); err != nil {
+			return e.limitError(typ, "MaxObjects exceeded")
+		}
 	case EMR_EXTCREATEFONTINDIRECTW:
-		e.playExtCreateFont(rec)
+		return e.playExtCreateFont(rec, lim)
 	case EMR_SELECTOBJECT:
 		if len(rec) >= 12 {
 			e.dc.selectObject(binary.LittleEndian.Uint32(rec[8:12]))
 		}
 	case EMR_DELETEOBJECT:
 		if len(rec) >= 12 {
-			delete(e.dc.objects, binary.LittleEndian.Uint32(rec[8:12]))
+			e.dc.deleteObject(binary.LittleEndian.Uint32(rec[8:12]))
 		}
 	case EMR_MOVETOEX:
 		if len(rec) >= 16 {
@@ -176,6 +226,10 @@ func (e *EMF) playRecord(typ uint32, rec []byte) {
 		e.dc.inPath = false
 	case EMR_CLOSEFIGURE:
 		e.dc.path.closeFigure()
+	case EMR_FLATTENPATH:
+		e.playFlattenPath()
+	case EMR_WIDENPATH:
+		e.playWidenPath()
 	case EMR_FILLPATH:
 		e.dev.fillPath(&e.dc)
 		e.dc.path.reset()
@@ -248,13 +302,21 @@ func (e *EMF) playRecord(typ uint32, rec []byte) {
 		e.playPoly16(rec, typ)
 	case EMR_POLYPOLYGON16, EMR_POLYPOLYLINE16:
 		e.playPolyPoly16(rec, typ == EMR_POLYPOLYGON16)
-	case EMR_STRETCHDIBITS, EMR_SETDIBITSTODEVICE, EMR_STRETCHBLT:
-		e.playStretchDIB(rec)
-	case EMR_BITBLT:
-		// MS-EMF EMR_BITBLT：无源 DIB 时按画刷+ROP 做 PatBlt（图例 camera 表头底色/边框）。
-		e.playBitBlt(rec)
+	case EMR_POLYDRAW:
+		e.playPolyDraw(rec, false)
+	case EMR_POLYDRAW16:
+		e.playPolyDraw(rec, true)
+	case EMR_STRETCHDIBITS, EMR_SETDIBITSTODEVICE, EMR_STRETCHBLT, EMR_BITBLT,
+		EMR_MASKBLT, EMR_ALPHABLEND, EMR_TRANSPARENTBLT:
+		e.playBitmapRecord(typ, rec)
+	case EMR_PLGBLT:
+		e.playPlgBlt(rec)
 	case EMR_EXTTEXTOUTW, EMR_EXTTEXTOUTA:
 		e.playExtTextOut(rec, typ == EMR_EXTTEXTOUTW)
+	case EMR_POLYTEXTOUTA, EMR_POLYTEXTOUTW:
+		e.playPolyTextOut(rec, typ == EMR_POLYTEXTOUTW)
+	case EMR_SMALLTEXTOUT:
+		e.playSmallTextOut(rec)
 	case EMR_SETPIXELV:
 		if len(rec) >= 20 {
 			pt := readPointL(rec, 8)
@@ -262,59 +324,348 @@ func (e *EMF) playRecord(typ uint32, rec []byte) {
 			x, y := e.dc.toDevicePoint(pt)
 			e.dev.drawPixel(x, y, col)
 		}
+	case EMR_EXTFLOODFILL:
+		if len(rec) >= 24 {
+			pt := readPointL(rec, 16)
+			col := readColorRef(rec, 8)
+			x, y := e.dc.toDevicePoint(pt)
+			e.dev.drawPixel(x, y, col)
+		}
+	case EMR_FILLRGN, EMR_FRAMERGN, EMR_INVERTRGN, EMR_PAINTRGN:
+		e.playRegionOp(typ, rec)
+	case EMR_CREATEPALETTE:
+		if len(rec) >= 24 {
+			ih := binary.LittleEndian.Uint32(rec[8:12])
+			if err := e.dc.createObject(ih, &paletteObj{}, lim.MaxObjects); err != nil {
+				return e.limitError(typ, "MaxObjects exceeded")
+			}
+		}
+	case EMR_SELECTPALETTE:
+		if len(rec) >= 12 {
+			e.dc.selectObject(binary.LittleEndian.Uint32(rec[8:12]))
+		}
+	case EMR_SETPALETTEENTRIES:
+		e.playSetPaletteEntries(rec)
+	case EMR_RESIZEPALETTE:
+		if len(rec) >= 16 {
+			e.playResizePalette(rec)
+		}
+	case EMR_REALIZEPALETTE:
+		// Palette realization only maps logical to system palette; no-op.
+	case EMR_COLORCORRECTPALETTE:
+		// Color correction ignored (no ICM); structurally accepted.
+	case EMR_SETLAYOUT:
+		if len(rec) >= 12 {
+			e.dc.layout = binary.LittleEndian.Uint32(rec[8:12])
+		}
+	case EMR_SETTEXTJUSTIFICATION:
+		if len(rec) >= 16 {
+			e.dc.textJustification = binary.LittleEndian.Uint32(rec[12:16])
+		}
+	case EMR_SETICMMODE:
+		if len(rec) >= 12 {
+			e.dc.icmMode = binary.LittleEndian.Uint32(rec[8:12])
+		}
+	case EMR_CREATECOLORSPACE, EMR_CREATECOLORSPACEW:
+		if len(rec) >= 20 {
+			ih := binary.LittleEndian.Uint32(rec[8:12])
+			if err := e.dc.createObject(ih, &colorSpaceObj{kind: typ}, lim.MaxObjects); err != nil {
+				return e.limitError(typ, "MaxObjects exceeded")
+			}
+		}
+	case EMR_SETCOLORSPACE:
+		if len(rec) >= 12 {
+			e.dc.selectObject(binary.LittleEndian.Uint32(rec[8:12]))
+		}
+	case EMR_DELETECOLORSPACE:
+		if len(rec) >= 12 {
+			e.dc.deleteObject(binary.LittleEndian.Uint32(rec[8:12]))
+		}
+	case EMR_GRADIENTFILL:
+		e.playGradientFill(rec)
+	case EMR_NAMEDESCAPE, EMR_DRAWESCAPE, EMR_EXTESCAPE:
+		// Printer escapes have no rendering effect; structurally accepted.
+	case EMR_GLSRECORD, EMR_GLSBOUNDEDRECORD, EMR_PIXELFORMAT:
+		// OpenGL / pixel format negotiation; accepted structurally.
+	case EMR_FORCEUFIMAPPING, EMR_SETLINKEDUFIS, EMR_COLORMATCHTOTARGETW,
+		EMR_SETICMPROFILEA, EMR_SETICMPROFILEW:
+		// Font linking / color matching; accepted structurally.
+	default:
+		return e.unsupported(typ)
+	}
+	return nil
+}
+
+func (e *EMF) limitError(typ uint32, msg string) error {
+	if !e.opts.Strict {
+		return nil
+	}
+	return malformed(ErrResourceLimit, e.off, e.idx, typ, msg)
+}
+
+// playComment handles EMR_COMMENT records: EMF+ payloads and plain comments.
+func (e *EMF) playComment(rec []byte) error {
+	if len(rec) < 16 {
+		return nil
+	}
+	dataSize := int(binary.LittleEndian.Uint32(rec[8:12]))
+	payload := rec[12:]
+	if dataSize > len(payload) {
+		dataSize = len(payload)
+	}
+	if dataSize < 4 {
+		return nil
+	}
+	if binary.LittleEndian.Uint32(payload[:4]) == emfPlusCommentID {
+		return e.playEMFPlus(payload[:dataSize])
+	}
+	return nil
+}
+
+// excludeClipRect removes r from the clip region (which becomes a set of
+// rectangles surrounding r).
+func excludeClipRect(clip *regionObj, r RectL) *regionObj {
+	if clip == nil {
+		return nil
+	}
+	out := &regionObj{}
+	for _, c := range clip.rects {
+		ir := intersectRect(&c, &r)
+		if ir.Empty() {
+			out.rects = append(out.rects, c)
+			continue
+		}
+		if ir.Top > c.Top {
+			out.rects = append(out.rects, RectL{Left: c.Left, Top: c.Top, Right: c.Right, Bottom: ir.Top})
+		}
+		if ir.Bottom < c.Bottom {
+			out.rects = append(out.rects, RectL{Left: c.Left, Top: ir.Bottom, Right: c.Right, Bottom: c.Bottom})
+		}
+		if ir.Left > c.Left {
+			out.rects = append(out.rects, RectL{Left: c.Left, Top: ir.Top, Right: ir.Left, Bottom: ir.Bottom})
+		}
+		if ir.Right < c.Right {
+			out.rects = append(out.rects, RectL{Left: ir.Right, Top: ir.Top, Right: c.Right, Bottom: ir.Bottom})
+		}
+	}
+	return out
+}
+
+// pathRegionRects approximates the current path as clipping rectangles.
+func (e *EMF) pathRegionRects() *regionObj {
+	out := &regionObj{}
+	for _, poly := range e.dc.path.polygons() {
+		r := RectL{Left: poly[0].X, Top: poly[0].Y, Right: poly[0].X, Bottom: poly[0].Y}
+		for _, p := range poly[1:] {
+			if p.X < r.Left {
+				r.Left = p.X
+			}
+			if p.Y < r.Top {
+				r.Top = p.Y
+			}
+			if p.X > r.Right {
+				r.Right = p.X
+			}
+			if p.Y > r.Bottom {
+				r.Bottom = p.Y
+			}
+		}
+		if !r.Empty() {
+			out.rects = append(out.rects, r)
+		}
+	}
+	return out
+}
+
+func combineRegion(a, b *regionObj, mode uint32) *regionObj {
+	if a == nil {
+		a = &regionObj{}
+	}
+	if b == nil {
+		b = &regionObj{}
+	}
+	switch RegionCombineMode(mode) {
+	case RgnAnd:
+		out := &regionObj{}
+		for _, ra := range a.rects {
+			for _, rb := range b.rects {
+				if ir := intersectRect(&ra, &rb); !ir.Empty() {
+					out.rects = append(out.rects, *ir)
+				}
+			}
+		}
+		return out
+	case RgnOr:
+		return &regionObj{rects: append(append([]RectL(nil), a.rects...), b.rects...)}
+	case RgnXor, RgnDiff:
+		out := &regionObj{rects: append([]RectL(nil), a.rects...)}
+		for _, rb := range b.rects {
+			out = excludeClipRect(out, rb)
+		}
+		return out
+	default: // RgnCopy / unknown
+		return &regionObj{rects: append([]RectL(nil), b.rects...)}
 	}
 }
 
-func (e *EMF) playCreateDIBPatternBrushPT(rec []byte) {
-	// EMR_CREATEDIBPATTERNBRUSHPT：Type+Size+ihBrush+Usage+offBmi+cbBmi+offBits+cbBits (+DIB)。
-	if len(rec) < 32 {
+func (e *EMF) playSelectClipPath(mode uint32) {
+	pr := e.pathRegionRects()
+	e.dc.clip = combineRegion(e.dc.clip, pr, mode)
+}
+
+func (e *EMF) playExtSelectClipRgn(rec []byte) {
+	if len(rec) < 16 {
 		return
+	}
+	mode := binary.LittleEndian.Uint32(rec[8:12])
+	cb := int(binary.LittleEndian.Uint32(rec[12:16]))
+	if cb == 0 || 16+cb > len(rec) {
+		if RegionCombineMode(mode) == RgnCopy {
+			e.dc.clip = nil
+		}
+		return
+	}
+	data := rec[16 : 16+cb]
+	if len(data) < 32 {
+		if len(data) < 20 {
+			return
+		}
+		r := readRectL(data, 4)
+		e.dc.clip = combineRegion(e.dc.clip, &regionObj{rects: []RectL{r}}, mode)
+		return
+	}
+	r := readRectL(data, 4)
+	reg := &regionObj{}
+	if len(data) >= 40 {
+		n := int(binary.LittleEndian.Uint32(data[32:36]))
+		mode2 := binary.LittleEndian.Uint32(data[36:40])
+		if mode2 == 1 { // RDH_RECTANGLES
+			for i := 0; i < n && 40+(i+1)*16 <= len(data); i++ {
+				reg.rects = append(reg.rects, readRectL(data, 40+i*16))
+			}
+		}
+	}
+	if len(reg.rects) == 0 {
+		reg.rects = []RectL{r}
+	}
+	e.dc.clip = combineRegion(e.dc.clip, reg, mode)
+}
+
+func (e *EMF) playFlattenPath() {
+	old := append([]pathPoint(nil), e.dc.path.pts...)
+	e.dc.path.reset()
+	var cur PointL
+	for _, pt := range old {
+		switch {
+		case pt.Move:
+			e.dc.path.pts = append(e.dc.path.pts, pt)
+			cur = pt.P
+		case pt.Close:
+			e.dc.path.closeFigure()
+		case pt.Curve:
+			flat := flattenCubic(cur, pt.C1, pt.C2, pt.P)
+			for _, q := range flat {
+				e.dc.path.lineTo(q)
+			}
+			cur = pt.P
+		default:
+			e.dc.path.lineTo(pt.P)
+			cur = pt.P
+		}
+	}
+}
+
+func (e *EMF) playWidenPath() {
+	w := e.dc.penWidth()
+	segs := e.dc.path.lineSegments()
+	var out []pathPoint
+	for _, seg := range segs {
+		x1, y1 := float64(seg[0].X), float64(seg[0].Y)
+		x2, y2 := float64(seg[1].X), float64(seg[1].Y)
+		dx, dy := x2-x1, y2-y1
+		l := math.Hypot(dx, dy)
+		if l < 1e-6 {
+			continue
+		}
+		nx, ny := -dy/l*w/2, dx/l*w/2
+		out = append(out,
+			pathPoint{Move: true, P: PointL{X: int32(x1 + nx), Y: int32(y1 + ny)}},
+			pathPoint{P: PointL{X: int32(x2 + nx), Y: int32(y2 + ny)}},
+			pathPoint{P: PointL{X: int32(x2 - nx), Y: int32(y2 - ny)}},
+			pathPoint{P: PointL{X: int32(x1 - nx), Y: int32(y1 - ny)}},
+			pathPoint{Close: true},
+		)
+	}
+	e.dc.path.pts = out
+}
+
+func (e *EMF) playCreateDIBPatternBrushPT(rec []byte, maxObjects int) error {
+	if len(rec) < 32 {
+		return nil
 	}
 	ih := binary.LittleEndian.Uint32(rec[8:12])
 	offBmi := int(binary.LittleEndian.Uint32(rec[16:20]))
 	cbBmi := int(binary.LittleEndian.Uint32(rec[20:24]))
 	offBits := int(binary.LittleEndian.Uint32(rec[24:28]))
 	cbBits := int(binary.LittleEndian.Uint32(rec[28:32]))
-	if offBmi <= 0 || cbBmi <= 0 || offBmi+cbBmi > len(rec) {
-		return
+	var img image.Image
+	if offBmi > 0 && cbBmi > 0 && offBmi+cbBmi <= len(rec) {
+		var bits []byte
+		if offBits > 0 && cbBits > 0 && offBits+cbBits <= len(rec) {
+			bits = rec[offBits : offBits+cbBits]
+		}
+		img = dibToImage(rec[offBmi:offBmi+cbBmi], bits)
 	}
-	bmi := rec[offBmi : offBmi+cbBmi]
-	var bits []byte
-	if offBits > 0 && cbBits > 0 && offBits+cbBits <= len(rec) {
-		bits = rec[offBits : offBits+cbBits]
-	}
-	img := dibToImage(bmi, bits)
-	if img == nil {
-		return
-	}
-	e.dc.objects[ih] = &brushObj{
+	return e.dc.createObject(ih, &brushObj{
 		brush:   LogBrush{Style: BS_DIBPATTERNPT},
 		pattern: img,
-	}
+	}, maxObjects)
 }
 
-func (e *EMF) playCreatePen(rec []byte) {
-	// EMR_CREATEPEN: ihPen, LogPen{Style, Width(PointL), ColorRef}
+func (e *EMF) playCreateMonoBrush(rec []byte, maxObjects int) error {
+	if len(rec) < 32 {
+		return nil
+	}
+	ih := binary.LittleEndian.Uint32(rec[8:12])
+	offBmi := int(binary.LittleEndian.Uint32(rec[16:20]))
+	cbBmi := int(binary.LittleEndian.Uint32(rec[20:24]))
+	offBits := int(binary.LittleEndian.Uint32(rec[24:28]))
+	cbBits := int(binary.LittleEndian.Uint32(rec[28:32]))
+	var img image.Image
+	if offBmi > 0 && cbBmi > 0 && offBmi+cbBmi <= len(rec) {
+		var bits []byte
+		if offBits > 0 && cbBits > 0 && offBits+cbBits <= len(rec) {
+			bits = rec[offBits : offBits+cbBits]
+		}
+		img = dibToImage(rec[offBmi:offBmi+cbBmi], bits)
+	}
+	return e.dc.createObject(ih, &brushObj{
+		brush:   LogBrush{Style: BS_DIBPATTERNPT},
+		pattern: img,
+	}, maxObjects)
+}
+
+func (e *EMF) playCreatePen(rec []byte, maxObjects int) error {
+	// EMR_CREATEPEN: ihPen, LogPen{Style ULONG, Width PointL, ColorRef}
 	if len(rec) < 28 {
-		return
+		return nil
 	}
 	ih := binary.LittleEndian.Uint32(rec[8:12])
 	style := binary.LittleEndian.Uint32(rec[12:16])
-	width := float64(int32(binary.LittleEndian.Uint32(rec[16:20]))) // Width.X
+	width := float64(int32(binary.LittleEndian.Uint32(rec[16:20])))
 	if width < 1 {
 		width = 1
 	}
-	e.dc.objects[ih] = &penObj{
+	return e.dc.createObject(ih, &penObj{
 		width: width,
 		color: readColorRef(rec, 24),
 		style: style,
-	}
+	}, maxObjects)
 }
 
-func (e *EMF) playExtCreatePen(rec []byte) {
-	// After ihPen(4)+offBmi+cbBmi+offBits+cbBits (16), elp starts at offset 28.
+func (e *EMF) playExtCreatePen(rec []byte, maxObjects int) error {
 	if len(rec) < 44 {
-		return
+		return nil
 	}
 	ih := binary.LittleEndian.Uint32(rec[8:12])
 	style := binary.LittleEndian.Uint32(rec[28:32])
@@ -323,34 +674,54 @@ func (e *EMF) playExtCreatePen(rec []byte) {
 		width = 1
 	}
 	color := readColorRef(rec, 40)
-	e.dc.objects[ih] = &penObj{width: width, color: color, style: style}
+	return e.dc.createObject(ih, &penObj{width: width, color: color, style: style}, maxObjects)
 }
 
-func (e *EMF) playExtCreateFont(rec []byte) {
-	// EMR_EXTCREATEFONTINDIRECTW: ihFonts + LOGFONTW (92 bytes minimum)
+func (e *EMF) playExtCreateFont(rec []byte, lim Limits) error {
 	if len(rec) < 12+92 {
-		return
+		return nil
 	}
 	ih := binary.LittleEndian.Uint32(rec[8:12])
 	base := 12
 	height := int32(binary.LittleEndian.Uint32(rec[base:]))
 	weight := int32(binary.LittleEndian.Uint32(rec[base+16:]))
 	italic := rec[base+20]
+	underline := rec[base+21]
+	strikeOut := rec[base+22]
+	charset := rec[base+23]
+	quality := rec[base+26]
+	pitch := rec[base+27]
+	escapement := int32(binary.LittleEndian.Uint32(rec[base+8:]))
+	orientation := int32(binary.LittleEndian.Uint32(rec[base+12:]))
 	faceOff := base + 28
+	maxFace := 32
+	if lim.MaxStringLen > 0 && maxFace > lim.MaxStringLen {
+		maxFace = lim.MaxStringLen
+	}
 	u := make([]uint16, 0, 32)
-	for i := 0; i < 32 && faceOff+i*2+1 < len(rec); i++ {
+	for i := 0; i < maxFace; i++ {
 		ch := binary.LittleEndian.Uint16(rec[faceOff+i*2:])
 		if ch == 0 {
 			break
 		}
 		u = append(u, ch)
 	}
-	e.dc.objects[ih] = &fontObj{
-		height: height,
-		weight: weight,
-		italic: italic,
-		face:   string(utf16.Decode(u)),
+	if err := e.dc.createObject(ih, &fontObj{
+		height:         height,
+		weight:         weight,
+		italic:         italic,
+		underline:      underline,
+		strikeOut:      strikeOut,
+		charset:        charset,
+		quality:        quality,
+		pitchAndFamily: pitch,
+		escapement:     escapement,
+		orientation:    orientation,
+		face:           string(utf16.Decode(u)),
+	}, lim.MaxObjects); err != nil {
+		return e.limitError(EMR_EXTCREATEFONTINDIRECTW, "MaxObjects exceeded")
 	}
+	return nil
 }
 
 func (e *EMF) playArc(rec []byte, kind int) {
@@ -370,22 +741,20 @@ func (e *EMF) playArcTo(rec []byte) {
 	box := readRectL(rec, 8)
 	start := readPointL(rec, 24)
 	end := readPointL(rec, 32)
+	pts := sampleArcPoints(box, start, end, e.dc.arcDir)
 	if e.dc.inPath {
-		// Approximate: line to start then arc as lines in path.
 		e.dc.path.lineTo(start)
-		pts := sampleArcPoints(box, start, end, e.dc.arcDir)
 		for _, p := range pts[1:] {
 			e.dc.path.lineTo(p)
 		}
 	} else {
-		e.dev.strokePolyline([]PointL{e.dc.current, start})
-		e.dev.drawArc(box, start, end, arcOpen)
+		line := append([]PointL{e.dc.current}, pts...)
+		e.dev.strokePolyline(line)
 	}
 	e.dc.current = end
 }
 
 func (e *EMF) playAngleArc(rec []byte) {
-	// Center PointL, Radius DWORD, StartAngle FLOAT, SweepAngle FLOAT
 	if len(rec) < 28 {
 		return
 	}
@@ -399,21 +768,29 @@ func (e *EMF) playAngleArc(rec []byte) {
 		Right:  c.X + int32(radius),
 		Bottom: c.Y + int32(radius),
 	}
-	startRad := startDeg * math.Pi / 180
-	endRad := (startDeg + sweepDeg) * math.Pi / 180
-	start := PointL{X: c.X + int32(radius*math.Cos(startRad)), Y: c.Y + int32(radius*math.Sin(startRad))}
-	end := PointL{X: c.X + int32(radius*math.Cos(endRad)), Y: c.Y + int32(radius*math.Sin(endRad))}
+	steps := arcSteps(math.Abs(sweepDeg), 180.0/24)
+	pts := ellipseArc(box, startDeg*math.Pi/180, (startDeg+sweepDeg)*math.Pi/180, steps)
 	if e.dc.inPath {
-		e.dc.path.lineTo(start)
-		pts := sampleArcPoints(box, start, end, e.dc.arcDir)
-		for _, p := range pts[1:] {
+		for _, p := range pts {
 			e.dc.path.lineTo(p)
 		}
 	} else {
-		e.dev.strokePolyline([]PointL{e.dc.current, start})
-		e.dev.drawArc(box, start, end, arcOpen)
+		line := append([]PointL{e.dc.current}, pts...)
+		e.dev.strokePolyline(line)
 	}
-	e.dc.current = end
+	e.dc.current = pts[len(pts)-1]
+}
+
+// arcSteps 把弧长（弧度或度）换算为离散段数，并夹到 [1, maxArcSegs]。
+func arcSteps(len float64, perStep float64) int {
+	if !(len > 0) || !(perStep > 0) {
+		return 1
+	}
+	n := len / perStep
+	if n >= float64(maxArcSegs-1) {
+		return maxArcSegs
+	}
+	return int(n) + 1
 }
 
 func sampleArcPoints(box RectL, start, end PointL, arcDir uint32) []PointL {
@@ -435,7 +812,7 @@ func sampleArcPoints(box RectL, start, end PointL, arcDir uint32) []PointL {
 		for delta <= 0 {
 			delta += 2 * math.Pi
 		}
-		steps := int(delta/(math.Pi/24)) + 1
+		steps := arcSteps(delta, math.Pi/24)
 		out := make([]PointL, 0, steps+1)
 		for i := 0; i <= steps; i++ {
 			t := a0 - delta*float64(i)/float64(steps)
@@ -447,7 +824,7 @@ func sampleArcPoints(box RectL, start, end PointL, arcDir uint32) []PointL {
 	for delta <= 0 {
 		delta += 2 * math.Pi
 	}
-	steps := int(delta/(math.Pi/24)) + 1
+	steps := arcSteps(delta, math.Pi/24)
 	out := make([]PointL, 0, steps+1)
 	for i := 0; i <= steps; i++ {
 		t := a0 + delta*float64(i)/float64(steps)
@@ -462,30 +839,11 @@ func (e *EMF) playPolyBezierL(rec []byte, relative bool) {
 	}
 	n := int(binary.LittleEndian.Uint32(rec[24:28]))
 	base := 28
-	if base+n*8 > len(rec) || n < 4 {
+	if n < 4 || base+n*8 > len(rec) {
 		return
 	}
 	pts := readPointsL(rec, base, n)
-	if relative {
-		all := make([]PointL, 0, len(pts)+1)
-		all = append(all, e.dc.current)
-		all = append(all, pts...)
-		pts = all
-	}
-	if e.dc.inPath {
-		if !relative && len(pts) > 0 {
-			e.dc.path.moveTo(pts[0])
-		}
-		for i := 1; i+2 < len(pts); i += 3 {
-			e.dc.path.curveTo(pts[i], pts[i+1], pts[i+2])
-			e.dc.current = pts[i+2]
-		}
-		return
-	}
-	e.dev.strokeBezier(pts)
-	if len(pts) > 0 {
-		e.dc.current = pts[len(pts)-1]
-	}
+	e.playBezierPts(pts, relative)
 }
 
 func (e *EMF) playPolyLineToL(rec []byte) {
@@ -494,7 +852,7 @@ func (e *EMF) playPolyLineToL(rec []byte) {
 	}
 	n := int(binary.LittleEndian.Uint32(rec[24:28]))
 	base := 28
-	if base+n*8 > len(rec) || n < 1 {
+	if n < 1 || base+n*8 > len(rec) {
 		return
 	}
 	pts := readPointsL(rec, base, n)
@@ -521,15 +879,17 @@ func (e *EMF) playPolyL(rec []byte, fill bool) {
 		return
 	}
 	pts := readPointsL(rec, base, n)
+	e.emitPolygon(pts, fill)
+}
+
+func (e *EMF) emitPolygon(pts []PointL, fill bool) {
 	if fill {
 		if e.dc.hasBrush() {
 			e.dev.fillPolygon(pts)
 		}
-		if e.dc.hasPen() {
-			e.dev.strokePolyline(pts)
-			if len(pts) > 1 {
-				e.dev.strokePolyline([]PointL{pts[len(pts)-1], pts[0]})
-			}
+		if e.dc.hasPen() && len(pts) > 1 {
+			ring := append(append([]PointL(nil), pts...), pts[0])
+			e.dev.strokePolyline(ring)
 		}
 	} else {
 		e.dev.strokePolyline(pts)
@@ -551,23 +911,16 @@ func (e *EMF) playPolyPolyL(rec []byte, fill bool) {
 		counts[i] = int(binary.LittleEndian.Uint32(rec[32+i*4:]))
 	}
 	all := readPointsL(rec, off, nPts)
+	e.emitPolyPolygons(counts, all, fill)
+}
+
+func (e *EMF) emitPolyPolygons(counts []int, all []PointL, fill bool) {
 	idx := 0
 	for _, c := range counts {
 		if idx+c > len(all) {
 			break
 		}
-		chunk := all[idx : idx+c]
-		if fill {
-			if e.dc.hasBrush() {
-				e.dev.fillPolygon(chunk)
-			}
-			if e.dc.hasPen() && len(chunk) > 1 {
-				e.dev.strokePolyline(chunk)
-				e.dev.strokePolyline([]PointL{chunk[len(chunk)-1], chunk[0]})
-			}
-		} else {
-			e.dev.strokePolyline(chunk)
-		}
+		e.emitPolygon(all[idx:idx+c], fill)
 		idx += c
 	}
 }
@@ -600,14 +953,8 @@ func (e *EMF) playPoly16(rec []byte, typ uint32) {
 			e.dc.current = pts[len(pts)-1]
 		}
 	case EMR_POLYGON16:
-		if e.dc.hasBrush() {
-			e.dev.fillPolygon(pts)
-		}
-		if e.dc.hasPen() && len(pts) > 1 {
-			e.dev.strokePolyline(pts)
-			e.dev.strokePolyline([]PointL{pts[len(pts)-1], pts[0]})
-		}
-	default: // POLYLINE16
+		e.emitPolygon(pts, true)
+	default:
 		e.dev.strokePolyline(pts)
 	}
 }
@@ -651,46 +998,87 @@ func (e *EMF) playPolyPoly16(rec []byte, fill bool) {
 		counts[i] = int(binary.LittleEndian.Uint32(rec[32+i*4:]))
 	}
 	all := readPoints16(rec, off, nPts)
-	idx := 0
-	for _, c := range counts {
-		if idx+c > len(all) {
-			break
-		}
-		chunk := all[idx : idx+c]
-		if fill {
-			if e.dc.hasBrush() {
-				e.dev.fillPolygon(chunk)
+	e.emitPolyPolygons(counts, all, fill)
+}
+
+func (e *EMF) playPolyDraw(rec []byte, short bool) {
+	if len(rec) < 28 {
+		return
+	}
+	ptSize := 8
+	if short {
+		ptSize = 4
+	}
+	n := int(binary.LittleEndian.Uint32(rec[24:28]))
+	if n <= 0 {
+		return
+	}
+	abTypes := 28 + n*ptSize
+	if abTypes+n > len(rec) {
+		return
+	}
+	var pts []PointL
+	if short {
+		pts = readPoints16(rec, 28, n)
+	} else {
+		pts = readPointsL(rec, 28, n)
+	}
+	types := rec[abTypes : abTypes+n]
+	for i, t := range types {
+		switch t & 0x06 {
+		case 0x06: // PT_MOVETO
+			if e.dc.inPath {
+				e.dc.path.moveTo(pts[i])
 			}
-			if e.dc.hasPen() && len(chunk) > 1 {
-				e.dev.strokePolyline(chunk)
-				e.dev.strokePolyline([]PointL{chunk[len(chunk)-1], chunk[0]})
+			e.dc.current = pts[i]
+		case 0x02, 0x04: // PT_LINETO / PT_BEZIERTO
+			if e.dc.inPath {
+				e.dc.path.lineTo(pts[i])
+			} else {
+				e.dev.strokePolyline([]PointL{e.dc.current, pts[i]})
 			}
-		} else {
-			e.dev.strokePolyline(chunk)
+			e.dc.current = pts[i]
+		default:
+			if e.dc.inPath {
+				e.dc.path.lineTo(pts[i])
+			}
+			e.dc.current = pts[i]
 		}
-		idx += c
+		if t&0x01 != 0 {
+			e.dc.path.closeFigure()
+		}
 	}
 }
 
-func (e *EMF) playStretchDIB(rec []byte) {
+func (e *EMF) playBitmapRecord(typ uint32, rec []byte) {
 	img := extractRecordDIB(rec)
 	if img == nil {
+		if typ == EMR_BITBLT || typ == EMR_STRETCHBLT {
+			e.playPatBltFromRecord(rec)
+		}
 		return
 	}
-	if len(rec) < 88 {
-		return
+	var dest PointL
+	var destSize SizeL
+	switch typ {
+	case EMR_STRETCHDIBITS, EMR_SETDIBITSTODEVICE:
+		if len(rec) < 80 {
+			return
+		}
+		dest = readPointL(rec, 24)
+		destSize = readSizeL(rec, 72)
+	default:
+		dest = readPointL(rec, 24)
+		destSize = SizeL{
+			CX: int32(binary.LittleEndian.Uint32(rec[32:36])),
+			CY: int32(binary.LittleEndian.Uint32(rec[36:40])),
+		}
 	}
-	dest := readPointL(rec, 24)
-	destSize := readSizeL(rec, 80)
 	e.dev.drawDIB(dest, destSize, img)
 }
 
-// playBitBlt 回放 MS-EMF EMR_BITBLT。
-// 无源位图（cbBitsSrc=0）时等价 GDI PatBlt：用当前画刷按 ROP 铺 dest 矩形。
-// 本仓库图例 sheet camera（image9.emf）表头 theme 底色与 1px 边框均为此路径；
-// 旧实现走 extractRecordDIB 失败即跳过，导致「25」缺背景、缺左/上框。
-func (e *EMF) playBitBlt(rec []byte) {
-	if len(rec) < 100 {
+func (e *EMF) playPatBltFromRecord(rec []byte) {
+	if len(rec) < 44 {
 		return
 	}
 	xDest := int32(binary.LittleEndian.Uint32(rec[24:28]))
@@ -698,32 +1086,50 @@ func (e *EMF) playBitBlt(rec []byte) {
 	cx := int32(binary.LittleEndian.Uint32(rec[32:36]))
 	cy := int32(binary.LittleEndian.Uint32(rec[36:40]))
 	rop := binary.LittleEndian.Uint32(rec[40:44])
-	offBits := int(binary.LittleEndian.Uint32(rec[92:96]))
-	cbBits := int(binary.LittleEndian.Uint32(rec[96:100]))
-	if cbBits > 0 && offBits > 0 {
-		if img := extractRecordDIB(rec); img != nil {
-			e.dev.drawDIB(PointL{X: xDest, Y: yDest}, SizeL{CX: cx, CY: cy}, img)
-		}
-		return
-	}
 	e.playPatBlt(xDest, yDest, cx, cy, rop)
 }
 
-// Ternary ROP（MS-EMF / GDI）：仅模式+目标、无需源位图的常用码。
+func (e *EMF) playPlgBlt(rec []byte) {
+	if len(rec) < 32 {
+		return
+	}
+	img := extractRecordDIB(rec)
+	if img == nil {
+		return
+	}
+	pts := readPointsL(rec, 8, 3)
+	minX, minY := pts[0].X, pts[0].Y
+	maxX, maxY := pts[0].X, pts[0].Y
+	for _, p := range pts[1:] {
+		if p.X < minX {
+			minX = p.X
+		}
+		if p.Y < minY {
+			minY = p.Y
+		}
+		if p.X > maxX {
+			maxX = p.X
+		}
+		if p.Y > maxY {
+			maxY = p.Y
+		}
+	}
+	e.dev.drawDIB(PointL{X: minX, Y: minY}, SizeL{CX: maxX - minX, CY: maxY - minY}, img)
+}
+
 const (
 	ropBLACKNESS = 0x00000042
 	ropPATCOPY   = 0x00F00021
 	ropPATINVERT = 0x005A0049
 	ropDSTINVERT = 0x00550009
 	ropWHITENESS = 0x00FF0062
-	ropD         = 0x00AA0029 // 目标不变（NOP）
+	ropD         = 0x00AA0029
 )
 
 func (e *EMF) playPatBlt(xDest, yDest, cx, cy int32, rop uint32) {
 	if cx == 0 || cy == 0 {
 		return
 	}
-	// 规范化负宽高（GDI 允许）。
 	l, t, r, b := xDest, yDest, xDest+cx, yDest+cy
 	if r < l {
 		l, r = r, l
@@ -748,7 +1154,6 @@ func (e *EMF) playPatBlt(xDest, yDest, cx, cy int32, rop uint32) {
 	case ropPATCOPY:
 		fallthrough
 	default:
-		// 无源时其它 ROP 退化为画刷覆盖（与 Excel camera 边框/底色一致）。
 		if e.dc.hasBrush() {
 			e.dev.fillRect(rect)
 		}
@@ -765,23 +1170,165 @@ func (e *EMF) playExtTextOut(rec []byte, wide bool) {
 	if offString <= 0 || offString >= len(rec) || nChars <= 0 {
 		return
 	}
-	var text string
+	text := decodeEMFString(rec, offString, nChars, wide)
+	pt := ref
+	if e.dc.textAlign&TA_UPDATECP != 0 {
+		pt = e.dc.current
+	}
+	x, y := e.dc.toDevicePoint(pt)
+	e.dev.drawText(x, y, text, &e.dc)
+}
+
+func decodeEMFString(rec []byte, offString, nChars int, wide bool) string {
+	if offString < 0 || offString >= len(rec) || nChars <= 0 {
+		return ""
+	}
 	if wide {
+		// 可用长度以记录内实际剩余字节为准，避免声明的 nChars 造成巨额分配。
+		if avail := (len(rec) - offString) / 2; nChars > avail {
+			nChars = avail
+		}
 		u := make([]uint16, 0, nChars)
-		for i := 0; i < nChars && offString+i*2+1 < len(rec); i++ {
+		for i := 0; i < nChars; i++ {
 			u = append(u, binary.LittleEndian.Uint16(rec[offString+i*2:]))
 		}
-		text = string(utf16.Decode(u))
-	} else {
-		end := offString + nChars
-		if end > len(rec) {
-			end = len(rec)
+		return string(utf16.Decode(u))
+	}
+	end := offString + nChars
+	if end > len(rec) || end < offString {
+		end = len(rec)
+	}
+	return string(rec[offString:end])
+}
+
+func (e *EMF) playPolyTextOut(rec []byte, wide bool) {
+	if len(rec) < 52 {
+		return
+	}
+	n := int(binary.LittleEndian.Uint32(rec[48:52]))
+	if n <= 0 {
+		return
+	}
+	off := 52
+	for i := 0; i < n; i++ {
+		if off+8 > len(rec) {
+			break
 		}
-		text = string(rec[offString:end])
+		nChars := int(binary.LittleEndian.Uint32(rec[off:]))
+		offStr := int(binary.LittleEndian.Uint32(rec[off+4:]))
+		off += 8
+		if offStr <= 0 || offStr >= len(rec) || nChars <= 0 {
+			continue
+		}
+		text := decodeEMFString(rec, offStr, nChars, wide)
+		e.dev.drawText(0, 0, text, &e.dc)
 	}
-	x, y := e.dc.toDevicePoint(ref)
-	if e.dc.textAlign&TA_UPDATECP != 0 {
-		x, y = e.dc.toDevicePoint(e.dc.current)
+}
+
+func (e *EMF) playSmallTextOut(rec []byte) {
+	if len(rec) < 36 {
+		return
 	}
-	e.dev.drawText(x, y, text, &e.dc)
+	x := int32(binary.LittleEndian.Uint32(rec[8:12]))
+	y := int32(binary.LittleEndian.Uint32(rec[12:16]))
+	nChars := int(binary.LittleEndian.Uint32(rec[16:20]))
+	offString := int(binary.LittleEndian.Uint32(rec[20:24]))
+	if offString <= 0 || offString >= len(rec) || nChars <= 0 {
+		return
+	}
+	text := decodeEMFString(rec, offString, nChars, false)
+	dx, dy := e.dc.toDevicePoint(PointL{X: x, Y: y})
+	e.dev.drawText(dx, dy, text, &e.dc)
+}
+
+func (e *EMF) playRegionOp(typ uint32, rec []byte) {
+	if len(rec) < 36 {
+		return
+	}
+	r := readRectL(rec, 8)
+	switch typ {
+	case EMR_INVERTRGN:
+		e.dev.invertRect(r)
+	default:
+		if e.dc.hasBrush() {
+			e.dev.fillRect(r)
+		}
+	}
+}
+
+const maxPaletteEntries = 1 << 16
+
+func (e *EMF) playSetPaletteEntries(rec []byte) {
+	if len(rec) < 20 {
+		return
+	}
+	ih := binary.LittleEndian.Uint32(rec[8:12])
+	start := int(binary.LittleEndian.Uint32(rec[12:16]))
+	n := int(binary.LittleEndian.Uint32(rec[16:20]))
+	if start > maxPaletteEntries || n > maxPaletteEntries || start+n > maxPaletteEntries {
+		return
+	}
+	obj, ok := e.dc.objects[ih]
+	if !ok {
+		return
+	}
+	pal, ok := obj.(*paletteObj)
+	if !ok {
+		return
+	}
+	need := start + n
+	for len(pal.entries) < need {
+		pal.entries = append(pal.entries, color.RGBA{A: 255})
+	}
+	for i := 0; i < n && 20+i*4+4 <= len(rec); i++ {
+		o := 20 + i*4
+		pal.entries[start+i] = color.RGBA{R: rec[o], G: rec[o+1], B: rec[o+2], A: 255}
+	}
+}
+
+func (e *EMF) playResizePalette(rec []byte) {
+	ih := binary.LittleEndian.Uint32(rec[8:12])
+	n := int(binary.LittleEndian.Uint32(rec[12:16]))
+	if n > maxPaletteEntries {
+		return
+	}
+	obj, ok := e.dc.objects[ih]
+	if !ok {
+		return
+	}
+	pal, ok := obj.(*paletteObj)
+	if !ok {
+		return
+	}
+	if n <= len(pal.entries) {
+		pal.entries = pal.entries[:n]
+		return
+	}
+	for len(pal.entries) < n {
+		pal.entries = append(pal.entries, color.RGBA{A: 255})
+	}
+}
+
+func (e *EMF) playGradientFill(rec []byte) {
+	if len(rec) < 44 {
+		return
+	}
+	nTri := int(binary.LittleEndian.Uint32(rec[24:28]))
+	if nTri <= 0 {
+		return
+	}
+	var poly []PointL
+	for i := 0; i < nTri; i++ {
+		base := 36 + i*12
+		if base+12 > len(rec) {
+			break
+		}
+		poly = append(poly, PointL{
+			X: int32(binary.LittleEndian.Uint32(rec[base : base+4])),
+			Y: int32(binary.LittleEndian.Uint32(rec[base+4 : base+8])),
+		})
+	}
+	if len(poly) >= 3 {
+		e.dev.fillPolygon(poly)
+	}
 }

@@ -5,10 +5,6 @@ import (
 	"image/color"
 	"image/draw"
 	"math"
-
-	xdraw "golang.org/x/image/draw"
-
-	"penpilot/render"
 )
 
 // RasterDevice renders EMF playback into an RGBA image.
@@ -19,6 +15,9 @@ type RasterDevice struct {
 	maxH float64
 	// ssScale：超采样倍率（RenderToImage 用 2 再下采样以减轻斜线阶梯毛刺）。
 	ssScale float64
+
+	clipSrc   *regionObj
+	clipRects []image.Rectangle
 }
 
 func NewRasterDevice(maxW, maxH float64) *RasterDevice {
@@ -32,6 +31,30 @@ func NewRasterDevice(maxW, maxH float64) *RasterDevice {
 }
 
 func (d *RasterDevice) Image() image.Image { return d.img }
+
+// clampLoop 把像素循环区间夹到图像边界，避免极端坐标导致遍历巨大区间。
+// 返回值已保证 [x0,x1)、[y0,y1) 落在 b 内（或为空区间）。
+func clampLoop(x0, y0, x1, y1 int, b image.Rectangle) (int, int, int, int) {
+	if x0 < b.Min.X {
+		x0 = b.Min.X
+	}
+	if y0 < b.Min.Y {
+		y0 = b.Min.Y
+	}
+	if x1 > b.Max.X {
+		x1 = b.Max.X
+	}
+	if y1 > b.Max.Y {
+		y1 = b.Max.Y
+	}
+	if x1 < x0 {
+		x1 = x0
+	}
+	if y1 < y0 {
+		y1 = y0
+	}
+	return x0, y0, x1, y1
+}
 
 func (d *RasterDevice) setMaxSize(w, h float64) {
 	if w > 0 {
@@ -53,17 +76,91 @@ func (d *RasterDevice) beginPlayback(e *EMF) {
 	e.dc.pixelScale = ss
 	d.img = image.NewRGBA(image.Rect(0, 0, int(math.Round(float64(w)*ss)), int(math.Round(float64(h)*ss))))
 	draw.Draw(d.img, d.img.Bounds(), &image.Uniform{C: color.White}, image.Point{}, draw.Src)
+	d.clipSrc = nil
+	d.clipRects = nil
 }
 
 func (d *RasterDevice) endPlayback() {}
+
+// inClip 报告设备像素 (x,y) 是否落在当前裁剪区域内。
+func (d *RasterDevice) inClip(x, y int) bool {
+	if d.emf == nil || d.emf.dc.clip == nil {
+		return true
+	}
+	if d.clipSrc != d.emf.dc.clip {
+		d.clipSrc = d.emf.dc.clip
+		d.clipRects = d.clipRects[:0]
+		for _, rc := range d.emf.dc.clip.rects {
+			x1, y1 := d.emf.dc.toDevice(float64(rc.Left), float64(rc.Top))
+			x2, y2 := d.emf.dc.toDevice(float64(rc.Right), float64(rc.Bottom))
+			r := image.Rect(int(math.Min(x1, x2)), int(math.Min(y1, y2)),
+				int(math.Max(x1, x2)), int(math.Max(y1, y2)))
+			if !r.Empty() {
+				d.clipRects = append(d.clipRects, r)
+			}
+		}
+	}
+	for _, r := range d.clipRects {
+		if x >= r.Min.X && x < r.Max.X && y >= r.Min.Y && y < r.Max.Y {
+			return true
+		}
+	}
+	return false
+}
+
+// clipBounds 返回设备空间的裁剪包围盒（无裁剪时返回 img 边界）。
+func (d *RasterDevice) clipBounds() image.Rectangle {
+	b := d.img.Bounds()
+	if d.emf == nil || d.emf.dc.clip == nil {
+		return b
+	}
+	r := image.Rectangle{}
+	first := true
+	for _, rc := range d.emf.dc.clip.rects {
+		x1, y1 := d.emf.dc.toDevice(float64(rc.Left), float64(rc.Top))
+		x2, y2 := d.emf.dc.toDevice(float64(rc.Right), float64(rc.Bottom))
+		cur := image.Rect(int(math.Floor(math.Min(x1, x2))), int(math.Floor(math.Min(y1, y2))),
+			int(math.Ceil(math.Max(x1, x2))), int(math.Ceil(math.Max(y1, y2))))
+		if first {
+			r = cur
+			first = false
+		} else {
+			r = r.Union(cur)
+		}
+	}
+	if first {
+		return image.Rectangle{}
+	}
+	return r.Intersect(b)
+}
 
 func (d *RasterDevice) setPixel(x, y int, c color.RGBA) {
 	if d.img == nil {
 		return
 	}
-	if image.Pt(x, y).In(d.img.Bounds()) {
-		d.img.SetRGBA(x, y, c)
+	if !image.Pt(x, y).In(d.img.Bounds()) || !d.inClip(x, y) {
+		return
 	}
+	if c.A == 0 {
+		c.A = 255
+	}
+	d.img.SetRGBA(x, y, c)
+}
+
+// plot 按当前 ROP2 写入画笔/画刷颜色（尊重裁剪）。
+func (d *RasterDevice) plot(x, y int, c color.RGBA) {
+	if d.img == nil || !image.Pt(x, y).In(d.img.Bounds()) || !d.inClip(x, y) {
+		return
+	}
+	rop := d.emf.dc.rop2
+	if rop == 0 {
+		rop = R2_COPYPEN
+	}
+	if rop == R2_COPYPEN {
+		d.img.SetRGBA(x, y, color.RGBA{R: c.R, G: c.G, B: c.B, A: 255})
+		return
+	}
+	d.img.SetRGBA(x, y, applyROP2(rop, c, d.img.RGBAAt(x, y)))
 }
 
 func (d *RasterDevice) mapPoints(pts []PointL) []PointL {
@@ -81,8 +178,6 @@ func (d *RasterDevice) fillPolygon(points []PointL) {
 	}
 	pts := d.mapPoints(points)
 	// MS-EMF EMR_POLYGON / FillPath：按 PolyFillMode（ALTERNATE/WINDING）填充任意多边形。
-	// 旧实现以 pts[0] 做扇形三角剖分，仅对凸/星形多边形正确；图例 image9「图25」折线是
-	// STROKEANDFILL 的往返闭合色带（凹），扇形会切出错误三角、右侧缺角与块状伪影。
 	d.fillPolygonScan(pts)
 }
 
@@ -146,9 +241,6 @@ func (d *RasterDevice) fillPolygonScan(pts []PointL) {
 				winds = append(winds, -1)
 			}
 		}
-		if len(xs) < 2 {
-			continue
-		}
 		// 按 x 排序，同步 winds
 		for i := 0; i < len(xs); i++ {
 			for j := i + 1; j < len(xs); j++ {
@@ -193,6 +285,9 @@ func (d *RasterDevice) fillSpanROP(x0, x1 float64, y int, rop uint32) {
 		ix1 = b.Max.X
 	}
 	for x := ix0; x < ix1; x++ {
+		if !d.inClip(x, y) {
+			continue
+		}
 		brush := d.emf.dc.brushColorAt(x, y)
 		if rop == R2_COPYPEN && d.emf.dc.brush != nil && d.emf.dc.brush.pattern == nil {
 			d.img.SetRGBA(x, y, brush)
@@ -218,8 +313,7 @@ func (d *RasterDevice) strokeLine(x1, y1, x2, y2 float64, c color.RGBA, width fl
 		d.fillRectF(x1-hw, y1-hw, x1+hw, y1+hw, c)
 		return
 	}
-	// MS-EMF 几何笔描边：线宽沿法向展开。旧实现用轴对齐方块沿中线盖印，
-	// 斜线呈「方块串」（图例 image9 折线色带描边锯齿）。
+	// MS-EMF 几何笔描边：线宽沿法向展开。
 	nx := -dy / length
 	ny := dx / length
 	hw := width / 2
@@ -227,8 +321,8 @@ func (d *RasterDevice) strokeLine(x1, y1, x2, y2 float64, c color.RGBA, width fl
 	qx2, qy2 := x1-nx*hw, y1-ny*hw
 	qx3, qy3 := x2-nx*hw, y2-ny*hw
 	qx4, qy4 := x2+nx*hw, y2+ny*hw
-	d.fillTriangle(qx1, qy1, qx2, qy2, qx3, qy3, c)
-	d.fillTriangle(qx1, qy1, qx3, qy3, qx4, qy4, c)
+	d.plotTriangle(qx1, qy1, qx2, qy2, qx3, qy3, c)
+	d.plotTriangle(qx1, qy1, qx3, qy3, qx4, qy4, c)
 	// 端点方帽（线宽通常≤数像素；避免节段接缝缺口）
 	d.fillRectF(x1-hw, y1-hw, x1+hw, y1+hw, c)
 	d.fillRectF(x2-hw, y2-hw, x2+hw, y2+hw, c)
@@ -254,13 +348,46 @@ func (d *RasterDevice) fillRect(r RectL) {
 	x1, y1 := d.emf.dc.toDevice(float64(r.Left), float64(r.Top))
 	x2, y2 := d.emf.dc.toDevice(float64(r.Right), float64(r.Bottom))
 	// MS-EMF EMR_BITBLT/PATCOPY（无源 PatBlt）：当前画刷为 EMR_CREATEDIBPATTERNBRUSHPT
-	// 时须按图案平铺，不能只用 LogBrush.Color（表1 image1 表体网点 #f2f2f2/#ffffff
-	// 若走实心色会整表落成表头青绿 #3891a7）。
+	// 时须按图案平铺，不能只用 LogBrush.Color。
 	if d.emf.dc.brush != nil && d.emf.dc.brush.pattern != nil {
 		d.fillRectPattern(x1, y1, x2, y2)
 		return
 	}
-	d.fillRectF(x1, y1, x2, y2, d.emf.dc.brushColor())
+	d.fillRectBrushROP(x1, y1, x2, y2)
+}
+
+// fillRectBrushROP 按当前 ROP2 用画刷色填充矩形。
+func (d *RasterDevice) fillRectBrushROP(x1, y1, x2, y2 float64) {
+	if d.img == nil {
+		return
+	}
+	c := d.emf.dc.brushColor()
+	rop := d.emf.dc.rop2
+	if rop == 0 {
+		rop = R2_COPYPEN
+	}
+	if rop == R2_COPYPEN {
+		d.fillRectF(x1, y1, x2, y2, c)
+		return
+	}
+	if x2 < x1 {
+		x1, x2 = x2, x1
+	}
+	if y2 < y1 {
+		y1, y2 = y2, y1
+	}
+	ix1, iy1 := int(math.Floor(x1)), int(math.Floor(y1))
+	ix2, iy2 := int(math.Ceil(x2)), int(math.Ceil(y2))
+	b := d.img.Bounds()
+	ix1, iy1, ix2, iy2 = clampLoop(ix1, iy1, ix2, iy2, b)
+	for y := iy1; y < iy2; y++ {
+		for x := ix1; x < ix2; x++ {
+			if !d.inClip(x, y) {
+				continue
+			}
+			d.img.SetRGBA(x, y, applyROP2(rop, c, d.img.RGBAAt(x, y)))
+		}
+	}
 }
 
 func (d *RasterDevice) fillRectPattern(x1, y1, x2, y2 float64) {
@@ -276,12 +403,22 @@ func (d *RasterDevice) fillRectPattern(x1, y1, x2, y2 float64) {
 	ix1, iy1 := int(math.Floor(x1)), int(math.Floor(y1))
 	ix2, iy2 := int(math.Ceil(x2)), int(math.Ceil(y2))
 	b := d.img.Bounds()
+	rop := d.emf.dc.rop2
+	if rop == 0 {
+		rop = R2_COPYPEN
+	}
+	ix1, iy1, ix2, iy2 = clampLoop(ix1, iy1, ix2, iy2, b)
 	for y := iy1; y < iy2; y++ {
 		for x := ix1; x < ix2; x++ {
-			if !image.Pt(x, y).In(b) {
+			if !d.inClip(x, y) {
 				continue
 			}
-			d.img.SetRGBA(x, y, d.emf.dc.brushColorAt(x, y))
+			c := d.emf.dc.brushColorAt(x, y)
+			if rop == R2_COPYPEN {
+				d.img.SetRGBA(x, y, c)
+				continue
+			}
+			d.img.SetRGBA(x, y, applyROP2(rop, c, d.img.RGBAAt(x, y)))
 		}
 	}
 }
@@ -319,9 +456,10 @@ func (d *RasterDevice) mapRectPixels(r RectL, fn func(color.RGBA) color.RGBA) {
 	ix1, iy1 := int(math.Floor(x1)), int(math.Floor(y1))
 	ix2, iy2 := int(math.Ceil(x2)), int(math.Ceil(y2))
 	b := d.img.Bounds()
+	ix1, iy1, ix2, iy2 = clampLoop(ix1, iy1, ix2, iy2, b)
 	for y := iy1; y < iy2; y++ {
 		for x := ix1; x < ix2; x++ {
-			if !image.Pt(x, y).In(b) {
+			if !d.inClip(x, y) {
 				continue
 			}
 			d.img.SetRGBA(x, y, fn(d.img.RGBAAt(x, y)))
@@ -330,6 +468,9 @@ func (d *RasterDevice) mapRectPixels(r RectL, fn func(color.RGBA) color.RGBA) {
 }
 
 func (d *RasterDevice) strokeRect(r RectL) {
+	if d.img == nil {
+		return
+	}
 	x1, y1 := d.emf.dc.toDevice(float64(r.Left), float64(r.Top))
 	x2, y2 := d.emf.dc.toDevice(float64(r.Right), float64(r.Bottom))
 	pc := d.emf.dc.penColor()
@@ -340,21 +481,107 @@ func (d *RasterDevice) strokeRect(r RectL) {
 	d.strokeLine(x1, y2, x1, y1, pc, pw)
 }
 
+// ellipsePolygon 用多边形逼近椭圆（逻辑坐标）。
+func ellipsePolygon(r RectL, segs int) []PointL {
+	if segs < 8 {
+		segs = 8
+	}
+	return ellipseArc(r, 0, 2*math.Pi, segs)
+}
+
+// maxArcSegs 限制圆弧/椭圆离散化段数，防止恶意参数导致超大分配。
+const maxArcSegs = 4096
+
+func ellipseArc(r RectL, a0, a1 float64, segs int) []PointL {
+	if segs < 1 {
+		segs = 1
+	}
+	if segs > maxArcSegs {
+		segs = maxArcSegs
+	}
+	cx := float64(r.Left+r.Right) / 2
+	cy := float64(r.Top+r.Bottom) / 2
+	rx := math.Abs(float64(r.Right-r.Left)) / 2
+	ry := math.Abs(float64(r.Bottom-r.Top)) / 2
+	out := make([]PointL, 0, segs+1)
+	for i := 0; i <= segs; i++ {
+		t := a0 + (a1-a0)*float64(i)/float64(segs)
+		out = append(out, PointL{
+			X: int32(math.Round(cx + rx*math.Cos(t))),
+			Y: int32(math.Round(cy + ry*math.Sin(t))),
+		})
+	}
+	return out
+}
+
 func (d *RasterDevice) fillEllipse(r RectL) {
-	// Approximate with bounding rect fill.
-	d.fillRect(r)
+	if d.img == nil || r.Empty() {
+		return
+	}
+	d.fillPolygon(ellipsePolygon(r, 72))
 }
 
 func (d *RasterDevice) strokeEllipse(r RectL) {
-	d.strokeRect(r)
+	if d.img == nil || r.Empty() {
+		return
+	}
+	d.strokePolyline(ellipsePolygon(r, 72))
+}
+
+// roundRectPolygon 生成圆角矩形多边形（逻辑坐标）。
+func roundRectPolygon(r RectL, corner SizeL) []PointL {
+	x := float64(r.Left)
+	y := float64(r.Top)
+	w := float64(r.Right - r.Left)
+	h := float64(r.Bottom - r.Top)
+	rx := math.Abs(float64(corner.CX)) / 2
+	ry := math.Abs(float64(corner.CY)) / 2
+	if rx > w/2 {
+		rx = w / 2
+	}
+	if ry > h/2 {
+		ry = h / 2
+	}
+	if rx <= 0 || ry <= 0 {
+		return []PointL{
+			{X: r.Left, Y: r.Top},
+			{X: r.Right, Y: r.Top},
+			{X: r.Right, Y: r.Bottom},
+			{X: r.Left, Y: r.Bottom},
+		}
+	}
+	const segs = 12
+	var out []PointL
+	cornerArc := func(cx, cy, a0, a1 float64) {
+		for i := 0; i <= segs; i++ {
+			t := a0 + (a1-a0)*float64(i)/float64(segs)
+			out = append(out, PointL{
+				X: int32(math.Round(cx + rx*math.Cos(t))),
+				Y: int32(math.Round(cy + ry*math.Sin(t))),
+			})
+		}
+	}
+	// 顺时针（Y 向下）：左上 → 右上 → 右下 → 左下
+	cornerArc(x+w-rx, y+ry, -math.Pi/2, 0)
+	cornerArc(x+w-rx, y+h-ry, 0, math.Pi/2)
+	cornerArc(x+rx, y+h-ry, math.Pi/2, math.Pi)
+	cornerArc(x+rx, y+ry, math.Pi, 3*math.Pi/2)
+	out = append(out, out[0])
+	return out
 }
 
 func (d *RasterDevice) fillRoundRect(r RectL, corner SizeL) {
-	d.fillRect(r)
+	if d.img == nil || r.Empty() {
+		return
+	}
+	d.fillPolygon(roundRectPolygon(r, corner))
 }
 
 func (d *RasterDevice) strokeRoundRect(r RectL, corner SizeL) {
-	d.strokeRect(r)
+	if d.img == nil || r.Empty() {
+		return
+	}
+	d.strokePolyline(roundRectPolygon(r, corner))
 }
 
 func (d *RasterDevice) drawArc(r RectL, start, end PointL, kind int) {
@@ -390,7 +617,7 @@ func (d *RasterDevice) strokeBezier(points []PointL) {
 }
 
 func (d *RasterDevice) drawPixel(x, y float64, c ColorRef) {
-	d.setPixel(int(x), int(y), c.RGBA())
+	d.setPixel(int(math.Floor(x)), int(math.Floor(y)), c.RGBA())
 }
 
 func (d *RasterDevice) fillPath(dc *deviceContext) {
@@ -418,13 +645,25 @@ func (d *RasterDevice) drawDIB(dest PointL, destSize SizeL, src image.Image) {
 	if destSize.CY == 0 {
 		h = float64(src.Bounds().Dy())
 	}
+	if w < 0 {
+		x += w
+		w = -w
+	}
+	if h < 0 {
+		y += h
+		h = -h
+	}
 	x1, y1 := d.emf.dc.toDevice(float64(dest.X), float64(dest.Y))
-	x2, y2 := d.emf.dc.toDevice(float64(dest.X)+w, float64(dest.Y)+h)
+	x2, y2 := d.emf.dc.toDevice(float64(dest.X)+float64(destSize.CX), float64(dest.Y)+float64(destSize.CY))
 	dst := image.Rect(int(math.Min(x1, x2)), int(math.Min(y1, y2)), int(math.Max(x1, x2)), int(math.Max(y1, y2)))
 	if int(x) != int(x1) || int(y) != int(y1) {
 		dst = image.Rect(int(x), int(y), int(x)+int(w), int(y)+int(h))
 	}
-	xdraw.BiLinear.Scale(d.img, dst, src, src.Bounds(), xdraw.Over, nil)
+	dst = dst.Intersect(d.clipBounds())
+	if dst.Empty() {
+		return
+	}
+	scaleBilinearOver(d.img, dst, src, src.Bounds())
 }
 
 func (d *RasterDevice) drawText(x, y float64, text string, dc *deviceContext) {
@@ -433,15 +672,10 @@ func (d *RasterDevice) drawText(x, y float64, text string, dc *deviceContext) {
 	}
 	tc := dc.textColor.RGBA()
 	// MS-EMF EMR_EXTTEXTOUTW：字形在逻辑坐标中计量，须经世界/视口变换到设备像素。
-	// 此前直接用 lfHeight 当像素并填实心矩形，camera 图表（表1 image2）标题/轴标变成黑块。
 	fhLog := 12.0
-	name := "Microsoft YaHei"
 	if dc.font != nil {
 		if dc.font.height != 0 {
 			fhLog = math.Abs(float64(dc.font.height))
-		}
-		if dc.font.face != "" {
-			name = dc.font.face
 		}
 	}
 	_, y0 := dc.toDevice(0, 0)
@@ -450,95 +684,103 @@ func (d *RasterDevice) drawText(x, y float64, text string, dc *deviceContext) {
 	if fh < 1 {
 		fh = 1
 	}
-	sizePt := fh * 72 / 96
-	ascent, descent := render.StringAscentDescentPx(name, sizePt)
-	// MS-EMF LOGFONT.lfHeight（负值）对应 GDI tmHeight（字格高）。
-	// FreeType 同标称字号的 ascent+descent 常大于 |lfHeight|；若不按 fh 收敛，
-	// TA_TOP 顶齐后字脚画出 bounds（表1 image2「单位：万元」ref y=144、底=154）。
-	if sum := ascent + descent; sum > fh+0.5 && sum > 0 {
-		sizePt *= fh / sum
-		ascent, descent = render.StringAscentDescentPx(name, sizePt)
-	}
+	ascent, descent := textAscentDescent(fh)
 	// MS-EMF TextAlignmentMode：Reference 相对字格的位置。
-	// TA_TOP：参考点=字格顶 → 基线=y+ascent；旧实现误用 y+fh，descent 画出图底，
-	// 表1 camera「单位：万元」(ref y=144, bounds 底=154) 被截成半截字。
 	baseline := y
 	vAlign := dc.textAlign & 0x18
 	switch {
 	case vAlign == TA_BASELINE:
-		// Reference 即基线
 	case vAlign == TA_BOTTOM:
 		baseline = y - descent
 	default: // TA_TOP
 		baseline = y + ascent
 	}
-	render.DrawStringRGBA(d.img, x, baseline, text, name, sizePt, tc)
+	// 水平对齐：TA_CENTER / TA_RIGHT 按估算宽度调整起点。
+	tx := x
+	adv := textWidth(text, fh)
+	horiz := dc.textAlign & 0x06
+	switch horiz {
+	case TA_CENTER:
+		tx -= adv / 2
+	case TA_RIGHT:
+		tx -= adv
+	}
+	drawStringRGBA(d, tx, baseline, text, fh, tc)
 }
 
+// fillRectF 用纯色把 [x1,x2]×[y1,y2] 区域填充到 RGBA 图（含裁剪）。
 func (d *RasterDevice) fillRectF(x1, y1, x2, y2 float64, c color.RGBA) {
 	if d.img == nil {
 		return
 	}
 	x0, x3 := int(math.Min(x1, x2)), int(math.Max(x1, x2))
 	y0, y3 := int(math.Min(y1, y2)), int(math.Max(y1, y2))
+	if x0 == x3 {
+		x3++
+	}
+	if y0 == y3 {
+		y3++
+	}
 	r := image.Rect(x0, y0, x3, y3).Intersect(d.img.Bounds())
 	if r.Empty() {
+		return
+	}
+	if d.emf != nil && d.emf.dc.clip != nil {
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			for x := r.Min.X; x < r.Max.X; x++ {
+				if !d.inClip(x, y) {
+					continue
+				}
+				d.compositePixel(x, y, c)
+			}
+		}
+		return
+	}
+	if c.A == 255 {
+		draw.Draw(d.img, r, &image.Uniform{C: c}, image.Point{}, draw.Src)
 		return
 	}
 	draw.Draw(d.img, r, &image.Uniform{C: c}, image.Point{}, draw.Over)
 }
 
-func (d *RasterDevice) fillTriangle(x1, y1, x2, y2, x3, y3 float64, c color.RGBA) {
-	minX := int(math.Min(x1, math.Min(x2, x3)))
-	maxX := int(math.Max(x1, math.Max(x2, x3)))
-	minY := int(math.Min(y1, math.Min(y2, y3)))
-	maxY := int(math.Max(y1, math.Max(y2, y3)))
-	b := d.img.Bounds()
-	for y := minY; y <= maxY; y++ {
-		if y < b.Min.Y || y >= b.Max.Y {
-			continue
-		}
-		for x := minX; x <= maxX; x++ {
-			if x < b.Min.X || x >= b.Max.X {
-				continue
-			}
-			if pointInTriangle(float64(x)+0.5, float64(y)+0.5, x1, y1, x2, y2, x3, y3) {
-				d.img.SetRGBA(x, y, c)
-			}
-		}
+// compositePixel 以 Over 语义把 c 写入 (x,y)。
+func (d *RasterDevice) compositePixel(x, y int, c color.RGBA) {
+	if c.A == 255 {
+		d.img.SetRGBA(x, y, c)
+		return
 	}
+	if c.A == 0 {
+		return
+	}
+	dx := d.img.RGBAAt(x, y)
+	r, g, b, a := blendOver(c, dx)
+	d.img.SetRGBA(x, y, color.RGBA{R: r, G: g, B: b, A: a})
 }
 
-// fillTriangleROP 按当前画刷（含 DIB 图案平铺）与 EMR_SETROP2 写入像素。
-// MS-EMF：折线阴影依赖 R2_MASKPEN + CREATEDIBPATTERNBRUSHPT，不可再无条件 COPYPEN 实心覆盖。
-func (d *RasterDevice) fillTriangleROP(x1, y1, x2, y2, x3, y3 float64) {
-	minX := int(math.Min(x1, math.Min(x2, x3)))
-	maxX := int(math.Max(x1, math.Max(x2, x3)))
-	minY := int(math.Min(y1, math.Min(y2, y3)))
-	maxY := int(math.Max(y1, math.Max(y2, y3)))
-	b := d.img.Bounds()
-	rop := d.emf.dc.rop2
-	if rop == 0 {
-		rop = R2_COPYPEN
+// plotTriangle 按当前 ROP2 用 c 填充三角形。
+func (d *RasterDevice) plotTriangle(x1, y1, x2, y2, x3, y3 float64, c color.RGBA) {
+	if d.img == nil {
+		return
 	}
-	for y := minY; y <= maxY; y++ {
-		if y < b.Min.Y || y >= b.Max.Y {
-			continue
-		}
-		for x := minX; x <= maxX; x++ {
-			if x < b.Min.X || x >= b.Max.X {
-				continue
+	// 逐像素内积判定不需要严格包围盒：先把坐标系平移到像素原点附近，
+	// 再夹到图像范围，避免极端坐标下遍历巨大区间（也防止浮点→int 溢出）。
+	b := d.img.Bounds()
+	minX := math.Max(math.Min(x1, math.Min(x2, x3)), float64(b.Min.X))
+	maxX := math.Min(math.Max(x1, math.Max(x2, x3)), float64(b.Max.X))
+	minY := math.Max(math.Min(y1, math.Min(y2, y3)), float64(b.Min.Y))
+	maxY := math.Min(math.Max(y1, math.Max(y2, y3)), float64(b.Max.Y))
+	if minX > maxX || minY > maxY {
+		return
+	}
+	ix0, ix1 := int(math.Floor(minX)), int(math.Ceil(maxX))
+	iy0, iy1 := int(math.Floor(minY)), int(math.Ceil(maxY))
+	ix0, iy0, ix1, iy1 = clampLoop(ix0, iy0, ix1, iy1, b)
+	for y := iy0; y < iy1; y++ {
+		py := float64(y) + 0.5
+		for x := ix0; x < ix1; x++ {
+			if pointInTriangle(float64(x)+0.5, py, x1, y1, x2, y2, x3, y3) {
+				d.plot(x, y, c)
 			}
-			if !pointInTriangle(float64(x)+0.5, float64(y)+0.5, x1, y1, x2, y2, x3, y3) {
-				continue
-			}
-			brush := d.emf.dc.brushColorAt(x, y)
-			if rop == R2_COPYPEN && d.emf.dc.brush != nil && d.emf.dc.brush.pattern == nil {
-				d.img.SetRGBA(x, y, brush)
-				continue
-			}
-			dest := d.img.RGBAAt(x, y)
-			d.img.SetRGBA(x, y, applyROP2(rop, brush, dest))
 		}
 	}
 }
@@ -554,43 +796,27 @@ func pointInTriangle(px, py, x1, y1, x2, y2, x3, y3 float64) bool {
 }
 
 // RenderToImage plays back an EMF and returns a rasterized image.
-// MS-EMF 记录定义几何，不规定抗锯齿；WPS/GDI 将 camera EMF 栅格化时常带柔边。
-// 本 RasterDevice 为离散填充，斜向 STROKEANDFILL/POLYLINE（如图例 image9「图25」）
-// 呈明显阶梯毛刺。对面积不太大的图做 2× 超采样回放，再双线性缩到目标尺寸。
+// 对面积不太大的图做 2× 超采样回放，再双线性缩到目标尺寸以减轻阶梯毛刺。
 func RenderToImage(data []byte, maxW, maxH float64) (image.Image, error) {
 	const ss = 2.0
-	probe := &emptyDevice{}
-	eProbe, err := Parse(data, probe)
-	if err != nil {
-		return nil, err
-	}
-	tw, th := eProbe.OutputSize(maxW, maxH)
-	if tw < 1 {
-		tw = 1
-	}
-	if th < 1 {
-		th = 1
-	}
-	useSS := tw*th <= 1024*1024
 	dev := NewRasterDevice(maxW, maxH)
-	if useSS {
-		dev.ssScale = ss
-	}
 	e, err := Parse(data, dev)
 	if err != nil {
 		return nil, err
 	}
+	tw, th := e.OutputSize(maxW, maxH)
+	useSS := tw*th <= 1024*1024
+	if useSS {
+		dev.ssScale = ss
+	}
 	if err := e.Play(); err != nil {
 		return nil, err
 	}
-	if dev.img == nil {
-		return nil, nil
-	}
-	if !useSS || (dev.img.Bounds().Dx() == tw && dev.img.Bounds().Dy() == th) {
+	if !useSS {
 		return dev.img, nil
 	}
 	out := image.NewRGBA(image.Rect(0, 0, tw, th))
-	xdraw.BiLinear.Scale(out, out.Bounds(), dev.img, dev.img.Bounds(), xdraw.Src, nil)
+	scaleBilinearCopy(out, out.Bounds(), dev.img, dev.img.Bounds())
 	return out, nil
 }
 
@@ -606,8 +832,8 @@ func isFlatWhite(img image.Image) bool {
 }
 
 // Decode renders an EMF to image, preferring vector playback then embedded DIB.
-// 若矢量结果近似白底且含 EMF+（MS-EMFPLUS via EMR_COMMENT），在 Windows 上再经
-// GDI PlayEnhMetaFile 回退，避免 ECMA-376 a:blip 被丢弃。
+// 若矢量结果近似白底且含 EMF+（MS-EMFPLUS via EMR_COMMENT），再经纯 Go EMF+
+// 回放或 GDI 回退，避免 ECMA-376 a:blip 被丢弃。
 func Decode(data []byte, maxW, maxH float64) image.Image {
 	if img, err := RenderToImage(data, maxW, maxH); err == nil && img != nil {
 		if !isFlatWhite(img) {

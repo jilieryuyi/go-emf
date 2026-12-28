@@ -25,6 +25,53 @@ var (
 	procReleaseDC          = modUser32.NewProc("ReleaseDC")
 )
 
+// 以函数变量封装 GDI 调用，便于测试注入失败（返回 0）分支；保持纯 syscall，不引入 cgo。
+var (
+	gdiSetEnhMetaFileBits = func(data []byte) uintptr {
+		r, _, _ := procSetEnhMetaFileBits.Call(uintptr(len(data)), uintptr(unsafe.Pointer(&data[0])))
+		return r
+	}
+	gdiDeleteEnhMetaFile = func(hemf uintptr) {
+		procDeleteEnhMetaFile.Call(hemf)
+	}
+	gdiGetDC = func() uintptr {
+		r, _, _ := procGetDC.Call(0)
+		return r
+	}
+	gdiReleaseDC = func(hdc uintptr) {
+		procReleaseDC.Call(0, hdc)
+	}
+	gdiCreateCompatibleDC = func(hdc uintptr) uintptr {
+		r, _, _ := procCreateCompatibleDC.Call(hdc)
+		return r
+	}
+	gdiDeleteDC = func(hdc uintptr) {
+		procDeleteDC.Call(hdc)
+	}
+	gdiCreateDIBSection = func(hdc uintptr, bi *winBITMAPINFOHEADER, bits *unsafe.Pointer) uintptr {
+		r, _, _ := procCreateDIBSection.Call(
+			hdc,
+			uintptr(unsafe.Pointer(bi)),
+			0, // DIB_RGB_COLORS
+			uintptr(unsafe.Pointer(bits)),
+			0,
+			0,
+		)
+		return r
+	}
+	gdiSelectObject = func(hdc, obj uintptr) uintptr {
+		r, _, _ := procSelectObject.Call(hdc, obj)
+		return r
+	}
+	gdiDeleteObject = func(obj uintptr) {
+		procDeleteObject.Call(obj)
+	}
+	gdiPlayEnhMetaFile = func(hdc, hemf uintptr, rc *winRECT) uintptr {
+		r, _, _ := procPlayEnhMetaFile.Call(hdc, hemf, uintptr(unsafe.Pointer(rc)))
+		return r
+	}
+)
+
 type winRECT struct {
 	Left, Top, Right, Bottom int32
 }
@@ -48,7 +95,7 @@ type winBITMAPINFOHEADER struct {
 // EMF 常以 EMF+ 绘制；丢弃会导致工作表仅靠单元格 patternFill 显示，标题行红条/块高
 // 与 WPS（系统回放 EMF+）不一致。
 func decodeEMFPlusFallback(data []byte, maxW, maxH float64) image.Image {
-	if !ContainsEMFPlus(data) || len(data) == 0 {
+	if !ContainsEMFPlus(data) {
 		return nil
 	}
 	e, err := Parse(data, nil)
@@ -60,23 +107,23 @@ func decodeEMFPlusFallback(data []byte, maxW, maxH float64) image.Image {
 		return nil
 	}
 
-	hemf, _, _ := procSetEnhMetaFileBits.Call(uintptr(len(data)), uintptr(unsafe.Pointer(&data[0])))
+	hemf := gdiSetEnhMetaFileBits(data)
 	if hemf == 0 {
 		return nil
 	}
-	defer procDeleteEnhMetaFile.Call(hemf)
+	defer gdiDeleteEnhMetaFile(hemf)
 
-	hdcScreen, _, _ := procGetDC.Call(0)
+	hdcScreen := gdiGetDC()
 	if hdcScreen == 0 {
 		return nil
 	}
-	defer procReleaseDC.Call(0, hdcScreen)
+	defer gdiReleaseDC(hdcScreen)
 
-	hdc, _, _ := procCreateCompatibleDC.Call(hdcScreen)
+	hdc := gdiCreateCompatibleDC(hdcScreen)
 	if hdc == 0 {
 		return nil
 	}
-	defer procDeleteDC.Call(hdc)
+	defer gdiDeleteDC(hdc)
 
 	bi := winBITMAPINFOHEADER{
 		Size:     uint32(unsafe.Sizeof(winBITMAPINFOHEADER{})),
@@ -86,24 +133,17 @@ func decodeEMFPlusFallback(data []byte, maxW, maxH float64) image.Image {
 		BitCount: 32,
 	}
 	var bits unsafe.Pointer
-	hbmp, _, _ := procCreateDIBSection.Call(
-		hdc,
-		uintptr(unsafe.Pointer(&bi)),
-		0, // DIB_RGB_COLORS
-		uintptr(unsafe.Pointer(&bits)),
-		0,
-		0,
-	)
+	hbmp := gdiCreateDIBSection(hdc, &bi, &bits)
 	if hbmp == 0 || bits == nil {
 		return nil
 	}
-	defer procDeleteObject.Call(hbmp)
+	defer gdiDeleteObject(hbmp)
 
-	old, _, _ := procSelectObject.Call(hdc, hbmp)
+	old := gdiSelectObject(hdc, hbmp)
 	if old == 0 {
 		return nil
 	}
-	defer procSelectObject.Call(hdc, old)
+	defer gdiSelectObject(hdc, old)
 
 	// 填白底，与 RasterDevice.beginPlayback 一致。
 	pix := unsafe.Slice((*byte)(bits), w*h*4)
@@ -115,7 +155,7 @@ func decodeEMFPlusFallback(data []byte, maxW, maxH float64) image.Image {
 	}
 
 	rc := winRECT{Left: 0, Top: 0, Right: int32(w), Bottom: int32(h)}
-	ok, _, _ := procPlayEnhMetaFile.Call(hdc, hemf, uintptr(unsafe.Pointer(&rc)))
+	ok := gdiPlayEnhMetaFile(hdc, hemf, &rc)
 	if ok == 0 {
 		return nil
 	}

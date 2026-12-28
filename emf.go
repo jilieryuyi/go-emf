@@ -4,86 +4,379 @@ import (
 	"encoding/binary"
 	"image"
 	"math"
-
-	"github.com/jilieryuyi/go-magic"
+	"unicode/utf16"
 )
+
+const emfHeaderMinSize = 88
 
 // EMF parses and plays back Enhanced Metafiles (MS-EMF).
 type EMF struct {
 	data   []byte
 	header EmrHeader
 	dc     deviceContext
+	plus   *plusState
 	dev    Device
 	maxW   float64
 	maxH   float64
+	opts   ParseOptions
+	diags  []Diagnostic
+	idx    int
+	off    int64
 }
 
-// IsEMF reports whether data looks like an EMF metafile.
+// IsEMF reports whether data carries a MS-EMF signature at the EMR_HEADER
+// offset (bytes 40..43 = " EMF").
 func IsEMF(data []byte) bool {
-	return magic.Is(data, magic.FileTypeEMF)
+	if len(data) < 44 {
+		return false
+	}
+	typ := binary.LittleEndian.Uint32(data[0:4])
+	if typ != EMR_HEADER {
+		return false
+	}
+	return binary.LittleEndian.Uint32(data[40:44]) == emfSignature
 }
 
-// Parse creates an EMF playback context.
+// Parse creates an EMF playback context with strict validation and default
+// resource limits.
 func Parse(data []byte, dev Device) (*EMF, error) {
+	return ParseWithOptions(data, dev, DefaultParseOptions())
+}
+
+// ParseWithOptions creates an EMF playback context using opts.
+func ParseWithOptions(data []byte, dev Device, opts ParseOptions) (*EMF, error) {
 	if !IsEMF(data) {
 		return nil, ErrNotEMF
 	}
+	opts.Limits = opts.Limits.normalized()
 	e := &EMF{
 		data: data,
 		dc:   *newDeviceContext(),
+		plus: newPlusState(),
 		dev:  dev,
+		opts: opts,
 	}
 	if err := e.readHeader(); err != nil {
 		return nil, err
 	}
+	if opts.Strict {
+		if err := scanRecords(data, opts, nil); err != nil {
+			return nil, err
+		}
+	}
 	return e, nil
 }
 
+// Diagnostics returns non-fatal findings collected during parsing/playback.
+func (e *EMF) Diagnostics() []Diagnostic {
+	return append([]Diagnostic(nil), e.diags...)
+}
+
+// ensurePlus returns the EMF+ graphics state, creating it lazily.
+func (e *EMF) ensurePlus() *plusState {
+	if e.plus == nil {
+		e.plus = newPlusState()
+	}
+	return e.plus
+}
+
+// Header returns the parsed EMR_HEADER record.
+func (e *EMF) Header() EmrHeader { return e.header }
+
+func (e *EMF) device() Device {
+	if e.dev == nil {
+		return &emptyDevice{}
+	}
+	return e.dev
+}
+
+// Play replays the metafile record stream onto the configured Device. Records
+// without semantic support follow opts.UnsupportedPolicy.
 func (e *EMF) Play() error {
-	if e.dev != nil {
-		e.dev.beginPlayback(e)
-	}
-	for off := 0; off+8 <= len(e.data); {
-		typ := binary.LittleEndian.Uint32(e.data[off:])
-		size := int(binary.LittleEndian.Uint32(e.data[off+4:]))
-		if size < 8 || off+size > len(e.data) {
-			break
+	e.dev = e.device()
+	dev := e.dev
+	e.dc = *newDeviceContext()
+	e.plus = newPlusState()
+	dev.beginPlayback(e)
+	err := scanRecords(e.data, e.opts, func(idx int, off int64, typ uint32, rec []byte) error {
+		e.idx = idx
+		e.off = off
+		if typ == EMR_HEADER || typ == EMR_EOF {
+			return nil
 		}
-		rec := e.data[off : off+size]
-		e.playRecord(typ, rec)
-		off += size
+		if typ != EMR_COMMENT && !e.plus.emfRecordsEnabled {
+			// EMF+ only (and dual mode before EmfPlusGetDC): ignore GDI records.
+			return nil
+		}
+		return e.playRecord(typ, rec)
+	})
+	dev.endPlayback()
+	return err
+}
+
+func (e *EMF) addDiagnostic(typ uint32, msg string) {
+	e.diags = append(e.diags, Diagnostic{
+		Offset:      e.off,
+		RecordIndex: e.idx,
+		RecordType:  typ,
+		Message:     msg,
+	})
+}
+
+func (e *EMF) unsupported(typ uint32) error {
+	name := RecordName(typ)
+	ue := &UnsupportedError{
+		Feature:     name,
+		Offset:      e.off,
+		RecordIndex: e.idx,
+		RecordType:  typ,
 	}
-	if e.dev != nil {
-		e.dev.endPlayback()
+	switch e.opts.UnsupportedPolicy {
+	case UnsupportedFail:
+		return ue
+	case UnsupportedWarn:
+		e.addDiagnostic(typ, "unsupported record "+name)
 	}
 	return nil
 }
 
-func (e *EMF) readHeader() error {
-	if len(e.data) < 88 {
-		return ErrInvalidEMF
+// scanRecords walks the record stream, validating structural invariants.
+// When fn is nil the scan only validates. In non-strict mode structural
+// problems stop iteration without returning an error.
+func scanRecords(data []byte, opts ParseOptions, fn func(idx int, off int64, typ uint32, rec []byte) error) error {
+	lim := opts.Limits.normalized()
+	off := 0
+	idx := 0
+	seenEOF := false
+	fail := func(kind error, off int, i int, typ uint32, msg string) error {
+		if !opts.Strict {
+			return nil
+		}
+		return malformed(kind, int64(off), i, typ, msg)
 	}
-	e.header.Bounds = readRectL(e.data, 8)
-	e.header.Frame = readRectL(e.data, 24)
-	e.header.Signature = binary.LittleEndian.Uint32(e.data[40:44])
-	if e.header.Signature != emfSignature {
-		return ErrInvalidEMF
+	for off < len(data) {
+		if off+8 > len(data) {
+			if err := fail(ErrTruncated, off, idx, 0, "record header truncated"); err != nil {
+				return err
+			}
+			break
+		}
+		typ := binary.LittleEndian.Uint32(data[off:])
+		size := int(binary.LittleEndian.Uint32(data[off+4:]))
+		if size < 8 {
+			if err := fail(ErrInvalidEMF, off, idx, typ, "record size smaller than 8"); err != nil {
+				return err
+			}
+			break
+		}
+		if size%4 != 0 {
+			if err := fail(ErrInvalidEMF, off, idx, typ, "record size not 4-byte aligned"); err != nil {
+				return err
+			}
+			break
+		}
+		if size > lim.MaxRecordBytes {
+			if err := fail(ErrResourceLimit, off, idx, typ, "record exceeds MaxRecordBytes"); err != nil {
+				return err
+			}
+			break
+		}
+		if off+size > len(data) {
+			if err := fail(ErrTruncated, off, idx, typ, "record extends past end of data"); err != nil {
+				return err
+			}
+			break
+		}
+		idx++
+		if idx > lim.MaxRecords {
+			if err := fail(ErrResourceLimit, off, idx, typ, "record count exceeds MaxRecords"); err != nil {
+				return err
+			}
+			break
+		}
+		if min, ok := minRecordSize[typ]; ok && size < min {
+			if err := fail(ErrInvalidEMF, off, idx, typ, "record smaller than minimum size"); err != nil {
+				return err
+			}
+		}
+		rec := data[off : off+size]
+		if fn != nil {
+			if err := fn(idx, int64(off), typ, rec); err != nil {
+				return err
+			}
+		}
+		off += size
+		if typ == EMR_EOF {
+			seenEOF = true
+			break
+		}
 	}
-	e.header.DeviceSize = SizeL{
-		CX: int32(binary.LittleEndian.Uint32(e.data[72:76])),
-		CY: int32(binary.LittleEndian.Uint32(e.data[76:80])),
+	if !opts.Strict {
+		return nil
 	}
-	e.header.MillimeterSize = SizeL{
-		CX: int32(binary.LittleEndian.Uint32(e.data[80:84])),
-		CY: int32(binary.LittleEndian.Uint32(e.data[84:88])),
+	if !seenEOF {
+		return malformed(ErrInvalidEMF, int64(off), idx, 0, "missing EMR_EOF record")
+	}
+	if off < len(data) && !opts.AllowTrailing && !allZero(data[off:]) {
+		return malformed(ErrInvalidEMF, int64(off), idx, 0, "trailing data after EMR_EOF")
 	}
 	return nil
+}
+
+func allZero(b []byte) bool {
+	for _, v := range b {
+		if v != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// Validate checks structural validity of an EMF record stream.
+func Validate(data []byte, opts ParseOptions) error {
+	if !IsEMF(data) {
+		return ErrNotEMF
+	}
+	opts.Limits = opts.Limits.normalized()
+	opts.Strict = true
+	e := &EMF{data: data, opts: opts}
+	if err := e.readHeader(); err != nil {
+		return err
+	}
+	return scanRecords(data, opts, nil)
+}
+
+// Inspect returns header information without playing the metafile.
+func Inspect(data []byte) (Summary, error) {
+	if !IsEMF(data) {
+		return Summary{}, ErrNotEMF
+	}
+	e := &EMF{data: data, opts: DefaultParseOptions()}
+	if err := e.readHeader(); err != nil {
+		return Summary{}, err
+	}
+	h := e.header
+	return Summary{
+		Bounds:          h.Bounds,
+		Frame:           h.Frame,
+		Signature:       h.Signature,
+		Version:         h.Version,
+		Bytes:           h.Bytes,
+		Records:         h.Records,
+		Handles:         h.Handles,
+		DeviceSize:      h.DeviceSize,
+		MillimeterSize:  h.MillimeterSize,
+		MicrometerSize:  h.MicrometerSize,
+		Description:     h.Description,
+		PixelFormatSize: h.PixelFormat,
+		OpenGL:          h.OpenGL,
+		HasEMFPlus:      ContainsEMFPlus(data),
+	}, nil
+}
+
+// Records lists every record in the stream.
+func Records(data []byte) ([]RecordInfo, error) {
+	if !IsEMF(data) {
+		return nil, ErrNotEMF
+	}
+	var out []RecordInfo
+	err := scanRecords(data, DefaultParseOptions(), func(idx int, off int64, typ uint32, rec []byte) error {
+		out = append(out, RecordInfo{
+			Index:  idx,
+			Offset: off,
+			Type:   typ,
+			Size:   len(rec),
+			Name:   RecordName(typ),
+		})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Iterate calls fn for every record in the stream.
+func Iterate(data []byte, fn func(RecordInfo, []byte) error) error {
+	if !IsEMF(data) {
+		return ErrNotEMF
+	}
+	return scanRecords(data, DefaultParseOptions(), func(idx int, off int64, typ uint32, rec []byte) error {
+		return fn(RecordInfo{
+			Index:  idx,
+			Offset: off,
+			Type:   typ,
+			Size:   len(rec),
+			Name:   RecordName(typ),
+		}, rec)
+	})
+}
+
+func (e *EMF) readHeader() error {
+	if len(e.data) < emfHeaderMinSize {
+		return malformed(ErrTruncated, 0, 0, 0, "data shorter than EMR_HEADER")
+	}
+	typ := binary.LittleEndian.Uint32(e.data[0:4])
+	size := int(binary.LittleEndian.Uint32(e.data[4:8]))
+	if typ != EMR_HEADER {
+		return malformed(ErrInvalidEMF, 0, 0, typ, "first record is not EMR_HEADER")
+	}
+	if size < emfHeaderMinSize || size > len(e.data) {
+		return malformed(ErrInvalidEMF, 0, 0, typ, "invalid EMR_HEADER size")
+	}
+	h := &e.header
+	h.Size = uint32(size)
+	h.Bounds = readRectL(e.data, 8)
+	h.Frame = readRectL(e.data, 24)
+	h.Signature = binary.LittleEndian.Uint32(e.data[40:44])
+	if h.Signature != emfSignature {
+		return malformed(ErrInvalidEMF, 0, 0, typ, "bad EMF signature")
+	}
+	h.Version = binary.LittleEndian.Uint32(e.data[44:48])
+	h.Bytes = binary.LittleEndian.Uint32(e.data[48:52])
+	h.Records = binary.LittleEndian.Uint32(e.data[52:56])
+	h.Handles = binary.LittleEndian.Uint16(e.data[56:58])
+	nDesc := int(binary.LittleEndian.Uint32(e.data[60:64]))
+	offDesc := int(binary.LittleEndian.Uint32(e.data[64:68]))
+	h.DeviceSize = readSizeL(e.data, 72)
+	h.MillimeterSize = readSizeL(e.data, 80)
+	if size >= 108 {
+		h.PixelFormat = binary.LittleEndian.Uint32(e.data[88:92])
+		h.OpenGL = binary.LittleEndian.Uint32(e.data[96:100]) != 0
+		h.MicrometerSize = readSizeL(e.data, 100)
+	}
+	if h.Bytes > uint32(len(e.data)) {
+		return malformed(ErrTruncated, 0, 0, typ, "EMR_HEADER nBytes exceeds data length")
+	}
+	e.readDescription(nDesc, offDesc)
+	return nil
+}
+
+func (e *EMF) readDescription(nDesc, offDesc int) {
+	if nDesc <= 0 || offDesc <= 0 || offDesc >= len(e.data) {
+		return
+	}
+	lim := e.opts.Limits.normalized()
+	if nDesc > lim.MaxDescriptionLen {
+		nDesc = lim.MaxDescriptionLen
+	}
+	byteLen := nDesc * 2
+	if offDesc+byteLen > len(e.data) {
+		byteLen = len(e.data) - offDesc
+	}
+	u := make([]uint16, 0, byteLen/2)
+	for i := 0; i+1 < byteLen; i += 2 {
+		ch := binary.LittleEndian.Uint16(e.data[offDesc+i:])
+		if ch == 0 {
+			break
+		}
+		u = append(u, ch)
+	}
+	e.header.Description = string(utf16.Decode(u))
 }
 
 // applyModifyWorld 按 MS-EMF §2.1.24 ModifyWorldTransformMode 更新世界变换：
 // MWT_IDENTITY=1、MWT_LEFTMULTIPLY=2、MWT_RIGHTMULTIPLY=3、MWT_SET=4。
-// 此前枚举整体错位（把 2 当成 IDENTITY），导致 Excel camera 图（如本文件表1 image2.emf）
-// 中大量 iMode=2 的缩放/平移被丢弃，回放几乎白板。
 func (e *EMF) applyModifyWorld(xf XForm, mode uint32) {
 	switch mode {
 	case 1: // MWT_IDENTITY：忽略 XForm，复位为单位阵
@@ -222,6 +515,9 @@ func (e *EMF) Bounds() RectL { return e.header.Bounds }
 // SetMaxSize limits raster output dimensions.
 func (e *EMF) SetMaxSize(w, h float64) {
 	e.maxW, e.maxH = w, h
+	if e.dev != nil {
+		e.dev.setMaxSize(w, h)
+	}
 }
 
 // DeviceContext returns playback DC (for raster device callbacks).

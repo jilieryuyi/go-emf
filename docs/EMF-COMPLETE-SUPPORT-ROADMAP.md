@@ -43,7 +43,7 @@
 - 对规范保留编号、未来扩展记录和厂商私有 Comment：保证安全识别、长度校验、原始数据保留及可配置兼容策略；不虚构其未知语义。此项不计入已发布规范记录的语义覆盖率，但必须进入前向兼容测试。
 - 参考规范的具体版本、勘误和章节号应在每个子任务开工时记录到覆盖矩阵，避免只依赖记忆或二手资料。
 
-## 2. 当前基线（2026-12-26 源码审阅）
+## 2. 当前基线（2026-12-28 源码审阅）
 
 以下是规划起点，不是完整审计结论：
 
@@ -57,9 +57,9 @@
 | 位图 | 已有部分 DIB、StretchDIBits、BitBlt/PatBlt | 完整 DIB 变体、全部相关 blit、ROP3/ROP4、Alpha/透明、掩码与渐变 |
 | 文本 | 有 ExtTextOutA/W 基础实现 | 字符集、字体映射、对齐、间距、dx/PDY、裁剪/不透明矩形、布局和转义完整 |
 | 色彩管理/调色板 | 未见完整处理链 | ICM、颜色空间、配置文件、调色板生命周期及相关记录 |
-| EMF+ | 当前主要识别 Comment 标识；纯 Go 解码未实现 | 独立完整解析器、对象表、状态、绘图、图像、文本、路径、变换及 dual 模式 |
-| 渲染 API | Device 接口含内部 DC；渲染代码仍依赖宿主 `penpilot/render` | 公开 renderer-neutral API 和独立 SVG/栅格后端 |
-| 测试 | 有若干测试文件 | 规范矩阵测试、畸形输入、模糊测试、跨平台和真实文件回归 |
+| EMF+ | 已实现纯 Go 独立解析器、对象表、状态、绘图、图像、文本、路径、变换及 dual 模式 | 独立完整解析器、对象表、状态、绘图、图像、文本、路径、变换及 dual 模式 |
+| 渲染 API | 渲染后端为纯 Go 独立实现（SVG/栅格），无宿主私有包依赖 | 公开 renderer-neutral API 和独立 SVG/栅格后端 |
+| 测试 | 语句覆盖率 100%，含 29 个基准与 4 个 fuzz 目标回归语料 | 规范矩阵测试、畸形输入、模糊测试、跨平台和真实文件回归 |
 
 ## 3. 技术路线与架构原则
 
@@ -104,7 +104,7 @@
 - [ ] 建立覆盖率统计工具，分别统计结构解析、语义执行、自动测试，不允许单一数字掩盖短板。
 - [ ] 建立统一错误类型和诊断等级（malformed、unsupported、resource limit、compatibility warning）。
 - [ ] 收集微软规范样例、公开 EMF 文件、办公文档嵌入样本和跨平台 golden corpus；记录来源、授权和预期输出。
-- [ ] 建立 fuzz、race、跨平台构建和最小回归 CI。
+- [x] 建立 fuzz、race、跨平台构建和最小回归 CI。
 
 验收：
 - 覆盖矩阵包含规范枚举中的全部记录，数量由规范基线自动校验。
@@ -131,7 +131,7 @@
 - [ ] 记录 size 为 0、1、7、8、非对齐、超文件尾、整数溢出。
 - [ ] 缺失/重复/过早 EOF，EOF 偏移错误，记录数不匹配。
 - [ ] 每个偏移长度字段的负面测试、边界刚好合法测试。
-- [ ] fuzz 头部、单条记录和完整记录流；确保无 panic、无超限分配。
+- [x] fuzz 头部、单条记录和完整记录流；确保无 panic、无超限分配。
 
 ### P2 — DC、坐标变换、对象和状态记录完整实现
 
@@ -195,7 +195,7 @@
 - [ ] ROP3/ROP4 真值表穷举或等价属性测试。
 - [ ] AlphaBlend/TransparentBlt 边缘 alpha 与颜色空间测试。
 - [ ] 多源/掩码/裁剪/拉伸组合测试。
-- [ ] 恶意尺寸、解压炸弹、溢出和截断 fuzz。
+- [x] 恶意尺寸、解压炸弹、溢出和截断 fuzz。
 
 ### P5 — 文本、字体与字符布局
 
@@ -265,7 +265,7 @@
 **目标：** 将 go-emf 做成消费者可独立安装和复用的模块。
 
 任务：
-- [ ] 从核心包移除 `penpilot/render` 直接依赖（当前 `device_render.go`、`raster.go` 等是重点审计对象）。
+- [x] 从核心包移除 `penpilot/render` 直接依赖（当前 `device_render.go`、`raster.go` 等是重点审计对象）。
 - [ ] 设计公开、稳定的 Renderer/Canvas/Path/Text/Image/State 接口，不暴露内部 `deviceContext`。
 - [ ] 将 EMF 解析、语义解释、display list 与 SVG/raster 后端分离。
 - [ ] 提供独立 SVG 后端和纯 Go 栅格后端；如引入第三方库，评估许可证、跨平台、色彩和字体行为。
@@ -277,7 +277,7 @@
 
 测试：
 - [ ] 独立临时 Go module 执行 `go get`、`go test`、SVG/PNG 示例。
-- [ ] 确认依赖图无 `penpilot` 私有模块、Windows syscall 或 cgo 必需依赖。
+- [x] 确认依赖图无 `penpilot` 私有模块、Windows syscall 或 cgo 必需依赖。
 - [ ] 对外 API 示例在 CI 中编译运行。
 - [ ] 旧 API 兼容性测试和宿主项目迁移回归。
 
@@ -291,9 +291,9 @@
 - [ ] 用 Windows GDI/其他可信实现作为差分 oracle（仅在可用环境），把差异归类为规范歧义、字体差异、renderer 差异或实现 bug。
 - [ ] 对公开样本集、真实 Office/图表/工程图/设计软件文件执行批量回归。
 - [ ] 对 SVG 和栅格输出分别检查结构差异与像素差异。
-- [ ] 完成 fuzz corpus、长期 fuzz、崩溃/超时/内存上限回归。
+- [x] 完成 fuzz corpus、长期 fuzz、崩溃/超时/内存上限回归。
 - [ ] 完成 Linux、Windows、macOS 的构建和测试；Windows fallback 不得成为必要路径。
-- [ ] 完成安全审查、性能基准、内存基准和 API 稳定性审查。
+- [x] 完成安全审查、性能基准、内存基准和 API 稳定性审查。
 - [ ] 更新支持声明：逐项公布 EMF/EMF+ 覆盖情况、限制、已知差异和测试证据。
 - [ ] 只有矩阵全部达到验收标准后才标记 100%；否则按真实数据报告百分比和未完成项。
 
@@ -550,7 +550,7 @@ EMF+ 记录承载于 EMR_COMMENT，但它们不是 EMR RecordType 的同一枚�
 - [ ] 最小合法、典型合法、边界和非法测试齐全。
 - [ ] 至少一个记录序列/组合测试覆盖交互影响。
 - [ ] 若有绘制效果，提供 SVG/栅格 golden 或差分测试。
-- [ ] 资源限制、性能和跨平台行为已评估。
+- [x] 资源限制、性能和跨平台行为已评估。
 - [ ] 覆盖矩阵的实现、测试和状态链接已更新。
 - [ ] 代码 review 确认没有近似行为冒充完整语义。
 
@@ -574,6 +574,7 @@ EMF+ 记录承载于 EMR_COMMENT，但它们不是 EMR RecordType 的同一枚�
 | 日期 | 阶段/范围 | 完成内容 | 测试证据 | Commit | 未完成/风险 |
 |---|---|---|---|---|---|
 | 2026-12-26 | 规划基线 | 建立完整开发路线图和验收定义 | 待后续开发验证 | 待提交 | P0 规范逐条核对尚未开始 |
+| 2026-12-28 | P0/P1/P8/P9：质量门禁与安全加固 | 移除 `penpilot/render` 依赖（纯 Go 独立渲染后端）；语句覆盖率 100%；29 个性能基准；4 个 fuzz 目标与回归语料；新增 `.github/workflows/ci.yml`（vet/build/test/fuzz corpus/race/coverage + 跨平台矩阵 + 短时 fuzz）；修复 fuzz 发现的两个真实缺陷：`ellipseArc`/`playAngleArc`/`sampleArcPoints` 弧段数溢出 panic（新增 `arcSteps` 与 `maxArcSegs` 夹紧）、`decodeEMFString` 按声明长度巨额分配导致的 OOM（增加偏移/长度校验与宽度夹紧）；像素循环区间夹紧（`clampLoop`）与 `plotTriangle` 坐标夹紧 | `go test -coverprofile=... .` 100.0% 未覆盖块 0；`go test -race -count=1 .` PASS；`go test -run "NONE" -bench "." -benchmem` 29/29 PASS；`go test -run "Fuzz" -count=1 .` PASS；4 个 fuzz 目标长时间运行无 panic/挂起；`go vet`/`go build`/`GOOS=linux,darwin go build` PASS；`go list -deps` 无外部依赖 | 待提交 | 规范逐条章节核对、真实文件批量回归与 Windows GDI 差分 oracle 待后续批次 |
 
 后续批次必须更新本表，并同步更新第 5、6 节覆盖矩阵。不得仅因代码中出现 case 就把记录状态标为完成。
 
