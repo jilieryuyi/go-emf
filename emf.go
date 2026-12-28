@@ -7,7 +7,35 @@ import (
 	"unicode/utf16"
 )
 
-const emfHeaderMinSize = 88
+const (
+	emfHeaderMinSize = 88
+	emfHeaderExt1    = 100
+	emfHeaderExt2    = 108
+	emfVersion       = 0x00010000
+
+	// Fixed EMR_HEADER field offsets (MS-EMF §2.2.9, §2.2.10, §2.2.11).
+	hdrOffBounds        = 8
+	hdrOffFrame         = 24
+	hdrOffSignature     = 40
+	hdrOffVersion       = 44
+	hdrOffBytes         = 48
+	hdrOffRecords       = 52
+	hdrOffHandles       = 56
+	hdrOffReserved      = 58
+	hdrOffDescription   = 60
+	hdrOffDescOffset    = 64
+	hdrOffPalEntries    = 68
+	hdrOffDevice        = 72
+	hdrOffMillimeters   = 80
+	hdrOffPixelFormat   = 88
+	hdrOffPixelFmtOff   = 92
+	hdrOffOpenGL        = 96
+	hdrOffMicrometersX  = 100
+	hdrOffMicrometersY  = 104
+	eofFixedSize        = 16 // Type(4) + Size(4) + nPalEntries(4) + offPalEntries(4)
+	eofSizeLastWidth    = 4
+	logPaletteEntrySize = 4
+)
 
 // EMF parses and plays back Enhanced Metafiles (MS-EMF).
 type EMF struct {
@@ -148,6 +176,14 @@ func scanRecords(data []byte, opts ParseOptions, fn func(idx int, off int64, typ
 	off := 0
 	idx := 0
 	seenEOF := false
+	hasHeader := len(data) >= hdrOffPalEntries+4 &&
+		binary.LittleEndian.Uint32(data[0:4]) == EMR_HEADER
+	var headerBytes, headerRecords, headerPalEntries uint32
+	if hasHeader {
+		headerBytes = binary.LittleEndian.Uint32(data[hdrOffBytes:])
+		headerRecords = binary.LittleEndian.Uint32(data[hdrOffRecords:])
+		headerPalEntries = binary.LittleEndian.Uint32(data[hdrOffPalEntries:])
+	}
 	fail := func(kind error, off int, i int, typ uint32, msg string) error {
 		if !opts.Strict {
 			return nil
@@ -200,6 +236,18 @@ func scanRecords(data []byte, opts ParseOptions, fn func(idx int, off int64, typ
 			}
 		}
 		rec := data[off : off+size]
+		if typ == EMR_HEADER && off > 0 {
+			if err := fail(ErrInvalidEMF, off, idx, typ, "unexpected EMR_HEADER record"); err != nil {
+				return err
+			}
+		}
+		if typ == EMR_EOF && len(rec) >= eofFixedSize+eofSizeLastWidth {
+			if msg := eofError(rec, hasHeader, headerPalEntries); msg != "" {
+				if err := fail(ErrInvalidEMF, off, idx, typ, msg); err != nil {
+					return err
+				}
+			}
+		}
 		if fn != nil {
 			if err := fn(idx, int64(off), typ, rec); err != nil {
 				return err
@@ -220,7 +268,36 @@ func scanRecords(data []byte, opts ParseOptions, fn func(idx int, off int64, typ
 	if off < len(data) && !opts.AllowTrailing && !allZero(data[off:]) {
 		return malformed(ErrInvalidEMF, int64(off), idx, 0, "trailing data after EMR_EOF")
 	}
+	if hasHeader {
+		if uint64(headerBytes) != uint64(off) {
+			return malformed(ErrInvalidEMF, hdrOffBytes, 0, EMR_HEADER, "EMR_HEADER nBytes does not match record stream length")
+		}
+		if uint64(headerRecords) != uint64(idx) {
+			return malformed(ErrInvalidEMF, hdrOffRecords, 0, EMR_HEADER, "EMR_HEADER nRecords does not match record count")
+		}
+	}
 	return nil
+}
+
+func eofError(rec []byte, hasHeader bool, headerPalEntries uint32) string {
+	size := len(rec)
+	if binary.LittleEndian.Uint32(rec[size-eofSizeLastWidth:]) != uint32(size) {
+		return "EMR_EOF SizeLast does not match Size"
+	}
+	nPal := binary.LittleEndian.Uint32(rec[8:12])
+	offPal := binary.LittleEndian.Uint32(rec[12:16])
+	if nPal == 0 {
+		if offPal != 0 && (offPal < eofFixedSize || uint64(offPal) > uint64(size-eofSizeLastWidth)) {
+			return "EMR_EOF offPalEntries out of range"
+		}
+	} else if offPal < eofFixedSize ||
+		uint64(offPal)+uint64(nPal)*logPaletteEntrySize > uint64(size-eofSizeLastWidth) {
+		return "EMR_EOF palette entries out of range"
+	}
+	if hasHeader && headerPalEntries != nPal {
+		return "EMR_EOF nPalEntries does not match EMR_HEADER nPalEntries"
+	}
+	return ""
 }
 
 func allZero(b []byte) bool {
@@ -313,42 +390,110 @@ func Iterate(data []byte, fn func(RecordInfo, []byte) error) error {
 }
 
 func (e *EMF) readHeader() error {
-	if len(e.data) < emfHeaderMinSize {
+	data := e.data
+	if len(data) < emfHeaderMinSize {
 		return malformed(ErrTruncated, 0, 0, 0, "data shorter than EMR_HEADER")
 	}
-	typ := binary.LittleEndian.Uint32(e.data[0:4])
-	size := int(binary.LittleEndian.Uint32(e.data[4:8]))
+	typ := binary.LittleEndian.Uint32(data[0:4])
+	size := int(binary.LittleEndian.Uint32(data[4:8]))
 	if typ != EMR_HEADER {
 		return malformed(ErrInvalidEMF, 0, 0, typ, "first record is not EMR_HEADER")
 	}
-	if size < emfHeaderMinSize || size > len(e.data) {
+	if size < emfHeaderMinSize || size%4 != 0 || size > len(data) {
 		return malformed(ErrInvalidEMF, 0, 0, typ, "invalid EMR_HEADER size")
 	}
 	h := &e.header
 	h.Size = uint32(size)
-	h.Bounds = readRectL(e.data, 8)
-	h.Frame = readRectL(e.data, 24)
-	h.Signature = binary.LittleEndian.Uint32(e.data[40:44])
+	h.Bounds = readRectL(data, hdrOffBounds)
+	h.Frame = readRectL(data, hdrOffFrame)
+	h.Signature = binary.LittleEndian.Uint32(data[hdrOffSignature:])
 	if h.Signature != emfSignature {
 		return malformed(ErrInvalidEMF, 0, 0, typ, "bad EMF signature")
 	}
-	h.Version = binary.LittleEndian.Uint32(e.data[44:48])
-	h.Bytes = binary.LittleEndian.Uint32(e.data[48:52])
-	h.Records = binary.LittleEndian.Uint32(e.data[52:56])
-	h.Handles = binary.LittleEndian.Uint16(e.data[56:58])
-	nDesc := int(binary.LittleEndian.Uint32(e.data[60:64]))
-	offDesc := int(binary.LittleEndian.Uint32(e.data[64:68]))
-	h.DeviceSize = readSizeL(e.data, 72)
-	h.MillimeterSize = readSizeL(e.data, 80)
-	if size >= 108 {
-		h.PixelFormat = binary.LittleEndian.Uint32(e.data[88:92])
-		h.OpenGL = binary.LittleEndian.Uint32(e.data[96:100]) != 0
-		h.MicrometerSize = readSizeL(e.data, 100)
+	h.Version = binary.LittleEndian.Uint32(data[hdrOffVersion:])
+	h.Bytes = binary.LittleEndian.Uint32(data[hdrOffBytes:])
+	h.Records = binary.LittleEndian.Uint32(data[hdrOffRecords:])
+	h.Handles = binary.LittleEndian.Uint16(data[hdrOffHandles:])
+	h.Reserved = binary.LittleEndian.Uint16(data[hdrOffReserved:])
+	h.DescriptionLen = binary.LittleEndian.Uint32(data[hdrOffDescription:])
+	h.DescriptionOffset = binary.LittleEndian.Uint32(data[hdrOffDescOffset:])
+	h.PaletteEntries = binary.LittleEndian.Uint32(data[hdrOffPalEntries:])
+	h.DeviceSize = readSizeL(data, hdrOffDevice)
+	h.MillimeterSize = readSizeL(data, hdrOffMillimeters)
+	var cbPixel, offPixel uint32
+	if size >= emfHeaderExt1 {
+		cbPixel = binary.LittleEndian.Uint32(data[hdrOffPixelFormat:])
+		offPixel = binary.LittleEndian.Uint32(data[hdrOffPixelFmtOff:])
 	}
-	if h.Bytes > uint32(len(e.data)) {
+	h.HeaderSize = computeHeaderSize(uint32(size), h.DescriptionLen, h.DescriptionOffset, cbPixel, offPixel)
+	var rawOpenGL uint32
+	if h.HeaderSize >= emfHeaderExt1 {
+		h.PixelFormat = cbPixel
+		h.PixelFormatOffset = offPixel
+		rawOpenGL = binary.LittleEndian.Uint32(data[hdrOffOpenGL:])
+		h.OpenGL = rawOpenGL != 0
+	}
+	if h.HeaderSize >= emfHeaderExt2 {
+		h.MicrometerSize = readSizeL(data, hdrOffMicrometersX)
+	}
+	if h.Bytes > uint32(len(data)) {
 		return malformed(ErrTruncated, 0, 0, typ, "EMR_HEADER nBytes exceeds data length")
 	}
-	e.readDescription(nDesc, offDesc)
+	if e.opts.Strict {
+		if err := e.validateHeader(rawOpenGL); err != nil {
+			return err
+		}
+	}
+	e.readDescription(int(h.DescriptionLen), int(h.DescriptionOffset))
+	return nil
+}
+
+func computeHeaderSize(size, nDesc, offDesc, cbPixel, offPixel uint32) uint32 {
+	hs := size
+	if offDesc >= emfHeaderMinSize && uint64(offDesc)+uint64(nDesc)*2 <= uint64(size) {
+		hs = offDesc
+	}
+	if hs >= emfHeaderExt1 && offPixel >= emfHeaderExt1 &&
+		uint64(offPixel)+uint64(cbPixel) <= uint64(size) && offPixel < hs {
+		hs = offPixel
+	}
+	return hs
+}
+
+func (e *EMF) validateHeader(rawOpenGL uint32) error {
+	h := &e.header
+	if h.Version != emfVersion {
+		return malformed(ErrInvalidEMF, 0, 0, EMR_HEADER, "unsupported EMF version")
+	}
+	if h.Reserved != 0 {
+		return malformed(ErrInvalidEMF, 0, 0, EMR_HEADER, "EMR_HEADER reserved field is not zero")
+	}
+	if h.HeaderSize >= emfHeaderExt1 {
+		if rawOpenGL > 1 {
+			return malformed(ErrInvalidEMF, 0, 0, EMR_HEADER, "invalid bOpenGL value")
+		}
+		if h.PixelFormat != 0 || h.PixelFormatOffset != 0 {
+			if h.PixelFormat == 0 || h.PixelFormatOffset == 0 {
+				return malformed(ErrInvalidEMF, 0, 0, EMR_HEADER, "incomplete pixel format descriptor")
+			}
+			if h.PixelFormatOffset < emfHeaderExt1 ||
+				uint64(h.PixelFormatOffset)+uint64(h.PixelFormat) > uint64(h.Size) {
+				return malformed(ErrInvalidEMF, 0, 0, EMR_HEADER, "pixel format descriptor out of range")
+			}
+		}
+	}
+	if h.DescriptionLen != 0 || h.DescriptionOffset != 0 {
+		if h.DescriptionLen == 0 || h.DescriptionOffset == 0 {
+			return malformed(ErrInvalidEMF, 0, 0, EMR_HEADER, "incomplete description")
+		}
+		if h.DescriptionOffset < emfHeaderMinSize ||
+			uint64(h.DescriptionOffset)+uint64(h.DescriptionLen)*2 > uint64(h.Size) {
+			return malformed(ErrInvalidEMF, 0, 0, EMR_HEADER, "description out of range")
+		}
+	}
+	if int(h.Handles) > e.opts.Limits.normalized().MaxObjects {
+		return malformed(ErrResourceLimit, 0, 0, EMR_HEADER, "EMR_HEADER nHandles exceeds MaxObjects")
+	}
 	return nil
 }
 
@@ -360,10 +505,10 @@ func (e *EMF) readDescription(nDesc, offDesc int) {
 	if nDesc > lim.MaxDescriptionLen {
 		nDesc = lim.MaxDescriptionLen
 	}
-	byteLen := nDesc * 2
-	if offDesc+byteLen > len(e.data) {
-		byteLen = len(e.data) - offDesc
+	if remaining := (len(e.data) - offDesc) / 2; nDesc > remaining {
+		nDesc = remaining
 	}
+	byteLen := nDesc * 2
 	u := make([]uint16, 0, byteLen/2)
 	for i := 0; i+1 < byteLen; i += 2 {
 		ch := binary.LittleEndian.Uint16(e.data[offDesc+i:])

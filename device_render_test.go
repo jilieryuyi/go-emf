@@ -138,8 +138,8 @@ func buildMinimalEMF() []byte {
 	// EOF
 	payload = payload[:0]
 	putU32(0)  // nPalEntries
-	putU32(0)  // offPalEntries
-	putU32(16) // nSizeLast
+	putU32(16) // offPalEntries
+	putU32(20) // nSizeLast
 	rec(EMR_EOF, append([]byte(nil), payload...))
 
 	// Patch nBytes / nRecords in header

@@ -56,20 +56,26 @@ type XForm struct {
 }
 
 type EmrHeader struct {
-	Bounds         RectL
-	Frame          RectL
-	Signature      uint32
-	Version        uint32
-	Bytes          uint32
-	Records        uint32
-	Handles        uint16
-	DeviceSize     SizeL
-	MillimeterSize SizeL
-	MicrometerSize SizeL
-	Description    string
-	PixelFormat    uint32
-	OpenGL         bool
-	Size           uint32
+	Bounds            RectL
+	Frame             RectL
+	Signature         uint32
+	Version           uint32
+	Bytes             uint32
+	Records           uint32
+	Handles           uint16
+	Reserved          uint16
+	DeviceSize        SizeL
+	MillimeterSize    SizeL
+	MicrometerSize    SizeL
+	Description       string
+	DescriptionLen    uint32
+	DescriptionOffset uint32
+	PaletteEntries    uint32
+	PixelFormat       uint32 // cbPixelFormat
+	PixelFormatOffset uint32
+	OpenGL            bool
+	Size              uint32
+	HeaderSize        uint32 // Figure 3 计算出的头部类型判定长度（MS-EMF §2.3.4.2）
 }
 
 type gdiObject interface {

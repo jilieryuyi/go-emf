@@ -557,7 +557,7 @@ func TestValidateStrictScanErrors(t *testing.T) {
 		t.Fatalf("MaxRecords = %v", err)
 	}
 	// Record smaller than the minimum size for its type.
-	short := bCat(h, bU32(EMR_SETMAPMODE), bU32(8), bU32(EMR_EOF), bU32(20), make([]byte, 12))
+	short := bCat(h, bU32(EMR_SETMAPMODE), bU32(8), bU32(EMR_EOF), bU32(20), bU32(0), bU32(16), bU32(20))
 	if err := Validate(short, ParseOptions{Strict: true}); err == nil {
 		t.Fatal("undersized EMR_SETMAPMODE accepted")
 	}
@@ -1011,6 +1011,163 @@ func TestOutputSizePostClamp(t *testing.T) {
 	w, h := e.OutputSize(0.5, 0.5)
 	if w != 1 || h != 1 {
 		t.Fatalf("OutputSize = %d,%d", w, h)
+	}
+}
+
+// extendedHeaderStream builds an EMR_HEADER record of hdrSize bytes followed
+// by a valid EMR_EOF, with nBytes/nRecords patched to match the stream.
+func extendedHeaderStream(hdrSize int) []byte {
+	b := make([]byte, hdrSize)
+	put := func(off int, v uint32) { binary.LittleEndian.PutUint32(b[off:off+4], v) }
+	put(0, EMR_HEADER)
+	put(4, uint32(hdrSize))
+	put(16, 200)
+	put(20, 200)
+	put(32, 2000)
+	put(36, 2000)
+	put(40, emfSignature)
+	put(44, emfVersion)
+	binary.LittleEndian.PutUint16(b[56:58], 1)
+	put(72, 200)
+	put(76, 200)
+	put(80, 100)
+	put(84, 100)
+	b = append(b, emfRec(EMR_EOF, bCat(bU32(0), bU32(16), bU32(20)))...)
+	put(48, uint32(len(b)))
+	put(52, 2)
+	return b
+}
+
+func TestHeaderFigure3AndStrictValidation(t *testing.T) {
+	if err := Validate(extendedHeaderStream(108), DefaultParseOptions()); err != nil {
+		t.Fatalf("valid extended header: %v", err)
+	}
+
+	// 100-byte header reads HeaderExtension1 but not HeaderExtension2.
+	h100 := extendedHeaderStream(100)
+	binary.LittleEndian.PutUint32(h100[96:100], 1)
+	e, err := Parse(h100, nil)
+	if err != nil {
+		t.Fatalf("h100: %v", err)
+	}
+	if !e.Header().OpenGL || e.Header().MicrometerSize != (SizeL{}) {
+		t.Fatalf("h100 header = %#v", e.Header())
+	}
+
+	// A description inside the record reduces HeaderSize to its offset.
+	desc := extendedHeaderStream(120)
+	binary.LittleEndian.PutUint32(desc[60:64], 2)
+	binary.LittleEndian.PutUint32(desc[64:68], 100)
+	e, err = Parse(desc, nil)
+	if err != nil {
+		t.Fatalf("desc header: %v", err)
+	}
+	if e.Header().HeaderSize != 100 {
+		t.Fatalf("desc HeaderSize = %d", e.Header().HeaderSize)
+	}
+
+	// A pixel format descriptor earlier than the description wins.
+	pix := extendedHeaderStream(120)
+	binary.LittleEndian.PutUint32(pix[88:92], 8)
+	binary.LittleEndian.PutUint32(pix[92:96], 104)
+	e, err = Parse(pix, nil)
+	if err != nil {
+		t.Fatalf("pixel header: %v", err)
+	}
+	if e.Header().HeaderSize != 104 || e.Header().PixelFormat != 8 ||
+		e.Header().PixelFormatOffset != 104 || e.Header().MicrometerSize != (SizeL{}) {
+		t.Fatalf("pixel header = %#v", e.Header())
+	}
+
+	if err := Validate(extendedHeaderStream(88), DefaultParseOptions()); err != nil {
+		t.Fatalf("base header: %v", err)
+	}
+
+	cases := []struct {
+		name  string
+		build func() []byte
+		msg   string
+	}{
+		{"reserved", func() []byte {
+			b := extendedHeaderStream(108)
+			binary.LittleEndian.PutUint16(b[58:60], 1)
+			return b
+		}, "reserved"},
+		{"bOpenGL", func() []byte {
+			b := extendedHeaderStream(108)
+			binary.LittleEndian.PutUint32(b[96:100], 2)
+			return b
+		}, "bOpenGL"},
+		{"incompletePixel", func() []byte {
+			b := extendedHeaderStream(108)
+			binary.LittleEndian.PutUint32(b[88:92], 32)
+			return b
+		}, "incomplete pixel format"},
+		{"pixelOutOfRange", func() []byte {
+			b := extendedHeaderStream(120)
+			binary.LittleEndian.PutUint32(b[88:92], 32)
+			binary.LittleEndian.PutUint32(b[92:96], 104)
+			return b
+		}, "pixel format descriptor out of range"},
+		{"descOffsetTooSmall", func() []byte {
+			b := extendedHeaderStream(88)
+			binary.LittleEndian.PutUint32(b[60:64], 1)
+			binary.LittleEndian.PutUint32(b[64:68], 86)
+			return b
+		}, "description out of range"},
+		{"descPastSize", func() []byte {
+			b := extendedHeaderStream(88)
+			binary.LittleEndian.PutUint32(b[60:64], 100)
+			binary.LittleEndian.PutUint32(b[64:68], 88)
+			return b
+		}, "description out of range"},
+	}
+	for _, tc := range cases {
+		err := Validate(tc.build(), DefaultParseOptions())
+		if !errors.Is(err, ErrInvalidEMF) || !strings.Contains(err.Error(), tc.msg) {
+			t.Fatalf("%s = %v", tc.name, err)
+		}
+	}
+
+	handles := extendedHeaderStream(88)
+	binary.LittleEndian.PutUint16(handles[56:58], 2)
+	if err := Validate(handles, ParseOptions{Strict: true, Limits: Limits{MaxObjects: 1}}); !errors.Is(err, ErrResourceLimit) {
+		t.Fatalf("nHandles limit = %v", err)
+	}
+}
+
+func TestEMREofValidation(t *testing.T) {
+	good := buildEMF()
+	eofOff := len(good) - 20
+	invalid := func(nPal, offPal uint32) error {
+		b := append([]byte(nil), good...)
+		binary.LittleEndian.PutUint32(b[eofOff+8:], nPal)
+		binary.LittleEndian.PutUint32(b[eofOff+12:], offPal)
+		return Validate(b, DefaultParseOptions())
+	}
+
+	for _, offPal := range []uint32{8, 24} {
+		err := invalid(0, offPal)
+		if !errors.Is(err, ErrInvalidEMF) || !strings.Contains(err.Error(), "offPalEntries out of range") {
+			t.Fatalf("nPal=0 offPal=%d = %v", offPal, err)
+		}
+	}
+	for _, offPal := range []uint32{8, 16} {
+		err := invalid(1, offPal)
+		if !errors.Is(err, ErrInvalidEMF) || !strings.Contains(err.Error(), "palette entries out of range") {
+			t.Fatalf("nPal=1 offPal=%d = %v", offPal, err)
+		}
+	}
+
+	// A palette entry that fits before SizeLast with a matching header count.
+	pal := make([]byte, 88)
+	copy(pal, good[:88])
+	binary.LittleEndian.PutUint32(pal[68:72], 1)
+	pal = append(pal, emfRec(EMR_EOF, bCat(bU32(1), bU32(16), bU32(0), bU32(24)))...)
+	binary.LittleEndian.PutUint32(pal[48:52], uint32(len(pal)))
+	binary.LittleEndian.PutUint32(pal[52:56], 2)
+	if err := Validate(pal, DefaultParseOptions()); err != nil {
+		t.Fatalf("valid palette EOF: %v", err)
 	}
 }
 

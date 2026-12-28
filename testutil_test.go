@@ -101,7 +101,7 @@ func buildEMF(recs ...[]byte) []byte {
 	for len(head) < 88 {
 		head = append(head, 0)
 	}
-	eof := emfRec(EMR_EOF, bCat(bU32(0), bU32(0), bU32(16)))
+	eof := emfRec(EMR_EOF, bCat(bU32(0), bU32(16), bU32(20)))
 	body := bCat(head, bCat(recs...), eof)
 	n := uint32(0)
 	for off := 0; off+8 <= len(body); {

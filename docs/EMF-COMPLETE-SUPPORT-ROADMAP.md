@@ -116,21 +116,21 @@
 **目标：** 任何合法 EMF 文件都能完整、安全解析；任何非法结构都能准确失败。
 
 任务：
-- [ ] 完整解析 EMR_HEADER 的所有字段，包括 Header、描述字符串、可选像素格式/开放 GL 数据及其偏移长度关系。
+- [x] 完整解析 EMR_HEADER 的所有字段，包括 Header、描述字符串、可选像素格式/开放 GL 数据及其偏移长度关系。
 - [ ] 验证 Signature、Version、nBytes、nRecords、nHandles、Bounds、Frame、Device、Millimeters、Micrometers 等字段之间的一致性。
-- [ ] 完整解析 EMR_EOF 及 palette entries、偏移/长度和 EOF 位置约束。
-- [ ] 统一记录迭代器：记录头、Size 最小值、DWORD 对齐、边界、记录计数、EOF 必须性/位置规则。
+- [x] 完整解析 EMR_EOF 及 palette entries、偏移/长度和 EOF 位置约束。
+- [x] 统一记录迭代器：记录头、Size 最小值、DWORD 对齐、边界、记录计数、EOF 必须性/位置规则。
 - [ ] 所有可变数组、字符串、DIB、Comment 数据都执行整数溢出、范围、对齐、重叠/别名及资源上限检查。
-- [ ] 明确支持合法的尾随数据/兼容情形，非法尾随数据产生诊断或错误。
-- [ ] 提供 Parse/Validate/Iterate API，解析与回放可以独立使用。
+- [x] 明确支持合法的尾随数据/兼容情形，非法尾随数据产生诊断或错误。
+- [x] 提供 Parse/Validate/Iterate API，解析与回放可以独立使用。
 - [ ] 将当前 Play 遇到非法 size/越界时静默 break 的行为改为可定位错误；确保 endPlayback 在错误路径也安全执行。
-- [ ] 为畸形输入建立稳定错误偏移、记录序号、记录类型信息。
+- [x] 为畸形输入建立稳定错误偏移、记录序号、记录类型信息。
 
 测试：
 - [ ] 最短头、截断头、错误签名、错误版本、非法 nBytes/nRecords/nHandles。
 - [ ] 记录 size 为 0、1、7、8、非对齐、超文件尾、整数溢出。
 - [ ] 缺失/重复/过早 EOF，EOF 偏移错误，记录数不匹配。
-- [ ] 每个偏移长度字段的负面测试、边界刚好合法测试。
+- [x] 每个偏移长度字段的负面测试、边界刚好合法测试。
 - [x] fuzz 头部、单条记录和完整记录流；确保无 panic、无超限分配。
 
 ### P2 — DC、坐标变换、对象和状态记录完整实现
@@ -575,6 +575,7 @@ EMF+ 记录承载于 EMR_COMMENT，但它们不是 EMR RecordType 的同一枚�
 |---|---|---|---|---|---|
 | 2026-12-26 | 规划基线 | 建立完整开发路线图和验收定义 | 待后续开发验证 | 待提交 | P0 规范逐条核对尚未开始 |
 | 2026-12-28 | P0/P1/P8/P9：质量门禁与安全加固 | 移除 `penpilot/render` 依赖（纯 Go 独立渲染后端）；语句覆盖率 100%；29 个性能基准；4 个 fuzz 目标与回归语料；新增 `.github/workflows/ci.yml`（vet/build/test/fuzz corpus/race/coverage + 跨平台矩阵 + 短时 fuzz）；修复 fuzz 发现的两个真实缺陷：`ellipseArc`/`playAngleArc`/`sampleArcPoints` 弧段数溢出 panic（新增 `arcSteps` 与 `maxArcSegs` 夹紧）、`decodeEMFString` 按声明长度巨额分配导致的 OOM（增加偏移/长度校验与宽度夹紧）；像素循环区间夹紧（`clampLoop`）与 `plotTriangle` 坐标夹紧 | `go test -coverprofile=... .` 100.0% 未覆盖块 0；`go test -race -count=1 .` PASS；`go test -run "NONE" -bench "." -benchmem` 29/29 PASS；`go test -run "Fuzz" -count=1 .` PASS；4 个 fuzz 目标长时间运行无 panic/挂起；`go vet`/`go build`/`GOOS=linux,darwin go build` PASS；`go list -deps` 无外部依赖 | 待提交 | 规范逐条章节核对、真实文件批量回归与 Windows GDI 差分 oracle 待后续批次 |
+| 2026-12-29 | P1：EMR_HEADER/EMR_EOF 严格结构校验 | 按 MS-EMF Figure 3 重写 `readHeader`（`HeaderSize` 判定、Header/HeaderExtension1/2 全字段、描述与像素格式偏移关系）；新增 `validateHeader` 严格校验（Version/Reserved/bOpenGL/像素格式/描述/Handles 上限）；`scanRecords` 增加重复 EMR_HEADER 拒绝、EMR_EOF 内部 `SizeLast`/palette 偏移与长度/与头部 `nPalEntries` 一致性校验、严格模式下 `nBytes`/`nRecords` 与记录流一致；修正 EOF 测试夹具 | `go test -count=1 -coverprofile=... .` 100.0%（未覆盖块 0）；`go test -race ./...` PASS；`go vet`/`go build` PASS；`FuzzIsEMFAndValidate` 15s 无 panic | 待提交 | Bounds/Frame/Device/Millimeters/Micrometers 字段间一致性、可变数组重叠/别名与资源上限全面检查待后续批次 |
 
 后续批次必须更新本表，并同步更新第 5、6 节覆盖矩阵。不得仅因代码中出现 case 就把记录状态标为完成。
 
