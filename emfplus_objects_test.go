@@ -293,6 +293,13 @@ func TestParsePlusBrushPathGradient(t *testing.T) {
 	if _, _, ok := parsePlusBrush(bCat(plusPathGradientPrefix(plusBrushDataPreset), bI32(0), bI32(1<<21)), 0); ok {
 		t.Fatal("preset over limit after boundary")
 	}
+	for _, v := range []float32{-0.1, 1.1, float32(math.NaN())} {
+		invalidPreset := bCat(plusPathGradientPrefix(plusBrushDataPreset), bI32(0),
+			bI32(2), bF32(v), bF32(1), bU32(0xFFFF0000), bU32(0xFF0000FF))
+		if _, _, ok := parsePlusBrush(invalidPreset, 0); ok {
+			t.Fatalf("path preset position %v accepted", v)
+		}
+	}
 	// BoundaryData without the path flag: neither a path nor points size fits.
 	noBoundary := bCat(bU32(0), bU32(plusBrushPathGradient),
 		bU32(0), bU32(0), bU32(0), bF32(0), bF32(0), bI32(0))
@@ -308,11 +315,11 @@ func TestParsePlusBrushPathGradient(t *testing.T) {
 		t.Fatal("preset trunc data")
 	}
 	// PathGradient supports horizontal blend data only.
-	blendV := bCat(bI32(1), bF32(0.5), bF32(0.25))
-	blendH := bCat(bI32(1), bF32(0.75), bF32(0.125))
+	blendV := bCat(bI32(2), bF32(0), bF32(1), bF32(0.25), bF32(0.75))
+	blendH := bCat(bI32(2), bF32(0), bF32(1), bF32(0.25), bF32(0.75))
 	withBlend := bCat(plusPathGradientPrefix(plusBrushDataBlendH), bI32(0), blendH)
 	br, _, ok = parsePlusBrush(withBlend, 0)
-	if !ok || len(br.blendFacV) != 0 || len(br.blendFac) != 1 || br.blendFac[0] != 0.125 {
+	if !ok || len(br.blendFacV) != 0 || len(br.blendFac) != 2 || br.blendFac[1] != 0.75 {
 		t.Fatalf("blendH ok=%v %+v", ok, br)
 	}
 	if _, _, ok := parsePlusBrush(bCat(plusPathGradientPrefix(plusBrushDataBlendV), bI32(0), blendV), 0); ok {
@@ -373,6 +380,25 @@ func TestParsePlusBlendFactors(t *testing.T) {
 	if _, _, _, ok := parsePlusBlendFactors(bCat(bI32(1<<21)), 0); ok {
 		t.Fatal("over limit")
 	}
+	if _, _, _, ok := parsePlusBlendFactors(bCat(bI32(1), bF32(0), bF32(1)), 0); ok {
+		t.Fatal("blend factors require at least two positions")
+	}
+	invalidBlend := func(p0, p1, f0, f1 float32) []byte {
+		return bCat(bI32(2), bF32(p0), bF32(p1), bF32(f0), bF32(f1))
+	}
+	for _, data := range [][]byte{
+		invalidBlend(0.1, 1, 0, 1),
+		invalidBlend(0, 0.9, 0, 1),
+		invalidBlend(-0.1, 1, 0, 1),
+		invalidBlend(0, 1.1, 0, 1),
+		invalidBlend(0, 1, -0.1, 1),
+		invalidBlend(0, 1, 0, 1.1),
+		invalidBlend(0, 1, float32(math.NaN()), 1),
+	} {
+		if _, _, _, ok := parsePlusBlendFactors(data, 0); ok {
+			t.Fatalf("invalid blend factors %v accepted", data)
+		}
+	}
 }
 
 func TestParsePlusBrushLinearGradient(t *testing.T) {
@@ -422,14 +448,21 @@ func TestParsePlusBrushLinearGradient(t *testing.T) {
 	if _, _, ok := parsePlusBrush(bCat(prefix(plusBrushDataPreset), bI32(2), make([]byte, 12)), 0); ok {
 		t.Fatal("linear preset trunc data")
 	}
+	for _, v := range []float32{-0.1, 1.1, float32(math.NaN())} {
+		invalidPreset := bCat(prefix(plusBrushDataPreset), bI32(2), bF32(v), bF32(1),
+			bU32(0xFF112233), bU32(0xFF445566))
+		if _, _, ok := parsePlusBrush(invalidPreset, 0); ok {
+			t.Fatalf("linear preset position %v accepted", v)
+		}
+	}
 	// Blend V + H.
-	bv := bCat(bI32(1), bF32(0.2), bF32(0.3))
-	bh := bCat(bI32(1), bF32(0.4), bF32(0.5))
+	bv := bCat(bI32(2), bF32(0), bF32(1), bF32(0.2), bF32(0.3))
+	bh := bCat(bI32(2), bF32(0), bF32(1), bF32(0.4), bF32(0.5))
 	br, _, ok = parsePlusBrush(bCat(prefix(plusBrushDataBlendV|plusBrushDataBlendH), bv, bh), 0)
-	if !ok || len(br.blendFacV) != 1 || len(br.blendFac) != 1 {
+	if !ok || len(br.blendFacV) != 2 || len(br.blendFac) != 2 {
 		t.Fatalf("linear blend ok=%v %+v", ok, br)
 	}
-	if math.Abs(br.blendFacV[0]-0.3) > 1e-6 || math.Abs(br.blendFac[0]-0.5) > 1e-6 {
+	if math.Abs(br.blendFacV[1]-0.3) > 1e-6 || math.Abs(br.blendFac[1]-0.5) > 1e-6 {
 		t.Fatalf("linear blend factors %v %v", br.blendFacV, br.blendFac)
 	}
 	if _, _, ok := parsePlusBrush(bCat(prefix(plusBrushDataBlendV)), 0); ok {

@@ -228,6 +228,9 @@ func parsePlusBrushLimits(b []byte, o int, lim Limits) (plusBrush, int, bool) {
 			br.presetCols = make([]color.RGBA, n)
 			for i := 0; i < n; i++ {
 				br.blendPos[i] = pF32(b, o+i*4)
+				if !validPlusBlendValue(br.blendPos[i]) {
+					return br, o, false
+				}
 				br.presetCols[i] = pColor(b, o+n*4+i*4)
 			}
 			o += n * 8
@@ -288,6 +291,9 @@ func parsePlusBrushLimits(b []byte, o int, lim Limits) (plusBrush, int, bool) {
 			br.presetCols = make([]color.RGBA, n)
 			for i := 0; i < n; i++ {
 				br.blendPos[i] = pF32(b, o+i*4)
+				if !validPlusBlendValue(br.blendPos[i]) {
+					return br, o, false
+				}
 				br.presetCols[i] = pColor(b, o+n*4+i*4)
 			}
 			o += n * 8
@@ -323,7 +329,7 @@ func parsePlusBlendFactorsLimits(b []byte, o int, lim Limits) ([]float64, []floa
 	}
 	n := int(pU32(b, o))
 	o += 4
-	if n < 0 || n > plusPointLimit(lim) || uint64(o)+uint64(n)*8 > uint64(len(b)) {
+	if n < 2 || n > plusPointLimit(lim) || uint64(o)+uint64(n)*8 > uint64(len(b)) {
 		return nil, nil, o, false
 	}
 	pos := make([]float64, n)
@@ -331,8 +337,18 @@ func parsePlusBlendFactorsLimits(b []byte, o int, lim Limits) ([]float64, []floa
 	for i := 0; i < n; i++ {
 		pos[i] = pF32(b, o+i*4)
 		fac[i] = pF32(b, o+n*4+i*4)
+		if !validPlusBlendValue(pos[i]) || !validPlusBlendValue(fac[i]) {
+			return nil, nil, o, false
+		}
+	}
+	if pos[0] != 0 || pos[n-1] != 1 {
+		return nil, nil, o, false
 	}
 	return pos, fac, o + n*8, true
+}
+
+func validPlusBlendValue(v float64) bool {
+	return v >= 0 && v <= 1
 }
 
 func validPlusLineCap(v int) bool {
