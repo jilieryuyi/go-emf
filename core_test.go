@@ -1215,6 +1215,59 @@ func TestDIBPatternBrushDataRanges(t *testing.T) {
 	}
 }
 
+func TestExtCreatePenVariableDataRanges(t *testing.T) {
+	buildStream := func(numEntries, offBmi, cbBmi, offBits, cbBits uint32, styleEntries, payload []byte) []byte {
+		body := bCat(
+			bU32(1), bU32(offBmi), bU32(cbBmi), bU32(offBits), bU32(cbBits),
+			bU32(PS_USERSTYLE), bU32(1), bU32(BS_SOLID), bU32(0), bU32(0), bU32(numEntries),
+			styleEntries, payload,
+		)
+		rec := rawRec(EMR_EXTCREATEPEN, body)
+		base := extendedHeaderStream(88)
+		stream := bCat(base[:88], rec, base[88:])
+		binary.LittleEndian.PutUint32(stream[48:52], uint32(len(stream)))
+		binary.LittleEndian.PutUint32(stream[52:56], 3)
+		return stream
+	}
+
+	if err := Validate(buildStream(2, 0, 0, 0, 0, bCat(bU32(3), bU32(2)), nil), DefaultParseOptions()); err != nil {
+		t.Fatalf("valid style entries: %v", err)
+	}
+	if err := Validate(buildStream(1, 56, 4, 60, 4, bU32(3), make([]byte, 8)), DefaultParseOptions()); err != nil {
+		t.Fatalf("valid optional DIB blocks: %v", err)
+	}
+
+	shortRecord := rawRec(EMR_EXTCREATEPEN, make([]byte, 36))
+	base := extendedHeaderStream(88)
+	shortStream := bCat(base[:88], shortRecord, base[88:])
+	binary.LittleEndian.PutUint32(shortStream[48:52], uint32(len(shortStream)))
+	binary.LittleEndian.PutUint32(shortStream[52:56], 3)
+	if err := Validate(shortStream, DefaultParseOptions()); !errors.Is(err, ErrInvalidEMF) ||
+		!strings.Contains(err.Error(), "record smaller than minimum size") {
+		t.Fatalf("truncated LogPenEx fixed fields: %v", err)
+	}
+
+	cases := []struct {
+		name                   string
+		numEntries             uint32
+		offBmi, cbBmi          uint32
+		offBits, cbBits        uint32
+		styleEntries, payload  []byte
+		want                   string
+	}{
+		{"styleArrayTruncated", 2, 0, 0, 0, 0, bU32(3), nil, "style entries exceed record size"},
+		{"dibOverlapsStyleArray", 1, 52, 4, 0, 0, bU32(3), make([]byte, 8), "DIB header range"},
+		{"dibBlocksOverlap", 0, 52, 8, 56, 4, nil, make([]byte, 8), "overlaps DIB bits"},
+		{"dibPastRecord", 0, 52, 12, 0, 0, nil, make([]byte, 4), "DIB header range"},
+	}
+	for _, tc := range cases {
+		err := Validate(buildStream(tc.numEntries, tc.offBmi, tc.cbBmi, tc.offBits, tc.cbBits, tc.styleEntries, tc.payload), DefaultParseOptions())
+		if !errors.Is(err, ErrInvalidEMF) || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s: got %v, want %q", tc.name, err, tc.want)
+		}
+	}
+}
+
 func TestEMREofValidation(t *testing.T) {
 	good := buildEMF()
 	eofOff := len(good) - 20

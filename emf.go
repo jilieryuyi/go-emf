@@ -249,7 +249,7 @@ func scanRecords(data []byte, opts ParseOptions, fn func(idx int, off int64, typ
 				return err
 			}
 		}
-		if msg := dibBrushDataError(typ, rec); msg != "" {
+		if msg := recordVariableDataError(typ, rec); msg != "" {
 			if err := fail(ErrInvalidEMF, off, idx, typ, msg); err != nil {
 				return err
 			}
@@ -292,40 +292,57 @@ func scanRecords(data []byte, opts ParseOptions, fn func(idx int, off int64, typ
 	return nil
 }
 
-func dibBrushDataError(typ uint32, rec []byte) string {
-	if typ != EMR_CREATEDIBPATTERNBRUSHPT && typ != EMR_CREATEMONOBRUSH {
-		return ""
-	}
-	if len(rec) < 32 {
+func recordVariableDataError(typ uint32, rec []byte) string {
+	var offBmiAt, cbBmiAt, offBitsAt, cbBitsAt int
+	dataStart := uint64(0)
+	switch typ {
+	case EMR_CREATEDIBPATTERNBRUSHPT, EMR_CREATEMONOBRUSH:
+		if len(rec) < 32 {
+			return ""
+		}
+		offBmiAt, cbBmiAt, offBitsAt, cbBitsAt = 16, 20, 24, 28
+		dataStart = 32
+	case EMR_EXTCREATEPEN:
+		if len(rec) < 52 {
+			return ""
+		}
+		nStyleEntries := uint64(binary.LittleEndian.Uint32(rec[48:52]))
+		if nStyleEntries > (uint64(len(rec))-52)/4 {
+			return "EMR_EXTCREATEPEN style entries exceed record size"
+		}
+		dataStart = 52 + nStyleEntries*4
+		offBmiAt, cbBmiAt, offBitsAt, cbBitsAt = 12, 16, 20, 24
+	default:
 		return ""
 	}
 
-	offBmi := uint64(binary.LittleEndian.Uint32(rec[16:20]))
-	cbBmi := uint64(binary.LittleEndian.Uint32(rec[20:24]))
-	offBits := uint64(binary.LittleEndian.Uint32(rec[24:28]))
-	cbBits := uint64(binary.LittleEndian.Uint32(rec[28:32]))
-	checkRange := func(off, size uint64, name string) string {
-		if (off == 0) != (size == 0) {
-			return name + " offset and size must both be zero or nonzero"
-		}
-		if size == 0 {
-			return ""
-		}
-		if off < 32 || off%4 != 0 || off+size > uint64(len(rec)) {
-			return name + " range out of bounds or misaligned"
-		}
-		return ""
-	}
-	if msg := checkRange(offBmi, cbBmi, "DIB header"); msg != "" {
+	offBmi, cbBmi, msg := recordDataRange(rec, offBmiAt, cbBmiAt, dataStart, "DIB header")
+	if msg != "" {
 		return msg
 	}
-	if msg := checkRange(offBits, cbBits, "DIB bits"); msg != "" {
+	offBits, cbBits, msg := recordDataRange(rec, offBitsAt, cbBitsAt, dataStart, "DIB bits")
+	if msg != "" {
 		return msg
 	}
 	if cbBmi != 0 && cbBits != 0 && offBmi < offBits+cbBits && offBits < offBmi+cbBmi {
 		return "DIB header overlaps DIB bits"
 	}
 	return ""
+}
+
+func recordDataRange(rec []byte, offAt, sizeAt int, dataStart uint64, name string) (uint64, uint64, string) {
+	off := uint64(binary.LittleEndian.Uint32(rec[offAt : offAt+4]))
+	size := uint64(binary.LittleEndian.Uint32(rec[sizeAt : sizeAt+4]))
+	if (off == 0) != (size == 0) {
+		return 0, 0, name + " offset and size must both be zero or nonzero"
+	}
+	if size == 0 {
+		return 0, 0, ""
+	}
+	if off < dataStart || off%4 != 0 || off+size > uint64(len(rec)) {
+		return 0, 0, name + " range out of bounds or misaligned"
+	}
+	return off, size, ""
 }
 
 func eofError(rec []byte, hasHeader bool, headerPalEntries uint32) string {

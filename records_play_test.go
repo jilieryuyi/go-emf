@@ -600,12 +600,12 @@ func TestPlayExtCreatePenRecord(t *testing.T) {
 	if err := e.playExtCreatePen(nil, 10); err != nil {
 		t.Fatalf("short extCreatePen=%v", err)
 	}
-	body := make([]byte, 36)
+	body := make([]byte, 44)
 	copy(body[0:], bU32(5))       // ih at rec[8:12]
 	copy(body[20:], bU32(PS_DOT)) // style at rec[28:32]
 	copy(body[24:], bU32(0))      // width at rec[32:36]
 	copy(body[32:], []byte{7, 8, 9, 0})
-	rec := bCat(bU32(EMR_EXTCREATEPEN), bU32(44), body)
+	rec := bCat(bU32(EMR_EXTCREATEPEN), bU32(52), body)
 	if err := e.playExtCreatePen(rec, 10); err != nil {
 		t.Fatalf("extCreatePen=%v", err)
 	}
@@ -613,10 +613,10 @@ func TestPlayExtCreatePenRecord(t *testing.T) {
 	if p.width != 1 || p.style != PS_DOT || p.color.Red != 7 || p.color.Blue != 9 {
 		t.Fatalf("ext pen=%#v", p)
 	}
-	body2 := make([]byte, 36)
+	body2 := make([]byte, 44)
 	copy(body2[0:], bU32(6))
 	copy(body2[24:], bU32(7))
-	rec2 := bCat(bU32(EMR_EXTCREATEPEN), bU32(44), body2)
+	rec2 := bCat(bU32(EMR_EXTCREATEPEN), bU32(52), body2)
 	if err := e.playExtCreatePen(rec2, 10); err != nil {
 		t.Fatalf("extCreatePen width=%v", err)
 	}
@@ -625,9 +625,9 @@ func TestPlayExtCreatePenRecord(t *testing.T) {
 	}
 	// MaxObjects exceeded.
 	e.dc.objects = map[uint32]gdiObject{1: &penObj{}}
-	body3 := make([]byte, 36)
+	body3 := make([]byte, 44)
 	copy(body3[0:], bU32(7))
-	rec3 := bCat(bU32(EMR_EXTCREATEPEN), bU32(44), body3)
+	rec3 := bCat(bU32(EMR_EXTCREATEPEN), bU32(52), body3)
 	if err := e.playExtCreatePen(rec3, 1); err != ErrResourceLimit {
 		t.Fatalf("extCreatePen limit=%v", err)
 	}

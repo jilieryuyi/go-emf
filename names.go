@@ -228,7 +228,7 @@ var minRecordSize = map[uint32]int{
 	EMR_POLYDRAW16:              32,
 	EMR_CREATEMONOBRUSH:         24,
 	EMR_CREATEDIBPATTERNBRUSHPT: 32,
-	EMR_EXTCREATEPEN:            44,
+	EMR_EXTCREATEPEN:            52,
 	EMR_POLYTEXTOUTA:            40,
 	EMR_POLYTEXTOUTW:            40,
 	EMR_SETICMMODE:              12,

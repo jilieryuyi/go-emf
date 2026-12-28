@@ -684,7 +684,7 @@ func (e *EMF) playCreatePen(rec []byte, maxObjects int) error {
 }
 
 func (e *EMF) playExtCreatePen(rec []byte, maxObjects int) error {
-	if len(rec) < 44 {
+	if len(rec) < 52 {
 		return nil
 	}
 	ih := binary.LittleEndian.Uint32(rec[8:12])
