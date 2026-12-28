@@ -504,6 +504,8 @@ EMF+ 记录承载于 EMR_COMMENT，但它们不是 EMR RecordType 的同一枚�
 
 渐变 Brush 的 PresetColors 位置已校验在 [0,1]；BlendFactors 必须至少含两个位置、首值为 0、末值为 1，位置与因子均限制在 [0,1]。规范对位置递增使用“generally”而非 MUST，因此不强加严格单调约束。
 
+TextureBrush 回放现已区分 Tile、TileFlipX、TileFlipY、TileFlipXY 和 Clamp，并覆盖负坐标与跨 tile 边界；LinearGradient/PathGradient 的 WrapMode 绘制语义仍需实现和验证。
+
 具体 RecordType 名称和编号必须以锁定的 MS-EMFPLUS 版本导出的正式枚举为准；不得把上面分类清单当作完整枚举。
 
 ## 7. 测试与质量体系
@@ -613,6 +615,7 @@ EMF+ 记录承载于 EMR_COMMENT，但它们不是 EMR RecordType 的同一枚�
 | 2026-12-29 | P0/P7：EMF+ Pen 可选枚举字段约束 | 对照 [LineCapType](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/1b87da0b-bfd6-458a-805e-d99d6eb3b16b)、[LineJoinType](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/2ac2f9f4-56e4-4cfb-96dd-169229bc4517)、[LineStyle](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/3435a9d6-b0ba-4c73-bfd2-e7dbe6e7e9de)、[DashedLineCapType](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/411e7bbe-5513-40d1-b167-c8e08ab4d946)、[PenAlignment](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/22cd03cb-3602-4f0c-b5ef-777348a7ddf6) 与 [EmfPlusPenOptionalData](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/5ef071f3-f503-4f16-b027-7c4bcf2d1d81)：对每个已设置的可选字段验证数值属于规范枚举，并覆盖各枚举合法值及无效邻接值 | `go test ./... -run '^TestParsePlusPenFull$' -count=1` PASS；`go test ./... -count=1 -cover` 100.0%；`go vet ./...` PASS；`git diff --check` PASS | 本次提交 | MiterLimit、DashOffset、dash/compound 数组数值约束和 Pen 绘制语义尚待审计 |
 | 2026-12-29 | P0/P7：EMF+ CompoundLineData 数值约束 | 对照 [EmfPlusCompoundLineData](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/9b1387ba-6008-435b-9d13-878323083130)：拒绝非递增、重复、超出 [0,1] 及非有限值；修正公共测试夹具为合法规范值。Dash/Miter 数值未发现明确 MUST 限制，不凭经验加拒绝条件 | `go test ./... -run '^TestParsePlusPenFull$' -count=1` PASS；`go test ./... -count=1 -cover` 100.0%；`go vet ./...` PASS；`git diff --check` PASS | 本次提交 | MiterLimit、DashOffset 与 dashed line 长度的行为/绘制语义仍待测试 |
 | 2026-12-29 | P0/P7：EMF+ 渐变 Brush 混合数组约束 | 对照 [BlendColors](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/bab3d8e7-cc3c-44a4-a6be-2b4b88ab389c)、[BlendFactors](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/c8a8d3db-09ed-4b79-b7b4-f2c502df1869)、[LinearGradientBrushData](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/55bba6b0-bb57-4545-93f1-4c64f02b0a80) 与 [PathGradientBrushData](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/cfe9439a-f2b6-4663-9032-67ce8feea5aa)：拒绝范围外/非有限位置与因子、BlendFactors 少于两个位置或缺失 0/1 端点；不把“generally increasing”过度收紧为必须单调 | 定向渐变对象测试 PASS；`go test ./... -count=1 -cover` 100.0%；`go vet ./...` PASS；`git diff --check` PASS | 本次提交 | Gamma 标志的输入/输出语义与渐变绘制算法仍需验证 |
+| 2026-12-29 | P7：TextureBrush WrapMode 回放 | 对照 [WrapMode Enumeration](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/79d01e4a-6a59-4464-bd8c-2d3fe26df5bc)，实现纹理平铺、水平/垂直/双向翻转平铺和边界夹取；校验负坐标 tile parity 和 tile 边界像素 | `go test ./... -run '^TestPlusBrushColorAtKinds$' -count=1` PASS；`go test ./... -count=1 -cover` 100.0%；`go vet ./...` PASS；`git diff --check` PASS | 本次提交 | 线性/路径渐变 WrapMode 的重复/翻转语义仍未实现 |
 
 后续批次必须更新本表，并同步更新第 5、6 节覆盖矩阵。不得仅因代码中出现 case 就把记录状态标为完成。
 

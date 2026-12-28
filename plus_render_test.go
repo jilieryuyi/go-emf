@@ -99,9 +99,24 @@ func TestPlusBrushColorAtKinds(t *testing.T) {
 	if got := plusBrushColorAt(e, tex, 3, 0); got.R != 20 {
 		t.Fatalf("texture wrap (3,0): %#v", got)
 	}
+	for _, tc := range []struct {
+		mode int
+		x, y float64
+		want uint8
+	}{
+		{plusWrapModeTileFlipX, 2, 0, 20},
+		{plusWrapModeTileFlipY, 0, 2, 30},
+		{plusWrapModeTileFlipXY, 2, 2, 40},
+		{plusWrapModeTileFlipX, -1, 0, 10},
+	} {
+		tex.wrapMode = tc.mode
+		if got := plusBrushColorAt(e, tex, tc.x, tc.y); got.R != tc.want {
+			t.Errorf("texture wrap mode %d at (%v,%v): %#v, want R=%d", tc.mode, tc.x, tc.y, got, tc.want)
+		}
+	}
 
 	// Clamp mode with each out-of-range branch.
-	tex.wrapMode = 4
+	tex.wrapMode = plusWrapModeClamp
 	if got := plusBrushColorAt(e, tex, -5, -5); got.R != 10 {
 		t.Fatalf("clamp low: %#v", got)
 	}
@@ -113,7 +128,7 @@ func TestPlusBrushColorAtKinds(t *testing.T) {
 	}
 
 	// Matrix transform with inverse.
-	tex.wrapMode = 0
+	tex.wrapMode = plusWrapModeTile
 	tex.hasMatrix = true
 	tex.matrix = plusTranslate(1, 1)
 	if got := plusBrushColorAt(e, tex, 1, 1); got.R != 10 {

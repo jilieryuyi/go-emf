@@ -72,7 +72,7 @@ func plusBrushColorAt(e *EMF, br *plusBrush, x, y float64) color.RGBA {
 		}
 		ix := int(math.Floor(lx))
 		iy := int(math.Floor(ly))
-		if br.wrapMode == 4 {
+		if br.wrapMode == plusWrapModeClamp {
 			// Clamp.
 			if ix < 0 {
 				ix = 0
@@ -87,8 +87,8 @@ func plusBrushColorAt(e *EMF, br *plusBrush, x, y float64) color.RGBA {
 				iy = b.Dy() - 1
 			}
 		} else {
-			ix = ((ix % b.Dx()) + b.Dx()) % b.Dx()
-			iy = ((iy % b.Dy()) + b.Dy()) % b.Dy()
+			ix = wrapPlusTextureIndex(ix, b.Dx(), br.wrapMode == plusWrapModeTileFlipX || br.wrapMode == plusWrapModeTileFlipXY)
+			iy = wrapPlusTextureIndex(iy, b.Dy(), br.wrapMode == plusWrapModeTileFlipY || br.wrapMode == plusWrapModeTileFlipXY)
 		}
 		return rgba.RGBAAt(b.Min.X+ix, b.Min.Y+iy)
 	case plusBrushLinearGradient:
@@ -97,6 +97,18 @@ func plusBrushColorAt(e *EMF, br *plusBrush, x, y float64) color.RGBA {
 		return plusPathGradientAt(e, br, x, y)
 	}
 	return color.RGBA{}
+}
+
+func wrapPlusTextureIndex(index, size int, flip bool) int {
+	tile, local := index/size, index%size
+	if local < 0 {
+		local += size
+		tile--
+	}
+	if flip && tile%2 != 0 {
+		local = size - 1 - local
+	}
+	return local
 }
 
 // plusLogicalPoint 把设备像素坐标逆变换回 EMF+ 逻辑坐标。
