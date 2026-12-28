@@ -1174,6 +1174,47 @@ func TestHeaderFigure3AndStrictValidation(t *testing.T) {
 	}
 }
 
+func TestDIBPatternBrushDataRanges(t *testing.T) {
+	buildStream := func(typ uint32, offBmi, cbBmi, offBits, cbBits uint32, payload []byte) []byte {
+		rec := rawRec(typ, bCat(
+			bU32(1), bU32(0), bU32(offBmi), bU32(cbBmi), bU32(offBits), bU32(cbBits), payload,
+		))
+		base := extendedHeaderStream(88)
+		stream := bCat(base[:88], rec, base[88:])
+		binary.LittleEndian.PutUint32(stream[48:52], uint32(len(stream)))
+		binary.LittleEndian.PutUint32(stream[52:56], 3)
+		return stream
+	}
+
+	for _, typ := range []uint32{EMR_CREATEDIBPATTERNBRUSHPT, EMR_CREATEMONOBRUSH} {
+		// DIB blocks may be separated by unused bytes and need not be contiguous.
+		valid := buildStream(typ, 32, 4, 40, 4, make([]byte, 12))
+		if err := Validate(valid, DefaultParseOptions()); err != nil {
+			t.Fatalf("%s separated blocks: %v", RecordName(typ), err)
+		}
+
+		cases := []struct {
+			name                   string
+			offBmi, cbBmi          uint32
+			offBits, cbBits        uint32
+			payload                []byte
+			want                   string
+		}{
+			{"headerBeyondRecord", 32, 8, 0, 0, make([]byte, 4), "DIB header range"},
+			{"overlap", 32, 8, 36, 4, make([]byte, 8), "overlaps DIB bits"},
+			{"misaligned", 33, 4, 0, 0, make([]byte, 8), "misaligned"},
+			{"incompletePair", 32, 0, 0, 0, make([]byte, 8), "offset and size"},
+		}
+		for _, tc := range cases {
+			stream := buildStream(typ, tc.offBmi, tc.cbBmi, tc.offBits, tc.cbBits, tc.payload)
+			err := Validate(stream, DefaultParseOptions())
+			if !errors.Is(err, ErrInvalidEMF) || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("%s %s: got %v, want %q", RecordName(typ), tc.name, err, tc.want)
+			}
+		}
+	}
+}
+
 func TestEMREofValidation(t *testing.T) {
 	good := buildEMF()
 	eofOff := len(good) - 20
