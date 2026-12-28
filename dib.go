@@ -13,21 +13,32 @@ import (
 
 // ExtractLargestBitmap scans EMF records for embedded DIB/bitmaps.
 func ExtractLargestBitmap(data []byte) image.Image {
+	return extractLargestBitmap(data, DefaultLimits())
+}
+
+func extractLargestBitmap(data []byte, lim Limits) image.Image {
 	if !IsEMF(data) {
 		return nil
 	}
+	lim = lim.normalized()
 	var best image.Image
-	bestArea := 0
+	bestArea := int64(0)
+	count := 0
 	for off := 0; off+8 <= len(data); {
 		typ := binary.LittleEndian.Uint32(data[off:])
-		size := int(binary.LittleEndian.Uint32(data[off+4:]))
-		if size < 8 || off+size > len(data) {
+		rawSize := uint64(binary.LittleEndian.Uint32(data[off+4:]))
+		if rawSize < 8 || rawSize > uint64(len(data)-off) {
 			break
 		}
+		size := int(rawSize)
+		count++
+		if count > lim.MaxRecords {
+			return best
+		}
 		rec := data[off : off+size]
-		if img := recordBitmap(rec, typ); img != nil {
+		if img := recordBitmapLimits(rec, typ, lim); img != nil {
 			b := img.Bounds()
-			if a := b.Dx() * b.Dy(); a > bestArea {
+			if a := int64(b.Dx()) * int64(b.Dy()); a > bestArea {
 				bestArea = a
 				best = img
 			}
@@ -35,15 +46,19 @@ func ExtractLargestBitmap(data []byte) image.Image {
 		off += size
 	}
 	if best == nil {
-		best = scanEmbeddedRaster(data)
+		best = scanEmbeddedRasterLimits(data, lim)
 	}
 	return best
 }
 
 func recordBitmap(rec []byte, typ uint32) image.Image {
+	return recordBitmapLimits(rec, typ, DefaultLimits())
+}
+
+func recordBitmapLimits(rec []byte, typ uint32, lim Limits) image.Image {
 	switch typ {
 	case EMR_STRETCHDIBITS, EMR_SETDIBITSTODEVICE, EMR_STRETCHBLT, EMR_BITBLT:
-		return extractRecordDIB(rec)
+		return extractRecordDIBLimits(rec, lim)
 	default:
 		return nil
 	}
@@ -54,44 +69,60 @@ func recordBitmap(rec []byte, typ uint32) image.Image {
 //   - EMR_STRETCHDIBITS / EMR_STRETCHBLT / EMR_BITBLT: 48/52/56/60
 //   - EMR_SETDIBITSTODEVICE: 48/52/56/60 as well (types use same EMBEDDED layout)
 func extractRecordDIB(rec []byte) image.Image {
+	return extractRecordDIBLimits(rec, DefaultLimits())
+}
+
+func extractRecordDIBLimits(rec []byte, lim Limits) image.Image {
+	lim = lim.normalized()
 	if len(rec) < 64 {
 		if len(rec) > 8 {
-			return scanEmbeddedRaster(rec[8:])
+			return scanEmbeddedRasterLimits(rec[8:], lim)
 		}
 		return nil
 	}
-	offBmi := int(binary.LittleEndian.Uint32(rec[48:]))
-	cbBmi := int(binary.LittleEndian.Uint32(rec[52:]))
-	offBits := int(binary.LittleEndian.Uint32(rec[56:]))
-	cbBits := int(binary.LittleEndian.Uint32(rec[60:]))
-	if offBmi > 0 && cbBmi > 0 && offBmi+cbBmi <= len(rec) {
+	offBmi := uint64(binary.LittleEndian.Uint32(rec[48:]))
+	cbBmi := uint64(binary.LittleEndian.Uint32(rec[52:]))
+	offBits := uint64(binary.LittleEndian.Uint32(rec[56:]))
+	cbBits := uint64(binary.LittleEndian.Uint32(rec[60:]))
+	if offBmi > 0 && cbBmi > 0 && offBmi+cbBmi >= offBmi && offBmi+cbBmi <= uint64(len(rec)) {
 		bmi := rec[offBmi : offBmi+cbBmi]
 		var bits []byte
-		if offBits > 0 && cbBits > 0 && offBits+cbBits <= len(rec) {
+		if offBits > 0 && cbBits > 0 && offBits+cbBits >= offBits && offBits+cbBits <= uint64(len(rec)) {
 			bits = rec[offBits : offBits+cbBits]
 		}
-		if img := dibToImage(bmi, bits); img != nil {
+		if img := dibToImageLimits(bmi, bits, lim); img != nil {
 			return img
 		}
 	}
-	return scanEmbeddedRaster(rec[8:])
+	return scanEmbeddedRasterLimits(rec[8:], lim)
 }
 
 func scanEmbeddedRaster(payload []byte) image.Image {
+	return scanEmbeddedRasterLimits(payload, DefaultLimits())
+}
+
+func scanEmbeddedRasterLimits(payload []byte, lim Limits) image.Image {
+	lim = lim.normalized()
 	var best image.Image
-	bestArea := 0
+	bestArea := int64(0)
+	attempts := 0
+	maxAttempts := 64
+	if lim.MaxRecords < maxAttempts {
+		maxAttempts = lim.MaxRecords
+	}
 	try := func(blob []byte) {
-		img := decodeRasterBlob(blob)
+		attempts++
+		img := decodeRasterBlobLimits(blob, lim)
 		if img == nil {
 			return
 		}
 		b := img.Bounds()
-		if a := b.Dx() * b.Dy(); a > bestArea {
+		if a := int64(b.Dx()) * int64(b.Dy()); a > bestArea {
 			bestArea = a
 			best = img
 		}
 	}
-	for i := 0; i+8 < len(payload); i++ {
+	for i := 0; i+8 < len(payload) && attempts < maxAttempts; i++ {
 		if payload[i] == 0x89 && payload[i+1] == 'P' && payload[i+2] == 'N' && payload[i+3] == 'G' {
 			try(payload[i:])
 		}
@@ -101,11 +132,15 @@ func scanEmbeddedRaster(payload []byte) image.Image {
 		if payload[i] == 'B' && payload[i+1] == 'M' {
 			try(payload[i:])
 		}
-		if i+4 < len(payload) {
+		if i+4 < len(payload) && attempts < maxAttempts {
 			biSize := binary.LittleEndian.Uint32(payload[i:])
 			if biSize == 40 || biSize == 108 || biSize == 124 {
-				if img := dibToImage(payload[i:], nil); img != nil {
-					try(dibToBMP(append([]byte(nil), payload[i:]...)))
+				if img := dibToImageLimits(payload[i:], nil, lim); img != nil {
+					b := img.Bounds()
+					if a := int64(b.Dx()) * int64(b.Dy()); a > bestArea {
+						bestArea = a
+						best = img
+					}
 				}
 			}
 		}
@@ -117,20 +152,28 @@ func scanEmbeddedRaster(payload []byte) image.Image {
 const biBitfields = 3
 
 func dibToImage(bmi, bits []byte) image.Image {
+	return dibToImageLimits(bmi, bits, DefaultLimits())
+}
+
+func dibToImageLimits(bmi, bits []byte, lim Limits) image.Image {
+	lim = lim.normalized()
 	if len(bmi) < 40 {
 		return nil
 	}
 	// MS-EMF EMR_CREATEDIBPATTERNBRUSHPT 常用 BI_BITFIELDS 32bpp；先走专用解码。
-	if img := dibBitfieldsToImage(bmi, bits); img != nil {
+	if img := dibBitfieldsToImageLimits(bmi, bits, lim); img != nil {
 		return img
 	}
 	var bmpData []byte
 	if len(bits) > 0 {
-		bmpData = dibToBMP(append(append([]byte(nil), bmi...), bits...))
+		bmpData = dibToBMPLimits(append(append([]byte(nil), bmi...), bits...), lim)
 	} else {
-		bmpData = dibToBMP(bmi)
+		bmpData = dibToBMPLimits(bmi, lim)
 	}
-	img, err := decodeBMP(bmpData)
+	if bmpData == nil {
+		return nil
+	}
+	img, err := decodeBMPLimits(bmpData, lim)
 	if err != nil {
 		return nil
 	}
@@ -139,6 +182,11 @@ func dibToImage(bmi, bits []byte) image.Image {
 
 // dibBitfieldsToImage 解析 BITMAPINFOHEADER + BI_BITFIELDS 掩码的 16/32bpp DIB。
 func dibBitfieldsToImage(bmi, bits []byte) image.Image {
+	return dibBitfieldsToImageLimits(bmi, bits, DefaultLimits())
+}
+
+func dibBitfieldsToImageLimits(bmi, bits []byte, lim Limits) image.Image {
+	lim = lim.normalized()
 	if len(bmi) < 40 {
 		return nil
 	}
@@ -150,15 +198,16 @@ func dibBitfieldsToImage(bmi, bits []byte) image.Image {
 	if compression != biBitfields || (bitCount != 16 && bitCount != 32) || w <= 0 {
 		return nil
 	}
-	h := int(hSigned)
+	h64 := int64(hSigned)
 	bottomUp := true
-	if h < 0 {
-		h = -h
+	if h64 < 0 {
+		h64 = -h64
 		bottomUp = false
 	}
-	if h <= 0 || int64(w)*int64(h) > DefaultLimits().MaxImagePixels {
+	if h64 <= 0 || h64 > 1<<16 || int64(w)*h64 > lim.MaxImagePixels {
 		return nil
 	}
+	h := int(h64)
 	var rMask, gMask, bMask uint32
 	maskOff := int(biSize)
 	if biSize == 40 {
@@ -189,8 +238,11 @@ func dibBitfieldsToImage(bmi, bits []byte) image.Image {
 	}
 	bpp := int(bitCount) / 8
 	stride := (w*int(bitCount) + 31) / 32 * 4
-	need := stride * h
-	if len(pix) < need {
+	need := int64(stride) * int64(h)
+	if need <= 0 || need > int64(lim.MaxImageBytes) || int64(len(pix)) < need {
+		return nil
+	}
+	if int64(h)*int64(stride) > lim.MaxImagePixels {
 		return nil
 	}
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
@@ -241,10 +293,18 @@ func maskChannel(v, mask uint32) uint8 {
 }
 
 func dibToBMP(dib []byte) []byte {
+	return dibToBMPLimits(dib, DefaultLimits())
+}
+
+func dibToBMPLimits(dib []byte, lim Limits) []byte {
+	lim = lim.normalized()
 	if len(dib) < 36 {
 		return nil
 	}
 	length := len(dib)
+	if length > lim.MaxImageBytes-14 {
+		return nil
+	}
 	out := make([]byte, length+14)
 	out[0] = 'B'
 	out[1] = 'M'
@@ -272,24 +332,37 @@ func dibToBMP(dib []byte) []byte {
 			bfOffBits += 12
 		}
 	}
+	if bfOffBits > uint64(^uint32(0)) {
+		return nil
+	}
 	binary.LittleEndian.PutUint32(out[10:], uint32(bfOffBits))
 	copy(out[14:], dib)
 	return out
 }
 
 func decodeRasterBlob(blob []byte) image.Image {
+	return decodeRasterBlobLimits(blob, DefaultLimits())
+}
+
+func decodeRasterBlobLimits(blob []byte, lim Limits) image.Image {
+	lim = lim.normalized()
 	if len(blob) >= 2 && blob[0] == 'B' && blob[1] == 'M' {
-		img, err := decodeBMP(blob)
+		img, err := decodeBMPLimits(blob, lim)
 		if err == nil {
 			return img
 		}
 	}
-	img, _, err := image.Decode(bytes.NewReader(blob))
-	if err == nil {
-		return img
+	if cfg, _, err := image.DecodeConfig(bytes.NewReader(blob)); err == nil {
+		w, h := int64(cfg.Width), int64(cfg.Height)
+		if w <= 0 || h <= 0 || w*h > lim.MaxImagePixels || w*h*4 > int64(lim.MaxImageBytes) {
+			return nil
+		}
+		if img, _, err := image.Decode(bytes.NewReader(blob)); err == nil && img != nil {
+			return img
+		}
 	}
 	if len(blob) >= 40 {
-		return dibToImage(blob, nil)
+		return dibToImageLimits(blob, nil, lim)
 	}
 	return nil
 }
@@ -315,33 +388,43 @@ const (
 
 // decodeBMP decodes a BMP (with "BM" file header) into an image.Image.
 func decodeBMP(data []byte) (image.Image, error) {
+	return decodeBMPLimits(data, DefaultLimits())
+}
+
+func decodeBMPLimits(data []byte, lim Limits) (image.Image, error) {
+	lim = lim.normalized()
 	if len(data) < 14+12 {
 		return nil, errBMPInvalid
 	}
 	if data[0] != 'B' || data[1] != 'M' {
 		return nil, errBMPInvalid
 	}
-	offBits := int(binary.LittleEndian.Uint32(data[10:14]))
-	if offBits < 14+12 || offBits > len(data) {
+	offBits := uint64(binary.LittleEndian.Uint32(data[10:14]))
+	if offBits < 14+12 || offBits > uint64(len(data)) {
 		return nil, errBMPInvalid
 	}
-	return decodeDIB(data[14:], offBits-14)
+	return decodeDIBLimits(data[14:], int(offBits)-14, lim)
 }
 
 // decodeDIB decodes a DIB (BITMAPINFOHEADER + palette/masks + pixel data)
 // beginning at start of buf; pixelDataOffset is relative to buf start (0 =
 // derive from header).
 func decodeDIB(buf []byte, pixelDataOffset int) (image.Image, error) {
+	return decodeDIBLimits(buf, pixelDataOffset, DefaultLimits())
+}
+
+func decodeDIBLimits(buf []byte, pixelDataOffset int, lim Limits) (image.Image, error) {
+	lim = lim.normalized()
 	if len(buf) < 12 {
 		return nil, errBMPInvalid
 	}
-	biSize := int(binary.LittleEndian.Uint32(buf[0:4]))
+	biSize := uint64(binary.LittleEndian.Uint32(buf[0:4]))
 	var (
 		w, h        int
 		bpp         int
 		compression uint32
 		clrUsed     uint32
-		hdrEnd      int
+		hdrEnd      uint64
 		topDown     bool
 		rMask, gMask, bMask, aMask uint32
 		hasAlpha    bool
@@ -360,7 +443,7 @@ func decodeDIB(buf []byte, pixelDataOffset int) (image.Image, error) {
 		hs := int32(binary.LittleEndian.Uint32(buf[8:12]))
 		if hs < 0 {
 			topDown = true
-			h = int(-hs)
+			h = int(-int64(hs))
 		} else {
 			h = int(hs)
 		}
@@ -383,14 +466,13 @@ func decodeDIB(buf []byte, pixelDataOffset int) (image.Image, error) {
 	if w <= 0 || h <= 0 || w > 1<<16 || h > 1<<16 {
 		return nil, errBMPInvalid
 	}
-	if int64(w)*int64(h) > DefaultLimits().MaxImagePixels {
+	if int64(w)*int64(h) > lim.MaxImagePixels {
 		return nil, errBMPUnsup
 	}
-	lim := DefaultLimits().MaxImageBytes
-	if int64(w)*int64(h)*4 > int64(lim) {
+	if int64(w)*int64(h)*4 > int64(lim.MaxImageBytes) {
 		return nil, errBMPUnsup
 	}
-	paletteEntry := 4
+	paletteEntry := uint64(4)
 	if biSize == 12 {
 		paletteEntry = 3
 	}
@@ -410,37 +492,45 @@ func decodeDIB(buf []byte, pixelDataOffset int) (image.Image, error) {
 		}
 	}
 	var palette []color.RGBA
+	if pixelDataOffset < 0 {
+		return nil, errBMPInvalid
+	}
+	pixOff := uint64(pixelDataOffset)
+	bufLen := uint64(len(buf))
 
-	if bpp <= 8 {
+	if bpp >= 0 && bpp <= 8 {
 		n := 1 << uint(bpp)
-		if clrUsed != 0 && int(clrUsed) < n {
+		if clrUsed != 0 && uint64(clrUsed) < uint64(n) {
 			n = int(clrUsed)
 		}
 		if n > 0 {
 			palOff := hdrEnd
-			if palOff+n*paletteEntry > len(buf) {
+			if uint64(n) > bufLen/paletteEntry || palOff+uint64(n)*paletteEntry > bufLen {
 				return nil, errBMPInvalid
 			}
 			palette = make([]color.RGBA, n)
 			for i := 0; i < n; i++ {
-				o := palOff + i*paletteEntry
+				o := palOff + uint64(i)*paletteEntry
 				palette[i] = color.RGBA{R: buf[o+2], G: buf[o+1], B: buf[o], A: 255}
 			}
-			palOff += n * paletteEntry
-			if pixelDataOffset == 0 {
-				pixelDataOffset = palOff
+			palOff += uint64(n) * paletteEntry
+			if pixOff == 0 {
+				pixOff = palOff
 			}
 		}
 	} else if clrUsed != 0 {
-		hdrEnd += int(clrUsed) * paletteEntry
+		if uint64(clrUsed) > bufLen/paletteEntry || hdrEnd+uint64(clrUsed)*paletteEntry > bufLen {
+			return nil, errBMPInvalid
+		}
+		hdrEnd += uint64(clrUsed) * paletteEntry
 	}
-	if pixelDataOffset == 0 {
-		pixelDataOffset = hdrEnd
+	if pixOff == 0 {
+		pixOff = hdrEnd
 	}
-	if pixelDataOffset < 0 || pixelDataOffset > len(buf) {
+	if pixOff > bufLen {
 		return nil, errBMPInvalid
 	}
-	pix := buf[pixelDataOffset:]
+	pix := buf[pixOff:]
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	switch compression {
 	case biRGB:
@@ -479,7 +569,7 @@ func rowStride(w, bpp int) int {
 
 func decodeBMPUncompressed(buf, pix []byte, img *image.RGBA, w, h, bpp int, topDown bool, palette []color.RGBA) error {
 	stride := rowStride(w, bpp)
-	if len(pix) < stride*h {
+	if int64(len(pix)) < int64(stride)*int64(h) {
 		return errBMPInvalid
 	}
 	for row := 0; row < h; row++ {
@@ -557,7 +647,7 @@ func decodeBMPUncompressed(buf, pix []byte, img *image.RGBA, w, h, bpp int, topD
 
 func decodeBMPBitfields(pix []byte, img *image.RGBA, w, h, bpp int, topDown bool, rMask, gMask, bMask, aMask uint32, hasAlpha bool) error {
 	stride := rowStride(w, bpp)
-	if len(pix) < stride*h {
+	if int64(len(pix)) < int64(stride)*int64(h) {
 		return errBMPInvalid
 	}
 	for row := 0; row < h; row++ {

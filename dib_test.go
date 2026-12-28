@@ -949,3 +949,79 @@ func TestDIBToImageBranches(t *testing.T) {
 		t.Fatal("invalid bmi should be nil")
 	}
 }
+
+func TestDIBLimitsEnforcement(t *testing.T) {
+	// extractLargestBitmap breaks when MaxRecords is exceeded.
+	bmi := bih(1, 1, 24, biRGB, 0)
+	bits := []byte{1, 2, 3, 0}
+	body := make([]byte, 64)
+	offBmi := 64
+	offBits := offBmi + len(bmi)
+	body = append(body, bmi...)
+	body = append(body, bits...)
+	binary.LittleEndian.PutUint32(body[48:], uint32(offBmi))
+	binary.LittleEndian.PutUint32(body[52:], uint32(len(bmi)))
+	binary.LittleEndian.PutUint32(body[56:], uint32(offBits))
+	binary.LittleEndian.PutUint32(body[60:], uint32(len(bits)))
+	data := buildEMF(emfRec(EMR_STRETCHDIBITS, body), emfRec(EMR_STRETCHDIBITS, body))
+	if img := extractLargestBitmap(data, Limits{MaxRecords: 1}); img != nil {
+		t.Fatalf("MaxRecords break should yield nil, got %v", img)
+	}
+	if img := extractLargestBitmap(data, Limits{MaxRecords: 2}); img == nil {
+		t.Fatal("MaxRecords=2 should decode")
+	}
+
+	// scanEmbeddedRasterLimits honours MaxRecords as attempt cap.
+	png := encodePNG(t)
+	badSig := []byte{0x89, 'P', 'N', 'G', 0, 0, 0, 0, 0, 0}
+	if img := scanEmbeddedRasterLimits(bCat(badSig, png), Limits{MaxRecords: 1}); img != nil {
+		t.Fatal("attempt scan with MaxRecords=1 should stop after failed first blob")
+	}
+	if img := scanEmbeddedRasterLimits(bCat(badSig, png), DefaultLimits()); img == nil {
+		t.Fatal("default attempts should find later PNG")
+	}
+	// First attempt at offset 0 succeeds within MaxRecords=1.
+	if img := scanEmbeddedRasterLimits(png, Limits{MaxRecords: 1}); img == nil {
+		t.Fatal("MaxRecords=1 should decode PNG at offset 0")
+	}
+
+	// dibBitfieldsToImageLimits pixel cap (stride*h > MaxImagePixels but <= MaxImageBytes).
+	bmiBF := bCat(bih(4, 4, 32, biBitfields, 0), bU32(0xFF0000), bU32(0xFF00), bU32(0xFF))
+	if img := dibBitfieldsToImageLimits(bmiBF, make([]byte, 4*4*4), Limits{MaxImagePixels: 4, MaxImageBytes: 1 << 20}); img != nil {
+		t.Fatal("bitfields pixel cap not enforced")
+	}
+	if img := dibBitfieldsToImageLimits(bmiBF, make([]byte, 4*4*4), Limits{MaxImagePixels: 16, MaxImageBytes: 1 << 20}); img != nil {
+		t.Fatal("bitfields stride pixel cap not enforced")
+	}
+	if img := dibBitfieldsToImageLimits(bmiBF, make([]byte, 4*4*4), Limits{MaxImagePixels: 1 << 20, MaxImageBytes: 16}); img != nil {
+		t.Fatal("bitfields byte cap not enforced")
+	}
+	if img := dibBitfieldsToImageLimits(bmiBF, make([]byte, 4*4*4), DefaultLimits()); img == nil {
+		t.Fatal("bitfields default should decode")
+	}
+
+	// dibToBMPLimits MaxImageBytes.
+	if out := dibToBMPLimits(bih(1, 1, 24, biRGB, 0), Limits{MaxImageBytes: 40}); out != nil {
+		t.Fatal("dibToBMP should reject oversized dib")
+	}
+	if out := dibToBMPLimits(bih(1, 1, 24, biRGB, 0), DefaultLimits()); out == nil {
+		t.Fatal("dibToBMP default should succeed")
+	}
+
+	// dibToBMPLimits rejects bfOffBits beyond uint32 range.
+	hugeClr := bih(1, 1, 8, biRGB, 0x40000000)
+	if out := dibToBMPLimits(hugeClr, DefaultLimits()); out != nil {
+		t.Fatal("huge clrUsed should overflow bfOffBits -> nil")
+	}
+
+	// decodeRasterBlobLimits PNG config pixel cap.
+	if img := decodeRasterBlobLimits(png, Limits{MaxImagePixels: 1}); img != nil {
+		t.Fatal("PNG pixel cap not enforced")
+	}
+	if img := decodeRasterBlobLimits(png, Limits{MaxImageBytes: 4}); img != nil {
+		t.Fatal("PNG byte cap not enforced")
+	}
+	if img := decodeRasterBlobLimits(png, DefaultLimits()); img == nil {
+		t.Fatal("PNG default should decode")
+	}
+}

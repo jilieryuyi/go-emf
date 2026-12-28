@@ -119,14 +119,22 @@ func (e *EMF) device() Device {
 }
 
 // Play replays the metafile record stream onto the configured Device. Records
-// without semantic support follow opts.UnsupportedPolicy.
+// without semantic support follow opts.UnsupportedPolicy. In strict mode the
+// record structure is rescanned and the first structural error is returned
+// with its offset and record index, including on malformed EMF+ payloads.
 func (e *EMF) Play() error {
 	e.dev = e.device()
 	dev := e.dev
 	e.dc = *newDeviceContext()
 	e.plus = newPlusState()
 	dev.beginPlayback(e)
-	err := scanRecords(e.data, e.opts, func(idx int, off int64, typ uint32, rec []byte) error {
+	defer dev.endPlayback()
+	if e.opts.Strict {
+		if err := scanRecords(e.data, e.opts, nil); err != nil {
+			return err
+		}
+	}
+	return scanRecords(e.data, e.opts, func(idx int, off int64, typ uint32, rec []byte) error {
 		e.idx = idx
 		e.off = off
 		if typ == EMR_HEADER || typ == EMR_EOF {
@@ -138,8 +146,6 @@ func (e *EMF) Play() error {
 		}
 		return e.playRecord(typ, rec)
 	})
-	dev.endPlayback()
-	return err
 }
 
 func (e *EMF) addDiagnostic(typ uint32, msg string) {
@@ -191,38 +197,39 @@ func scanRecords(data []byte, opts ParseOptions, fn func(idx int, off int64, typ
 		return malformed(kind, int64(off), i, typ, msg)
 	}
 	for off < len(data) {
-		if off+8 > len(data) {
+		if uint64(off)+8 > uint64(len(data)) {
 			if err := fail(ErrTruncated, off, idx, 0, "record header truncated"); err != nil {
 				return err
 			}
 			break
 		}
 		typ := binary.LittleEndian.Uint32(data[off:])
-		size := int(binary.LittleEndian.Uint32(data[off+4:]))
-		if size < 8 {
+		rawSize := uint64(binary.LittleEndian.Uint32(data[off+4:]))
+		if rawSize < 8 {
 			if err := fail(ErrInvalidEMF, off, idx, typ, "record size smaller than 8"); err != nil {
 				return err
 			}
 			break
 		}
-		if size%4 != 0 {
+		if rawSize%4 != 0 {
 			if err := fail(ErrInvalidEMF, off, idx, typ, "record size not 4-byte aligned"); err != nil {
 				return err
 			}
 			break
 		}
-		if size > lim.MaxRecordBytes {
+		if rawSize > uint64(lim.MaxRecordBytes) {
 			if err := fail(ErrResourceLimit, off, idx, typ, "record exceeds MaxRecordBytes"); err != nil {
 				return err
 			}
 			break
 		}
-		if off+size > len(data) {
+		if rawSize > uint64(len(data)-off) {
 			if err := fail(ErrTruncated, off, idx, typ, "record extends past end of data"); err != nil {
 				return err
 			}
 			break
 		}
+		size := int(rawSize)
 		idx++
 		if idx > lim.MaxRecords {
 			if err := fail(ErrResourceLimit, off, idx, typ, "record count exceeds MaxRecords"); err != nil {

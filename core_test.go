@@ -743,6 +743,27 @@ func TestParseStrictRejectsBrokenStream(t *testing.T) {
 	}
 }
 
+func TestPlayStrictPreScanFailure(t *testing.T) {
+	data := buildEMF(emfRec(EMR_SETMAPMODE, bU32(MM_TEXT)))
+	// Corrupt the record size so the strict pre-scan fails while Parse succeeds
+	// later (parse happened before corruption here, so validate via Play direct).
+	bad := append([]byte(nil), data...)
+	binary.LittleEndian.PutUint32(bad[88+4:], 10) // unaligned size
+	e, err := ParseWithOptions(bad, nil, ParseOptions{Strict: false})
+	if err != nil {
+		t.Fatalf("non-strict parse: %v", err)
+	}
+	e.opts.Strict = true
+	dev := &recDevice{}
+	e.dev = dev
+	if err := e.Play(); !errors.Is(err, ErrInvalidEMF) {
+		t.Fatalf("strict Play err = %v", err)
+	}
+	if dev.beginCalls != 1 || dev.endCalls != 1 {
+		t.Fatalf("device lifecycle begin=%d end=%d", dev.beginCalls, dev.endCalls)
+	}
+}
+
 func TestEnsurePlusAndHeaderAccessors(t *testing.T) {
 	e := &EMF{}
 	if e.plus != nil {
