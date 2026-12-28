@@ -196,6 +196,21 @@ func TestRecordNames(t *testing.T) {
 			t.Fatalf("type %d has no name", typ)
 		}
 	}
+	reserved := map[uint32]bool{69: true, 107: true, 117: true}
+	for typ := uint32(1); typ <= 122; typ++ {
+		if reserved[typ] {
+			if seen[typ] {
+				t.Fatalf("reserved RecordType %d is registered", typ)
+			}
+			continue
+		}
+		if !seen[typ] {
+			t.Fatalf("MS-EMF 18.0 RecordType %d is missing", typ)
+		}
+	}
+	if len(all) != 119 {
+		t.Fatalf("MS-EMF 18.0 RecordType count = %d, want 119", len(all))
+	}
 }
 
 func TestEMFPlusHelpers(t *testing.T) {
@@ -208,6 +223,11 @@ func TestEMFPlusHelpers(t *testing.T) {
 	// Record name table has to be complete for all advertised types.
 	if len(emfPlusRecordNames) != 58 {
 		t.Fatalf("emfPlusRecordNames = %d, want 58", len(emfPlusRecordNames))
+	}
+	for typ := uint16(0x4001); typ <= 0x403A; typ++ {
+		if EMFPlusRecordName(typ) == "EmfPlusUnknown" {
+			t.Fatalf("MS-EMFPLUS 20.0 RecordType 0x%04X is missing", typ)
+		}
 	}
 
 	if ContainsEMFPlus(nil) {

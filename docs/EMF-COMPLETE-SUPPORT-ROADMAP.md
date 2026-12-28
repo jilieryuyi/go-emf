@@ -97,7 +97,7 @@
 **目标：** 建立可追踪的完整范围，确保后续没有遗漏。
 
 任务：
-- [ ] 固定 MS-EMF、MS-EMFPLUS 规范版本和勘误基线，记录章节、字段结构、语义和约束。
+- [ ] 固定 MS-EMF、MS-EMFPLUS 规范版本和勘误基线，记录章节、字段结构、语义和约束（本轮选用 MS-EMF 18.0、MS-EMFPLUS 20.0，均为 2024-04-23 发布版；勘误核对待完成）。
 - [ ] 从规范枚举自动/人工双重核对全部 EMR RecordType，不以当前 `records.go` 常量作为唯一清单。
 - [ ] 为每种记录登记：编号、名称、章节、最小/固定长度、可变字段、偏移规则、状态副作用、绘图副作用、处理等级、实现文件、测试文件。
 - [ ] 对所有记录分类：文件/控制、DC 状态、对象/句柄、路径/图元、区域/裁剪、位图/ROP、文本/字体、色彩/调色板、注释/扩展、保留/未知。
@@ -304,6 +304,24 @@
 - [ ] 记录级自动测试覆盖率 100%，序列/组合测试覆盖关键状态交互。
 - [ ] 所有 fuzz、跨平台、独立模块和真实文件回归门禁通过。
 - [ ] 无未声明的静默忽略、近似降级或宿主依赖。
+
+### 4.10 后续协议 100% 覆盖执行计划
+
+规范基线暂定为 Microsoft 于 2024-04-23 发布的 [MS-EMF 18.0](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/91c257d7-c39d-4a36-9b1f-63e3f73d30ca) 与 [MS-EMFPLUS 20.0](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/5f92c789-64f2-46b5-9ed4-15a9bb0946c6)；完成勘误核对后锁定。不得用 Go 语句覆盖率替代协议覆盖率。
+
+| 顺序 | 工作包 | 主要交付与完成门槛 |
+|---|---|---|
+| 0 | 基线与覆盖台账（P0） | 核对两份规范的全部 RecordType、对象类型和枚举；为每项登记章节、固定/可变字段、状态/绘图副作用、实现位置、测试与状态；测试或 CI 校验清单无遗漏。 |
+| 1 | 结构与资源安全（P1） | 逐条验证固定长度、字段取值、偏移/长度、对齐、区间重叠、数量/尺寸上限；畸形数据在严格模式定位失败，兼容模式有明确诊断，不产生越界、panic 或超限分配。 |
+| 2 | EMF 状态与对象（P2） | 补齐映射/变换、DC 状态、Save/Restore、句柄生命周期、调色板和颜色空间对象；记录序列测试证明状态转换及恢复正确。 |
+| 3 | EMF 几何与绘制（P3） | 补齐所有图元、路径、区域、裁剪、笔帽/连接/用户线型和画刷；验证退化、负向、极值及组合行为。 |
+| 4 | 位图与合成（P4） | 按 DIB header、bpp、压缩、ROP、alpha、渐变分层完成解码和合成；每个分支有 fixture/属性测试并校验资源界限。 |
+| 5 | 文本与字体（P5） | 补齐字符集/代码页、字体替代、字形索引、方向/旋转、装饰和间距；SVG/栅格布局在明确的度量契约下分别验证。 |
+| 6 | 颜色、设备记录与扩展（P6） | 补齐调色板、ICM/profile、PixelFormat、GLS、Escape、Comment；有语义的实现完整执行，无后端/设备能力时返回可识别 unsupported；规范 no-op 需登记依据并测试。 |
+| 7 | EMF+ 与混合模式（P7） | 建立完整记录/对象台账，逐类型实现解析与语义；覆盖 only/dual、GetDC、状态栈、对象生命周期、EMF/EMF+ 交错序列。 |
+| 8 | API 与后端验收（P8/P9） | 完成独立消费者、跨平台构建、fuzz/race、真实文件回归及 SVG/栅格 golden/differential；仅当台账所有项达到“测试完成”或有证据的“规范 no-op”才宣称 100%。 |
+
+执行约束：每个改动批次限定在一个记录族/状态语义，先补会失败的测试，再实现；同步更新覆盖台账、路线图和 README 支持声明；通过定向测试、`go test ./... -count=1 -cover`、`go vet ./...` 后再提交推送。已知缺口优先队列：P0 机器可核验覆盖台账；P1 剩余 EMR 字段/区间审计；P2 Save/Restore 与坐标状态；P3 用户线型及路径/裁剪；P4 ROP/DIB 变体；P5 字体/字形；P6 颜色与设备扩展；P7 EMF+ 记录和对象全矩阵。
 
 ## 5. EMR 记录覆盖矩阵
 
@@ -574,6 +592,7 @@ EMF+ 记录承载于 EMR_COMMENT，但它们不是 EMR RecordType 的同一枚�
 | 日期 | 阶段/范围 | 完成内容 | 测试证据 | Commit | 未完成/风险 |
 |---|---|---|---|---|---|
 | 2026-12-26 | 规划基线 | 建立完整开发路线图和验收定义 | 待后续开发验证 | 待提交 | P0 规范逐条核对尚未开始 |
+| 2026-12-29 | P0：EMF/EMF+ RecordType 基线 | 依据 MS-EMF 18.0 与 MS-EMFPLUS 20.0（均为 2024-04-23 发布版），测试 EMR 的 119 项枚举及 EMF+ 0x4001..0x403A 的 58 项名称表，防止清单遗漏；对象类型/字段/语义台账仍待核对 | `go test ./... -run '^(TestRecordNames|TestEMFPlusHelpers)$' -count=1` PASS | 待提交 | 未完成两份规范勘误审计及逐项记录结构、语义和测试链接 |
 | 2026-12-28 | P0/P1/P8/P9：质量门禁与安全加固 | 移除 `penpilot/render` 依赖（纯 Go 独立渲染后端）；语句覆盖率 100%；29 个性能基准；4 个 fuzz 目标与回归语料；新增 `.github/workflows/ci.yml`（vet/build/test/fuzz corpus/race/coverage + 跨平台矩阵 + 短时 fuzz）；修复 fuzz 发现的两个真实缺陷：`ellipseArc`/`playAngleArc`/`sampleArcPoints` 弧段数溢出 panic（新增 `arcSteps` 与 `maxArcSegs` 夹紧）、`decodeEMFString` 按声明长度巨额分配导致的 OOM（增加偏移/长度校验与宽度夹紧）；像素循环区间夹紧（`clampLoop`）与 `plotTriangle` 坐标夹紧 | `go test -coverprofile=... .` 100.0% 未覆盖块 0；`go test -race -count=1 .` PASS；`go test -run "NONE" -bench "." -benchmem` 29/29 PASS；`go test -run "Fuzz" -count=1 .` PASS；4 个 fuzz 目标长时间运行无 panic/挂起；`go vet`/`go build`/`GOOS=linux,darwin go build` PASS；`go list -deps` 无外部依赖 | 待提交 | 规范逐条章节核对、真实文件批量回归与 Windows GDI 差分 oracle 待后续批次 |
 | 2026-12-29 | P1：EMR_HEADER/EMR_EOF 严格结构校验 | 按 MS-EMF Figure 3 重写 `readHeader`（`HeaderSize` 判定、Header/HeaderExtension1/2 全字段、描述与像素格式偏移关系）；新增 `validateHeader` 严格校验（Version/Reserved/bOpenGL/像素格式/描述/Handles 上限）；`scanRecords` 增加重复 EMR_HEADER 拒绝、EMR_EOF 内部 `SizeLast`/palette 偏移与长度/与头部 `nPalEntries` 一致性校验、严格模式下 `nBytes`/`nRecords` 与记录流一致；修正 EOF 测试夹具 | `go test -count=1 -coverprofile=... .` 100.0%（未覆盖块 0）；`go test -race ./...` PASS；`go vet`/`go build` PASS；`FuzzIsEMFAndValidate` 15s 无 panic | 待提交 | Bounds/Frame/Device/Millimeters/Micrometers 字段间一致性、可变数组重叠/别名与资源上限全面检查待后续批次 |
 | 2026-12-29 | P1：EMR_HEADER 可变字段区间校验 | `validateHeader` 拒绝描述字符串与像素格式描述符区间重叠；测试覆盖重叠拒绝及相邻区间合法 | `go test ./... -count=1` PASS | 待提交 | 其他记录的可变字段区间重叠/别名检查仍待完成 |
