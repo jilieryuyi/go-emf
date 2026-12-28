@@ -213,6 +213,7 @@ func TestPlusLinearGradientAt(t *testing.T) {
 	}
 	// Brush matrix with inverse and with singular matrix.
 	mat := *br
+	mat.wrapMode = plusWrapModeClamp
 	mat.hasMatrix = true
 	mat.matrix = plusTranslate(-5, 0)
 	if c := plusLinearGradientAt(nil, &mat, 5, 0); c.R != 100 {
@@ -257,6 +258,43 @@ func TestPlusLinearGradientAt(t *testing.T) {
 	beyond.blendPos = []float64{0, 0.25}
 	if c := plusLinearGradientAt(nil, &beyond, 5, 0); c.A != 0 {
 		t.Fatalf("blend beyond alpha: %#v", c)
+	}
+}
+
+func TestPlusLinearGradientWrapModes(t *testing.T) {
+	makeBrush := func(mode int, rect plusRectF) *plusBrush {
+		return &plusBrush{
+			kind:     plusBrushLinearGradient,
+			wrapMode: mode,
+			rect:     rect,
+			startCol: color.RGBA{R: 0, A: 255},
+			endCol:   color.RGBA{R: 100, A: 255},
+		}
+	}
+	for _, tc := range []struct {
+		mode int
+		x    float64
+		want uint8
+	}{
+		{plusWrapModeTile, 12, 20},
+		{plusWrapModeTileFlipX, 12, 80},
+		{plusWrapModeTileFlipY, 12, 20},
+		{plusWrapModeTileFlipXY, 12, 80},
+		{plusWrapModeClamp, 12, 100},
+		{plusWrapModeTileFlipX, -2, 20},
+	} {
+		br := makeBrush(tc.mode, plusRectF{W: 10})
+		if got := plusLinearGradientAt(nil, br, tc.x, 0); got.R != tc.want {
+			t.Errorf("wrap mode %d at x=%v: %#v, want R=%d", tc.mode, tc.x, got, tc.want)
+		}
+	}
+	vertical := makeBrush(plusWrapModeTileFlipY, plusRectF{H: 10})
+	if got := plusLinearGradientAt(nil, vertical, 0, 12); got.R != 80 {
+		t.Fatalf("vertical flip: %#v", got)
+	}
+	bothAxes := makeBrush(plusWrapModeTileFlipXY, plusRectF{W: 10, H: 10})
+	if got := plusLinearGradientAt(nil, bothAxes, 12, 12); got.R != 80 {
+		t.Fatalf("two-axis flip: %#v", got)
 	}
 }
 

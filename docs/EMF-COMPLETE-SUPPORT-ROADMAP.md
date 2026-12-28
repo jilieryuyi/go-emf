@@ -504,7 +504,7 @@ EMF+ 记录承载于 EMR_COMMENT，但它们不是 EMR RecordType 的同一枚�
 
 渐变 Brush 的 PresetColors 位置已校验在 [0,1]；BlendFactors 必须至少含两个位置、首值为 0、末值为 1，位置与因子均限制在 [0,1]。规范对位置递增使用“generally”而非 MUST，因此不强加严格单调约束。
 
-TextureBrush 回放现已区分 Tile、TileFlipX、TileFlipY、TileFlipXY 和 Clamp，并覆盖负坐标与跨 tile 边界；LinearGradient/PathGradient 的 WrapMode 绘制语义仍需实现和验证。
+TextureBrush 与 LinearGradient 回放现已区分 Tile、TileFlipX、TileFlipY、TileFlipXY 和 Clamp，并覆盖 tile 边界及负坐标；PathGradient 的 WrapMode 绘制语义仍需实现和验证。
 
 具体 RecordType 名称和编号必须以锁定的 MS-EMFPLUS 版本导出的正式枚举为准；不得把上面分类清单当作完整枚举。
 
@@ -616,6 +616,7 @@ TextureBrush 回放现已区分 Tile、TileFlipX、TileFlipY、TileFlipXY 和 Cl
 | 2026-12-29 | P0/P7：EMF+ CompoundLineData 数值约束 | 对照 [EmfPlusCompoundLineData](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/9b1387ba-6008-435b-9d13-878323083130)：拒绝非递增、重复、超出 [0,1] 及非有限值；修正公共测试夹具为合法规范值。Dash/Miter 数值未发现明确 MUST 限制，不凭经验加拒绝条件 | `go test ./... -run '^TestParsePlusPenFull$' -count=1` PASS；`go test ./... -count=1 -cover` 100.0%；`go vet ./...` PASS；`git diff --check` PASS | 本次提交 | MiterLimit、DashOffset 与 dashed line 长度的行为/绘制语义仍待测试 |
 | 2026-12-29 | P0/P7：EMF+ 渐变 Brush 混合数组约束 | 对照 [BlendColors](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/bab3d8e7-cc3c-44a4-a6be-2b4b88ab389c)、[BlendFactors](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/c8a8d3db-09ed-4b79-b7b4-f2c502df1869)、[LinearGradientBrushData](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/55bba6b0-bb57-4545-93f1-4c64f02b0a80) 与 [PathGradientBrushData](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/cfe9439a-f2b6-4663-9032-67ce8feea5aa)：拒绝范围外/非有限位置与因子、BlendFactors 少于两个位置或缺失 0/1 端点；不把“generally increasing”过度收紧为必须单调 | 定向渐变对象测试 PASS；`go test ./... -count=1 -cover` 100.0%；`go vet ./...` PASS；`git diff --check` PASS | 本次提交 | Gamma 标志的输入/输出语义与渐变绘制算法仍需验证 |
 | 2026-12-29 | P7：TextureBrush WrapMode 回放 | 对照 [WrapMode Enumeration](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/79d01e4a-6a59-4464-bd8c-2d3fe26df5bc)，实现纹理平铺、水平/垂直/双向翻转平铺和边界夹取；校验负坐标 tile parity 和 tile 边界像素 | `go test ./... -run '^TestPlusBrushColorAtKinds$' -count=1` PASS；`go test ./... -count=1 -cover` 100.0%；`go vet ./...` PASS；`git diff --check` PASS | 本次提交 | 线性/路径渐变 WrapMode 的重复/翻转语义仍未实现 |
+| 2026-12-29 | P7：LinearGradient WrapMode 回放 | 按矩形坐标分别处理 Tile、TileFlipX、TileFlipY、TileFlipXY、Clamp，计算平铺/镜像后的对角渐变采样位置；增加水平、垂直、双轴和负坐标回归 | `go test ./... -run '^(TestPlusLinearGradientAt|TestPlusLinearGradientWrapModes)$' -count=1` PASS；`go test ./... -count=1 -cover` 100.0%；`go vet ./...` PASS；`git diff --check` PASS | 本次提交 | PathGradient WrapMode、渐变绘制算法与规范样例对照仍待完成 |
 
 后续批次必须更新本表，并同步更新第 5、6 节覆盖矩阵。不得仅因代码中出现 case 就把记录状态标为完成。
 

@@ -111,6 +111,18 @@ func wrapPlusTextureIndex(index, size int, flip bool) int {
 	return local
 }
 
+func wrapPlusGradientCoordinate(v float64, mode int, flip bool) float64 {
+	if mode == plusWrapModeClamp {
+		return clampFloat(v, 0, 1)
+	}
+	tile := math.Floor(v)
+	local := v - tile
+	if flip && math.Mod(tile, 2) != 0 {
+		local = 1 - local
+	}
+	return local
+}
+
 // plusLogicalPoint 把设备像素坐标逆变换回 EMF+ 逻辑坐标。
 func plusLogicalPoint(e *EMF, x, y float64) plusPt {
 	if e == nil {
@@ -135,9 +147,19 @@ func plusLinearGradientAt(e *EMF, br *plusBrush, x, y float64) color.RGBA {
 	t := 0.0
 	den := r.W*r.W + r.H*r.H
 	if den > 0 {
-		t = ((q.X-r.X)*r.W + (q.Y-r.Y)*r.H) / den
+		u, v := 0.0, 0.0
+		if r.W != 0 {
+			u = (q.X - r.X) / r.W
+		}
+		if r.H != 0 {
+			v = (q.Y - r.Y) / r.H
+		}
+		flipX := br.wrapMode == plusWrapModeTileFlipX || br.wrapMode == plusWrapModeTileFlipXY
+		flipY := br.wrapMode == plusWrapModeTileFlipY || br.wrapMode == plusWrapModeTileFlipXY
+		u = wrapPlusGradientCoordinate(u, br.wrapMode, flipX)
+		v = wrapPlusGradientCoordinate(v, br.wrapMode, flipY)
+		t = (u*r.W*r.W + v*r.H*r.H) / den
 	}
-	t = clampFloat(t, 0, 1)
 	if len(br.presetCols) > 0 {
 		return plusStopsColor(br.presetCols, br.blendPos, t)
 	}
