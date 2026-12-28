@@ -487,7 +487,41 @@ func (b *RenderBackend) drawText(x, y float64, text string, dc *deviceContext) {
 	default:
 		ty = y + ascent
 	}
-	b.dev.DrawTextStyled(text, fh, fill, name, bold, italic, fh, 0, 0, -fh, x, ty)
+	// 水平对齐：TA_CENTER / TA_RIGHT 按估算宽度调整起点。
+	tx := x
+	horiz := dc.textAlign & 0x06
+	switch horiz {
+	case TA_CENTER:
+		tx -= textWidth(text, fh) / 2
+	case TA_RIGHT:
+		tx -= textWidth(text, fh)
+	}
+	// ETO_CLIPPED：绘制期间把裁剪区与文本矩形求交。
+	if dc.textOpts&ETO_CLIPPED != 0 && dc.textRectValid {
+		clip := textDeviceRect(dc, dc.textRect)
+		b.dev.Push()
+		b.dev.Rect(float64(clip.Left), float64(clip.Top),
+			float64(clip.Right-clip.Left), float64(clip.Bottom-clip.Top))
+		b.dev.Clip(false)
+		b.dev.EndPath()
+		defer b.dev.Pop()
+	}
+	if len(dc.textDx) == 0 && dc.textOpts&(ETO_PDY|ETO_RTLREADING) == 0 {
+		b.dev.DrawTextStyled(text, fh, fill, name, bold, italic, fh, 0, 0, -fh, tx, ty)
+		return
+	}
+	scx, scy := textLogicalToDeviceDelta(dc, 1, 1)
+	if scx == 0 {
+		scx = 1
+	}
+	if scy == 0 {
+		scy = 1
+	}
+	runes := []rune(text)
+	tl := textGlyphOffsets(runes, dc.textDx, dc.textOpts, scx, scy, textDefaultStep(fh)*scx)
+	for i, r := range runes {
+		b.dev.DrawTextStyled(string(r), fh, fill, name, bold, italic, fh, 0, 0, -fh, tx+tl.xs[i], ty+tl.ys[i])
+	}
 }
 
 func (b *RenderBackend) drawPixel(x, y float64, c ColorRef) {

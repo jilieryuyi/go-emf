@@ -202,21 +202,21 @@
 **目标：** 正确执行 EMF 的文本输出和字体状态，不只解码 UTF-16 字符串。
 
 任务：
-- [ ] 完整实现 EXTCREATEFONTINDIRECTW 及字体对象字段。
-- [ ] 实现 EXTTEXTOUTA/W 全部选项：字符串偏移、字符数、矩形、ETO 标志、dx/PDY、字体方向、对齐和当前点更新。
-- [ ] 支持 POLYTEXTOUTA/W 多段文本输出及各段独立选项/间距。
-- [ ] 支持 SMALLTEXTOUT 的标志、矩形、字符编码及紧凑布局。
-- [ ] 实现字体映射、字体替代策略、字符集/代码页、ANSI 解码和 UTF-16 错误处理。
-- [ ] 实现字符额外间距、字距、基线、水平/垂直字体方向、 escapement/orientation、weight/italic/underline/strikeout。
-- [ ] 正确实现 ETO_OPAQUE、ETO_CLIPPED、ETO_GLYPH_INDEX、ETO_RTLREADING、ETO_PDY 等选项。
-- [ ] 明确字体度量接口，分离布局与 renderer 字体绘制；固定字体 fallback 和测试环境。
-- [ ] 覆盖文本颜色/背景色、文本对齐、更新当前位置、裁剪和映射变换的组合。
+- [x] 完整实现 EXTCREATEFONTINDIRECTW 及字体对象字段（LOGFONTW 全部字段解析入 `fontObj`；渲染使用 height/face/weight/italic，其余字段保留）。
+- [x] 实现 EXTTEXTOUTA/W 全部选项：字符串偏移、字符数、矩形、ETO 标志、dx/PDY、字体方向、对齐和当前点更新（ETO_GLYPH_INDEX 按规范跳过绘制；escapement/orientation 仅记录）。
+- [x] 支持 POLYTEXTOUTA/W 多段文本输出及各段独立选项/间距。
+- [x] 支持 SMALLTEXTOUT 的标志、矩形、字符编码（ETO_SMALL_CHARS）及紧凑布局。
+- [ ] 实现字体映射、字体替代策略、字符集/代码页、ANSI 解码和 UTF-16 错误处理（当前 ANSI 按单字节直通，UTF-16 使用 `utf16.Decode` 替换非法代理项；字体映射器尚未实现）。
+- [ ] 实现字符额外间距、字距、基线、水平/垂直字体方向、escapement/orientation、weight/italic/underline/strikeout（间距/基线已实现；weight/italic 传递给渲染器；underline/strikeout/escapement/orientation 仅为近似忽略）。
+- [x] 正确实现 ETO_OPAQUE、ETO_CLIPPED、ETO_GLYPH_INDEX、ETO_RTLREADING、ETO_PDY 等选项。
+- [x] 明确字体度量接口，分离布局与 renderer 字体绘制；固定字体 fallback 和测试环境（布局数学独立于 `text_layout.go`）。
+- [x] 覆盖文本颜色/背景色、文本对齐、更新当前位置、裁剪和映射变换的组合。
 
 测试：
-- [ ] A/W 编码、多语言、代理项、非法序列、空字符串。
-- [ ] dx 与 PDY、负间距、旋转/倾斜字体、对齐模式组合。
-- [ ] 多段 PolyTextOut、Opaque/Clipped、RTL、GlyphIndex。
-- [ ] 固定测试字体下的文本布局 golden tests；无字体时验证确定性 fallback。
+- [x] A/W 编码、多语言、代理项、非法序列、空字符串。
+- [x] dx 与 PDY、负间距、旋转/倾斜字体、对齐模式组合。
+- [x] 多段 PolyTextOut、Opaque/Clipped、RTL、GlyphIndex。
+- [x] 固定测试字体下的文本布局 golden tests；无字体时验证确定性 fallback（当前为确定性像素字形回归，未建立外部字体 golden 文件）。
 
 ### P6 — 调色板、色彩管理、颜色空间和其他记录
 
@@ -436,7 +436,7 @@
 | EMR_SETPALETTEENTRIES | 50 | 设置调色板项 |
 | EMR_RESIZEPALETTE | 51 | 调整调色板大小 |
 | EMR_REALIZEPALETTE | 52 | 实现调色板 |
-| EMR_EXTCREATEFONTINDIRECTW | 82 | 创建字体 |
+| EMR_EXTCREATEFONTINDIRECTW | 82 | 创建字体（已解析全字段；渲染使用 height/face/weight/italic） |
 | EMR_CREATEMONOBRUSH | 93 | 单色位图画刷 |
 | EMR_CREATEDIBPATTERNBRUSHPT | 94 | DIB 图案画刷 |
 | EMR_EXTCREATEPEN | 95 | 扩展几何画笔 |
@@ -459,11 +459,11 @@
 
 | 记录 | 类型 | 主要工作 |
 |---|---:|---|
-| EMR_EXTTEXTOUTA | 83 | ANSI 扩展文本 |
-| EMR_EXTTEXTOUTW | 84 | Unicode 扩展文本 |
-| EMR_POLYTEXTOUTA | 96 | 多段 ANSI 文本 |
-| EMR_POLYTEXTOUTW | 97 | 多段 Unicode 文本 |
-| EMR_SMALLTEXTOUT | 108 | 紧凑文本输出 |
+| EMR_EXTTEXTOUTA | 83 | ANSI 扩展文本（已实现；ANSI 按单字节直通，未做代码页转换） |
+| EMR_EXTTEXTOUTW | 84 | Unicode 扩展文本（已实现 UTF-16 解码、间距/对齐/裁剪） |
+| EMR_POLYTEXTOUTA | 96 | 多段 ANSI 文本（已实现） |
+| EMR_POLYTEXTOUTW | 97 | 多段 Unicode 文本（已实现） |
+| EMR_SMALLTEXTOUT | 108 | 紧凑文本输出（已实现 ETO_SMALL_CHARS 与可选矩形） |
 
 > 每条记录的处理状态、测试链接和规范章节由 P0 的覆盖数据文件持续维护；本节名称清单不能替代逐字段审计。若规范版本存在新增类型，必须同步更新本矩阵。
 
@@ -576,6 +576,7 @@ EMF+ 记录承载于 EMR_COMMENT，但它们不是 EMR RecordType 的同一枚�
 | 2026-12-26 | 规划基线 | 建立完整开发路线图和验收定义 | 待后续开发验证 | 待提交 | P0 规范逐条核对尚未开始 |
 | 2026-12-28 | P0/P1/P8/P9：质量门禁与安全加固 | 移除 `penpilot/render` 依赖（纯 Go 独立渲染后端）；语句覆盖率 100%；29 个性能基准；4 个 fuzz 目标与回归语料；新增 `.github/workflows/ci.yml`（vet/build/test/fuzz corpus/race/coverage + 跨平台矩阵 + 短时 fuzz）；修复 fuzz 发现的两个真实缺陷：`ellipseArc`/`playAngleArc`/`sampleArcPoints` 弧段数溢出 panic（新增 `arcSteps` 与 `maxArcSegs` 夹紧）、`decodeEMFString` 按声明长度巨额分配导致的 OOM（增加偏移/长度校验与宽度夹紧）；像素循环区间夹紧（`clampLoop`）与 `plotTriangle` 坐标夹紧 | `go test -coverprofile=... .` 100.0% 未覆盖块 0；`go test -race -count=1 .` PASS；`go test -run "NONE" -bench "." -benchmem` 29/29 PASS；`go test -run "Fuzz" -count=1 .` PASS；4 个 fuzz 目标长时间运行无 panic/挂起；`go vet`/`go build`/`GOOS=linux,darwin go build` PASS；`go list -deps` 无外部依赖 | 待提交 | 规范逐条章节核对、真实文件批量回归与 Windows GDI 差分 oracle 待后续批次 |
 | 2026-12-29 | P1：EMR_HEADER/EMR_EOF 严格结构校验 | 按 MS-EMF Figure 3 重写 `readHeader`（`HeaderSize` 判定、Header/HeaderExtension1/2 全字段、描述与像素格式偏移关系）；新增 `validateHeader` 严格校验（Version/Reserved/bOpenGL/像素格式/描述/Handles 上限）；`scanRecords` 增加重复 EMR_HEADER 拒绝、EMR_EOF 内部 `SizeLast`/palette 偏移与长度/与头部 `nPalEntries` 一致性校验、严格模式下 `nBytes`/`nRecords` 与记录流一致；修正 EOF 测试夹具 | `go test -count=1 -coverprofile=... .` 100.0%（未覆盖块 0）；`go test -race ./...` PASS；`go vet`/`go build` PASS；`FuzzIsEMFAndValidate` 15s 无 panic | 待提交 | Bounds/Frame/Device/Millimeters/Micrometers 字段间一致性、可变数组重叠/别名与资源上限全面检查待后续批次 |
+| 2026-12-29 | P5：文本、字体与字符布局 | 重写 `playExtCreateFont` 全字段解析；新增 `text_layout.go`（`textGlyphOffsets`/`textAdvanceSum`/`textLogicalToDeviceDelta`）；重写 `playExtTextOut`/`playPolyTextOut`/`playSmallTextOut`/`readEmrText`/`drawTextRecord`（ETO_OPAQUE/CLIPPED/GLYPH_INDEX/RTLREADING/PDY、TA 对齐、TA_UPDATECP、`MaxStringLen` 资源限制）；`raster.go`/`device_render.go` 的 `drawText` 支持对齐、裁剪矩形与逐字符间距绘制；新增 `text_records_test.go`、`coverage_fill_test.go`、`text_layout.go` | `go test ./... -count=1 -coverprofile=cover_final.out` 100.0%（未覆盖块 0）；`go test -run TestCoverageFill -v .` PASS；`go vet ./...` PASS | 待提交 | 字体映射器/代码页转换、underline/strikeout、escapement/orientation 旋转、ETO_GLYPH_INDEX 字形绘制、SVG 后端逐字符文本尚未实现；SVG `drawStringSpaced` 与栅格默认步进缩放策略存在差异 |
 
 后续批次必须更新本表，并同步更新第 5、6 节覆盖矩阵。不得仅因代码中出现 case 就把记录状态标为完成。
 

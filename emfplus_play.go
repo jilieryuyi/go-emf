@@ -65,28 +65,32 @@ func (e *EMF) playEMFPlus(payload []byte) error {
 	if len(payload) < 4 || pU32(payload, 0) != emfPlusCommentID {
 		return nil
 	}
+	lim := e.opts.Limits.normalized()
+	if len(p.streamBuf)+len(payload)-4 > lim.MaxRecordBytes {
+		return e.plusLimitMalformed(EmfPlusRecordTypeObject, "EMF+ stream buffer exceeds MaxRecordBytes")
+	}
 	p.streamBuf = append(p.streamBuf, payload[4:]...)
 	buf := p.streamBuf
 	off := 0
 	for off+12 <= len(buf) {
 		typ := uint16(pU16(buf, off))
 		flags := pU16(buf, off+2)
-		size := int(pU32(buf, off+4))
-		dataSize := int(pU32(buf, off+8))
+		size := uint64(pU32(buf, off+4))
+		dataSize := uint64(pU32(buf, off+8))
 		if size < 12 {
 			return e.plusMalformed(typ, "EMF+ record size smaller than 12")
 		}
 		if size%4 != 0 {
 			return e.plusMalformed(typ, "EMF+ record size not 4-byte aligned")
 		}
-		if size > len(buf)-off {
+		if size > uint64(len(buf)-off) {
 			// Record continues in the next EMF+ comment.
 			break
 		}
-		if dataSize+12 != size {
+		if dataSize+12 != size || dataSize > uint64(len(buf)) {
 			return e.plusMalformed(typ, "EMF+ record DataSize does not match Size")
 		}
-		data := buf[off+12 : off+size]
+		data := buf[off+12 : off+int(size)]
 		p.recordCount++
 		if lim := e.opts.Limits.MaxEMFPlusRecords; lim > 0 && p.recordCount > lim {
 			return e.plusLimitMalformed(typ, "EMF+ record count exceeds MaxEMFPlusRecords")
@@ -94,7 +98,7 @@ func (e *EMF) playEMFPlus(payload []byte) error {
 		if err := e.playEMFPlusRecord(typ, flags, data); err != nil {
 			return err
 		}
-		off += size
+		off += int(size)
 	}
 	if off < len(buf) {
 		p.streamBuf = append(p.streamBuf[:0], buf[off:]...)
@@ -385,14 +389,22 @@ func (e *EMF) plusObject(flags uint16, data []byte) error {
 		if len(data) < 4 {
 			return e.plusMalformed(EmfPlusRecordTypeObject, "continued object missing TotalObjectSize")
 		}
-		total := int(pU32(data, 0))
-		if total < 0 || (e.opts.Limits.MaxRecordBytes > 0 && total > e.opts.Limits.MaxRecordBytes) {
+		total := uint64(pU32(data, 0))
+		if total > uint64(e.opts.Limits.normalized().MaxRecordBytes) {
 			return e.plusLimitMalformed(EmfPlusRecordTypeObject, "continued object TotalObjectSize exceeds limit")
 		}
-		p.pending = &plusPendingObj{typ: typ, flags: flags, id: objID, total: total}
+		p.pending = &plusPendingObj{typ: typ, flags: flags, id: objID, total: int(total)}
+		if uint64(len(data)-4) > total {
+			data = data[:4+int(total)]
+		}
 		p.pending.data = append(p.pending.data, data[4:]...)
 	} else if p.pending != nil {
-		// Continuation fragment: raw bytes appended to the pending payload.
+		// Continuation fragment: raw bytes appended to the pending payload,
+		// bounded by the declared TotalObjectSize.
+		remaining := p.pending.total - len(p.pending.data)
+		if remaining > 0 && len(data) > remaining {
+			data = data[:remaining]
+		}
 		p.pending.data = append(p.pending.data, data...)
 	} else {
 		// Complete single-record object payload.
@@ -415,7 +427,7 @@ func (e *EMF) plusObject(flags uint16, data []byte) error {
 			return e.plusLimitMalformed(EmfPlusRecordTypeObject, "EMF+ object count exceeds MaxEMFPlusObjects")
 		}
 	}
-	obj, ok := parsePlusObject(data, typ)
+	obj, ok := parsePlusObjectLimits(data, typ, e.opts.Limits.normalized())
 	if !ok {
 		e.addDiagnostic(uint32(EmfPlusRecordTypeObject), "unable to decode EMF+ object type "+itoa(typ))
 		p.pending = nil
@@ -607,11 +619,12 @@ func parseTSClipRects(data []byte, numRects int, compressed bool) ([]plusRectF, 
 	if numRects <= 0 {
 		return nil, true
 	}
+	n64 := uint64(numRects)
 	if !compressed {
-		if len(data) == numRects*16 {
+		if uint64(len(data)) == n64*16 {
 			return parseTSClipRectsAbsolute(data, numRects)
 		}
-		if len(data) < numRects*8 {
+		if uint64(len(data)) < n64*8 {
 			return nil, false
 		}
 		rects := make([]plusRectF, 0, numRects)
@@ -628,7 +641,7 @@ func parseTSClipRects(data []byte, numRects int, compressed bool) ([]plusRectF, 
 	if rects, ok := parseTSClipRectsDelta(data, numRects); ok {
 		return rects, true
 	}
-	if len(data) < numRects*4 {
+	if uint64(len(data)) < n64*4 {
 		return nil, false
 	}
 	rects := make([]plusRectF, 0, numRects)
@@ -693,7 +706,7 @@ func parseTSClipRectsDelta(data []byte, numRects int) ([]plusRectF, bool) {
 // parseTSClipRectsAbsolute accepts the non-standard absolute int32 rectangle
 // layout emitted by some encoders for EmfPlusSetTSClip.
 func parseTSClipRectsAbsolute(data []byte, numRects int) ([]plusRectF, bool) {
-	if numRects <= 0 || len(data) < numRects*16 {
+	if numRects <= 0 || uint64(len(data)) < uint64(numRects)*16 {
 		return nil, false
 	}
 	rects := make([]plusRectF, 0, numRects)
@@ -778,7 +791,7 @@ func (e *EMF) plusFillRects(flags uint16, data []byte) error {
 	}
 	id := int(pU32(data, 0))
 	count := int(pU32(data, 4))
-	if count < 0 || count > 1<<20 {
+	if count < 0 || count > e.opts.Limits.normalized().MaxPoints {
 		return nil
 	}
 	br := e.plusColorBrush(flags, id)
@@ -861,7 +874,7 @@ func (e *EMF) plusDrawRects(flags uint16, data []byte) error {
 	}
 	pen := e.plusPenFor(int(flags & plusFlagObjMask))
 	count := int(pU32(data, 0))
-	if count < 0 || count > 1<<20 {
+	if count < 0 || count > e.opts.Limits.normalized().MaxPoints {
 		return nil
 	}
 	o := 4
@@ -911,7 +924,7 @@ func (e *EMF) strokePlus(segs []plusCurve, pen *plusPen) {
 }
 
 func (e *EMF) plusPointsAt(flags uint16, data []byte, off, count int) ([]plusPt, int) {
-	if count < 0 || count > (1<<20) {
+	if count < 0 || count > e.opts.Limits.normalized().MaxPoints {
 		return nil, off
 	}
 	return pPoints(data, off, count, flags)
@@ -1122,6 +1135,9 @@ func (e *EMF) plusStrokeFillPath(flags uint16, data []byte) error {
 	// MS-EMFPLUS 2.3.4.22: the record data holds up to three EmfPlusARGB-indexed
 	// arguments (PenId, BrushId, PathId); 0xFFFFFFFF marks an unused slot.
 	// DataSize 8 carries pen+brush; DataSize 12 carries pen+brush+path.
+	if len(data) < 4 {
+		return nil
+	}
 	var argPen, argBrush, argPath = -1, -1, -1
 	argPen = int(int32(pU32(data, 0)))
 	if len(data) >= 8 {
@@ -1175,7 +1191,7 @@ func (e *EMF) plusFillClosedCurve(flags uint16, data []byte) error {
 	tension := pF32(data, 4)
 	count := int(pU32(data, 8))
 	pts, _ := e.plusPointsAt(flags, data, 12, count)
-	if len(pts) < 3 {
+	if len(pts) < 3 || !splineOutputWithinLimit(len(pts), e.opts.Limits.normalized().MaxPathPoints) {
 		return nil
 	}
 	poly := closedCardinal(pts, tension)
@@ -1230,6 +1246,12 @@ func cardinalSpline(pts []plusPt, tension float64, closed bool) []plusPt {
 	return out
 }
 
+// splineOutputWithinLimit reports whether a cardinal spline over count input
+// points (at most 8 output points per input point) fits in maxPts.
+func splineOutputWithinLimit(count, maxPts int) bool {
+	return maxPts <= 0 || count <= maxPts/8
+}
+
 func (e *EMF) plusDrawClosedCurve(flags uint16, data []byte) error {
 	if len(data) < 8 {
 		return nil
@@ -1238,7 +1260,7 @@ func (e *EMF) plusDrawClosedCurve(flags uint16, data []byte) error {
 	tension := pF32(data, 0)
 	count := int(pU32(data, 4))
 	pts, _ := e.plusPointsAt(flags, data, 8, count)
-	if len(pts) < 3 {
+	if len(pts) < 3 || !splineOutputWithinLimit(len(pts), e.opts.Limits.normalized().MaxPathPoints) {
 		return nil
 	}
 	poly := closedCardinal(pts, tension)
@@ -1259,7 +1281,7 @@ func (e *EMF) plusDrawCurve(flags uint16, data []byte) error {
 	offset := int(pU32(data, 4))
 	numSegments := int(pU32(data, 8))
 	count := int(pU32(data, 12))
-	if count < 2 || offset < 0 || numSegments < 1 || count > 1<<20 {
+	if count < 2 || offset < 0 || numSegments < 1 || count > e.opts.Limits.normalized().MaxPoints {
 		return nil
 	}
 	pts, _ := e.plusPointsAt(flags, data, 16, count)
@@ -1277,6 +1299,9 @@ func (e *EMF) plusDrawCurve(flags uint16, data []byte) error {
 	if numSegments+1 < len(pts) {
 		pts = pts[:numSegments+1]
 	}
+	if !splineOutputWithinLimit(len(pts), e.opts.Limits.normalized().MaxPathPoints) {
+		return nil
+	}
 	open := cardinalSpline(pts, tension, false)
 	var segs []plusCurve
 	for i := 1; i < len(open); i++ {
@@ -1292,7 +1317,7 @@ func (e *EMF) plusDrawBeziers(flags uint16, data []byte) error {
 	}
 	pen := e.plusPenFor(int(flags & plusFlagObjMask))
 	count := int(pU32(data, 0))
-	if count < 4 || count > 1<<20 {
+	if count < 4 || count > e.opts.Limits.normalized().MaxPoints {
 		return nil
 	}
 	pts, _ := e.plusPointsAt(flags, data, 4, count)
@@ -1398,13 +1423,13 @@ func (e *EMF) plusDrawString(flags uint16, data []byte) error {
 	br := e.plusColorBrush(flags, int(pU32(data, 0)))
 	formatID := int(pU32(data, 4))
 	length := int(pU32(data, 8))
-	if length < 0 || 12+length*2 > len(data) {
+	if length < 0 || length > e.opts.Limits.normalized().MaxStringLen {
+		return nil
+	}
+	if 28+uint64(length)*2 > uint64(len(data)) {
 		return nil
 	}
 	layout := pRectF(data, 12)
-	if length > 1<<20 || 28+length*2 > len(data) {
-		return nil
-	}
 	u := make([]uint16, length)
 	for i := 0; i < length; i++ {
 		u[i] = pU16(data, 28+i*2)
@@ -1436,15 +1461,16 @@ func (e *EMF) plusDrawDriverString(flags uint16, data []byte) error {
 	options := int(pU32(data, 4))
 	matrixPresent := pU32(data, 8)
 	glyphCount := int(pU32(data, 12))
-	if glyphCount < 0 || glyphCount > 1<<20 {
+	lim := e.opts.Limits.normalized()
+	if glyphCount < 0 || glyphCount > lim.MaxPoints || glyphCount > lim.MaxStringLen {
 		return nil
 	}
 	if glyphCount == 0 {
 		return nil
 	}
 	glyphOff := 16
-	posOff := glyphOff + glyphCount*2
-	if posOff+glyphCount*8 > len(data) {
+	posOff := uint64(glyphOff) + uint64(glyphCount)*2
+	if posOff+uint64(glyphCount)*8 < posOff || posOff+uint64(glyphCount)*8 > uint64(len(data)) {
 		return nil
 	}
 	u := make([]uint16, glyphCount)
@@ -1459,13 +1485,13 @@ func (e *EMF) plusDrawDriverString(flags uint16, data []byte) error {
 	}
 	var m plusMatrix
 	if matrixPresent == 1 {
-		matOff := posOff + glyphCount*8
-		if matOff+24 > len(data) {
+		matOff := posOff + uint64(glyphCount)*8
+		if matOff+24 < matOff || matOff+24 > uint64(len(data)) {
 			return nil
 		}
-		m = pMatrix(data, matOff)
+		m = pMatrix(data, int(matOff))
 	}
-	pos, _ := pPoints(data, posOff, glyphCount, 0)
+	pos, _ := pPoints(data, int(posOff), glyphCount, 0)
 	origin := pos[0]
 	if matrixPresent == 1 {
 		origin = m.apply(origin)

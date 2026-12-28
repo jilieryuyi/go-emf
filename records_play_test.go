@@ -706,6 +706,7 @@ func TestPlayExtCreateFont(t *testing.T) {
 		rec := make([]byte, 12+92)
 		copy(rec[8:12], bU32(ih))
 		copy(rec[12+0:], bI32(18))     // height
+		copy(rec[12+4:], bI32(7))      // width
 		copy(rec[12+8:], bI32(45))     // escapement
 		copy(rec[12+12:], bI32(30))    // orientation
 		copy(rec[12+16:], bI32(700))   // weight
@@ -713,6 +714,8 @@ func TestPlayExtCreateFont(t *testing.T) {
 		rec[12+21] = 1                 // underline
 		rec[12+22] = 1                 // strikeout
 		rec[12+23] = 204               // charset
+		rec[12+24] = 3                 // out precision
+		rec[12+25] = 2                 // clip precision
 		rec[12+26] = 4                 // quality
 		rec[12+27] = 0x22              // pitch & family
 		u := []uint16{}
@@ -734,7 +737,8 @@ func TestPlayExtCreateFont(t *testing.T) {
 	if !ok || f.face != "Arial" || f.height != 18 || f.weight != 700 ||
 		f.italic != 1 || f.underline != 1 || f.strikeOut != 1 ||
 		f.charset != 204 || f.quality != 4 || f.pitchAndFamily != 0x22 ||
-		f.escapement != 45 || f.orientation != 30 {
+		f.escapement != 45 || f.orientation != 30 ||
+		f.lfWidth != 7 || f.outPrecision != 3 || f.clipPrecision != 2 {
 		t.Fatalf("font=%#v", f)
 	}
 	// NUL terminates the face name early.

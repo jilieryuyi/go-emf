@@ -126,6 +126,7 @@ func (e *EMF) Play() error {
 	e.dev = e.device()
 	dev := e.dev
 	e.dc = *newDeviceContext()
+	e.dc.path.limit = e.opts.Limits.normalized().MaxPathPoints
 	e.plus = newPlusState()
 	dev.beginPlayback(e)
 	defer dev.endPlayback()
@@ -294,10 +295,10 @@ func eofError(rec []byte, hasHeader bool, headerPalEntries uint32) string {
 	nPal := binary.LittleEndian.Uint32(rec[8:12])
 	offPal := binary.LittleEndian.Uint32(rec[12:16])
 	if nPal == 0 {
-		if offPal != 0 && (offPal < eofFixedSize || uint64(offPal) > uint64(size-eofSizeLastWidth)) {
+		if offPal != 0 && (offPal < eofFixedSize || offPal%4 != 0 || uint64(offPal) > uint64(size-eofSizeLastWidth)) {
 			return "EMR_EOF offPalEntries out of range"
 		}
-	} else if offPal < eofFixedSize ||
+	} else if offPal < eofFixedSize || offPal%4 != 0 ||
 		uint64(offPal)+uint64(nPal)*logPaletteEntrySize > uint64(size-eofSizeLastWidth) {
 		return "EMR_EOF palette entries out of range"
 	}

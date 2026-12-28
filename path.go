@@ -11,26 +11,41 @@ type pathPoint struct {
 
 type pathBuffer struct {
 	pts []pathPoint
+	// limit 为最大点数（0 表示不限制）。超出后追加操作会被忽略。
+	limit int
 }
 
 func (p *pathBuffer) reset() {
 	p.pts = p.pts[:0]
 }
 
+func (p *pathBuffer) full() bool {
+	return p.limit > 0 && len(p.pts) >= p.limit
+}
+
 func (p *pathBuffer) moveTo(pt PointL) {
+	if p.full() {
+		return
+	}
 	p.pts = append(p.pts, pathPoint{P: pt, Move: true})
 }
 
 func (p *pathBuffer) lineTo(pt PointL) {
+	if p.full() {
+		return
+	}
 	p.pts = append(p.pts, pathPoint{P: pt})
 }
 
 func (p *pathBuffer) curveTo(c1, c2, end PointL) {
+	if p.full() {
+		return
+	}
 	p.pts = append(p.pts, pathPoint{P: end, C1: c1, C2: c2, Curve: true})
 }
 
 func (p *pathBuffer) closeFigure() {
-	if len(p.pts) == 0 {
+	if len(p.pts) == 0 || p.full() {
 		return
 	}
 	p.pts = append(p.pts, pathPoint{Close: true})

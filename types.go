@@ -98,16 +98,19 @@ type penObj struct {
 func (penObj) gdiObject() {}
 
 type fontObj struct {
-	height   int32
-	weight   int32
-	italic   uint8
-	underline uint8
-	strikeOut uint8
-	face     string
-	charset  uint8
-	escapement int32
-	orientation int32
-	quality  uint8
+	height         int32
+	lfWidth        int32
+	weight         int32
+	italic         uint8
+	underline      uint8
+	strikeOut      uint8
+	face           string
+	charset        uint8
+	outPrecision   uint8
+	clipPrecision  uint8
+	escapement     int32
+	orientation    int32
+	quality        uint8
 	pitchAndFamily uint8
 }
 

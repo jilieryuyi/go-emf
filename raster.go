@@ -705,7 +705,48 @@ func (d *RasterDevice) drawText(x, y float64, text string, dc *deviceContext) {
 	case TA_RIGHT:
 		tx -= adv
 	}
-	drawStringRGBA(d, tx, baseline, text, fh, tc)
+	// ETO_CLIPPED：绘制期间临时把 DC 裁剪区与文本矩形求交。
+	if dc.textOpts&ETO_CLIPPED != 0 && dc.textRectValid {
+		prev := dc.clip
+		dc.clip = intersectRegionRect(prev, textDeviceRect(dc, dc.textRect))
+		d.clipSrc = nil
+		defer func() {
+			dc.clip = prev
+			d.clipSrc = nil
+		}()
+	}
+	if len(dc.textDx) == 0 && dc.textOpts&(ETO_PDY|ETO_RTLREADING) == 0 {
+		drawStringRGBA(d, tx, baseline, text, fh, tc)
+		return
+	}
+	d.drawStringSpaced(tx, baseline, text, fh, tc, dc)
+}
+
+// drawStringSpaced 按 OutputDx 间距 / ETO_PDY / ETO_RTLREADING 逐字符绘制。
+func (d *RasterDevice) drawStringSpaced(x, baseline float64, text string, fh float64, c color.RGBA, dc *deviceContext) {
+	scx, scy := textLogicalToDeviceDelta(dc, 1, 1)
+	if scx == 0 {
+		scx = 1
+	}
+	if scy == 0 {
+		scy = 1
+	}
+	tl := textGlyphOffsets([]rune(text), dc.textDx, dc.textOpts, scx, scy, textDefaultStep(fh))
+	for i, r := range []rune(text) {
+		drawStringRGBA(d, x+tl.xs[i], baseline+tl.ys[i], string(r), fh, c)
+	}
+}
+
+// textDeviceRect 把逻辑矩形换算为设备坐标矩形（向外取整）。
+func textDeviceRect(dc *deviceContext, r RectL) RectL {
+	x0, y0 := dc.toDevice(float64(r.Left), float64(r.Top))
+	x1, y1 := dc.toDevice(float64(r.Right), float64(r.Bottom))
+	return RectL{
+		Left:   int32(math.Floor(math.Min(x0, x1))),
+		Top:    int32(math.Floor(math.Min(y0, y1))),
+		Right:  int32(math.Ceil(math.Max(x0, x1))),
+		Bottom: int32(math.Ceil(math.Max(y0, y1))),
+	}
 }
 
 // fillRectF 用纯色把 [x1,x2]×[y1,y2] 区域填充到 RGBA 图（含裁剪）。

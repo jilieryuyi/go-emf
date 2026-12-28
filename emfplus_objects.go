@@ -14,49 +14,67 @@ import (
 // parsePlusObject decodes one EMF+ object payload (the ObjectData field of an
 // EmfPlusObject record) according to its ObjectType.
 func parsePlusObject(data []byte, typ int) (plusObject, bool) {
+	return parsePlusObjectLimits(data, typ, DefaultLimits())
+}
+
+func plusPointLimit(lim Limits) int {
+	return lim.normalized().MaxPoints
+}
+
+func plusStringLimit(lim Limits) int {
+	return lim.normalized().MaxStringLen
+}
+
+func plusImageLimits(lim Limits) (pixels int64, bytes int) {
+	n := lim.normalized()
+	return n.MaxImagePixels, n.MaxImageBytes
+}
+
+func parsePlusObjectLimits(data []byte, typ int, lim Limits) (plusObject, bool) {
+	lim = lim.normalized()
 	obj := plusObject{kind: typ}
 	if len(data) < 4 {
 		return obj, false
 	}
 	switch typ {
 	case plusObjBrush:
-		b, _, ok := parsePlusBrush(data, 0)
+		b, _, ok := parsePlusBrushLimits(data, 0, lim)
 		if !ok {
 			return obj, false
 		}
 		obj.brush = &b
 	case plusObjPen:
-		p, _, ok := parsePlusPen(data, 0)
+		p, _, ok := parsePlusPenLimits(data, 0, lim)
 		if !ok {
 			return obj, false
 		}
 		obj.pen = &p
 	case plusObjPath:
-		p, _, ok := parsePlusPath(data, 0, len(data))
+		p, _, ok := parsePlusPathLimits(data, 0, len(data), lim)
 		if !ok {
 			return obj, false
 		}
 		obj.path = p
 	case plusObjRegion:
-		r, _, ok := parsePlusRegion(data, 0, len(data))
+		r, _, ok := parsePlusRegionLimits(data, 0, len(data), lim)
 		if !ok {
 			return obj, false
 		}
 		obj.region = r
 	case plusObjImage:
-		im, _, ok := parsePlusImage(data, 0, len(data))
+		im, _, ok := parsePlusImageLimits(data, 0, len(data), lim)
 		if !ok {
 			return obj, false
 		}
 		obj.image = &im
 	case plusObjFont:
-		f, _, ok := parsePlusFont(data, 0, len(data))
+		f, _, ok := parsePlusFontLimits(data, 0, len(data), lim)
 		if !ok {
 			return obj, false
 		}
 		obj.font = &f
 	case plusObjStringFormat:
-		f, _, ok := parsePlusStringFormat(data, 0, len(data))
+		f, _, ok := parsePlusStringFormatLimits(data, 0, len(data), lim)
 		if !ok {
 			return obj, false
 		}
@@ -68,7 +86,7 @@ func parsePlusObject(data []byte, typ int) (plusObject, bool) {
 		}
 		obj.imgAttr = &a
 	case plusObjCustomLineCap:
-		c, _, ok := parsePlusCustomCap(data, 0, len(data))
+		c, _, ok := parsePlusCustomCapLimits(data, 0, len(data), lim)
 		if !ok {
 			return obj, false
 		}
@@ -81,7 +99,12 @@ func parsePlusObject(data []byte, typ int) (plusObject, bool) {
 
 // parsePlusBrush decodes an EmfPlusBrush starting at o.
 func parsePlusBrush(b []byte, o int) (plusBrush, int, bool) {
+	return parsePlusBrushLimits(b, o, DefaultLimits())
+}
+
+func parsePlusBrushLimits(b []byte, o int, lim Limits) (plusBrush, int, bool) {
 	var br plusBrush
+	maxPts := plusPointLimit(lim)
 	if o+8 > len(b) {
 		return br, o, false
 	}
@@ -104,6 +127,9 @@ func parsePlusBrush(b []byte, o int) (plusBrush, int, bool) {
 		br.hatchBg = pColor(b, o+8)
 		o += 12
 	case plusBrushTexture:
+		if o+8 > len(b) {
+			return br, o, false
+		}
 		flags := pU32(b, o)
 		br.wrapMode = int(pU32(b, o+4))
 		o += 8
@@ -115,7 +141,7 @@ func parsePlusBrush(b []byte, o int) (plusBrush, int, bool) {
 			br.hasMatrix = true
 			o += 24
 		}
-		im, no, ok := parsePlusImage(b, o, len(b))
+		im, no, ok := parsePlusImageLimits(b, o, len(b), lim)
 		if !ok {
 			return br, o, false
 		}
@@ -130,13 +156,10 @@ func parsePlusBrush(b []byte, o int) (plusBrush, int, bool) {
 		br.centerCol = pColor(b, o+8)
 		br.centerPt = pPointF(b, o+12)
 		nSur := int(pU32(b, o+20))
-		if nSur < 0 || nSur > 1<<20 {
+		if nSur < 0 || nSur > maxPts || uint64(o)+24+uint64(nSur)*4 > uint64(len(b)) {
 			return br, o, false
 		}
 		o += 24
-		if o+nSur*4 > len(b) {
-			return br, o, false
-		}
 		if nSur > 0 {
 			br.surround = make([]color.RGBA, nSur)
 			for i := 0; i < nSur; i++ {
@@ -153,7 +176,7 @@ func parsePlusBrush(b []byte, o int) (plusBrush, int, bool) {
 			if sz < 0 || o+sz > len(b) {
 				return br, o, false
 			}
-			p, no, ok := parsePlusPath(b, o, o+sz)
+			p, no, ok := parsePlusPathLimits(b, o, o+sz, lim)
 			if !ok {
 				return br, o, false
 			}
@@ -165,7 +188,7 @@ func parsePlusBrush(b []byte, o int) (plusBrush, int, bool) {
 			}
 			n := int(pU32(b, o))
 			o += 4
-			if n < 0 || n > 1<<20 || o+n*8 > len(b) {
+			if n < 0 || n > maxPts || uint64(o)+uint64(n)*8 > uint64(len(b)) {
 				return br, o, false
 			}
 			br.boundaryPts = make([]plusPt, n)
@@ -188,7 +211,7 @@ func parsePlusBrush(b []byte, o int) (plusBrush, int, bool) {
 			}
 			n := int(pU32(b, o))
 			o += 4
-			if n < 0 || n > 1<<20 || o+n*8 > len(b) {
+			if n < 0 || n > maxPts || uint64(o)+uint64(n)*8 > uint64(len(b)) {
 				return br, o, false
 			}
 			br.blendPos = make([]float64, n)
@@ -200,14 +223,14 @@ func parsePlusBrush(b []byte, o int) (plusBrush, int, bool) {
 			o += n * 8
 		} else if flags&(plusBrushDataBlendH|plusBrushDataBlendV) != 0 {
 			if flags&plusBrushDataBlendV != 0 {
-				pos, fac, no, ok := parsePlusBlendFactors(b, o)
+				pos, fac, no, ok := parsePlusBlendFactorsLimits(b, o, lim)
 				if !ok {
 					return br, o, false
 				}
 				br.blendPosV, br.blendFacV, o = pos, fac, no
 			}
 			if flags&plusBrushDataBlendH != 0 {
-				pos, fac, no, ok := parsePlusBlendFactors(b, o)
+				pos, fac, no, ok := parsePlusBlendFactorsLimits(b, o, lim)
 				if !ok {
 					return br, o, false
 				}
@@ -249,7 +272,7 @@ func parsePlusBrush(b []byte, o int) (plusBrush, int, bool) {
 			}
 			n := int(pU32(b, o))
 			o += 4
-			if n < 0 || n > 1<<20 || o+n*8 > len(b) {
+			if n < 0 || n > maxPts || uint64(o)+uint64(n)*8 > uint64(len(b)) {
 				return br, o, false
 			}
 			br.blendPos = make([]float64, n)
@@ -261,14 +284,14 @@ func parsePlusBrush(b []byte, o int) (plusBrush, int, bool) {
 			o += n * 8
 		} else if flags&(plusBrushDataBlendH|plusBrushDataBlendV) != 0 {
 			if flags&plusBrushDataBlendV != 0 {
-				pos, fac, no, ok := parsePlusBlendFactors(b, o)
+				pos, fac, no, ok := parsePlusBlendFactorsLimits(b, o, lim)
 				if !ok {
 					return br, o, false
 				}
 				br.blendPosV, br.blendFacV, o = pos, fac, no
 			}
 			if flags&plusBrushDataBlendH != 0 {
-				pos, fac, no, ok := parsePlusBlendFactors(b, o)
+				pos, fac, no, ok := parsePlusBlendFactorsLimits(b, o, lim)
 				if !ok {
 					return br, o, false
 				}
@@ -282,12 +305,16 @@ func parsePlusBrush(b []byte, o int) (plusBrush, int, bool) {
 }
 
 func parsePlusBlendFactors(b []byte, o int) ([]float64, []float64, int, bool) {
+	return parsePlusBlendFactorsLimits(b, o, DefaultLimits())
+}
+
+func parsePlusBlendFactorsLimits(b []byte, o int, lim Limits) ([]float64, []float64, int, bool) {
 	if o+4 > len(b) {
 		return nil, nil, o, false
 	}
 	n := int(pU32(b, o))
 	o += 4
-	if n < 0 || n > 1<<20 || o+n*8 > len(b) {
+	if n < 0 || n > plusPointLimit(lim) || uint64(o)+uint64(n)*8 > uint64(len(b)) {
 		return nil, nil, o, false
 	}
 	pos := make([]float64, n)
@@ -301,7 +328,12 @@ func parsePlusBlendFactors(b []byte, o int) ([]float64, []float64, int, bool) {
 
 // parsePlusPen decodes an EmfPlusPen starting at o.
 func parsePlusPen(b []byte, o int) (plusPen, int, bool) {
+	return parsePlusPenLimits(b, o, DefaultLimits())
+}
+
+func parsePlusPenLimits(b []byte, o int, lim Limits) (plusPen, int, bool) {
 	var p plusPen
+	maxPts := plusPointLimit(lim)
 	if o+20 > len(b) {
 		return p, o, false
 	}
@@ -384,7 +416,7 @@ func parsePlusPen(b []byte, o int) (plusPen, int, bool) {
 	}
 	if flags&plusPenDataDashLine != 0 {
 		n, ok := readU32()
-		if !ok || n < 0 || n > 1<<20 || o+n*4 > len(b) {
+		if !ok || n < 0 || n > maxPts || uint64(o)+uint64(n)*4 > uint64(len(b)) {
 			return p, o, false
 		}
 		p.dash = make([]float64, n)
@@ -402,7 +434,7 @@ func parsePlusPen(b []byte, o int) (plusPen, int, bool) {
 	}
 	if flags&plusPenDataCompoundLine != 0 {
 		n, ok := readU32()
-		if !ok || n < 0 || n > 1<<20 || o+n*4 > len(b) {
+		if !ok || n < 0 || n > maxPts || uint64(o)+uint64(n)*4 > uint64(len(b)) {
 			return p, o, false
 		}
 		p.compound = make([]float64, n)
@@ -420,7 +452,7 @@ func parsePlusPen(b []byte, o int) (plusPen, int, bool) {
 		if sz < 0 || o+sz > len(b) {
 			return p, o, false
 		}
-		c, no, ok := parsePlusCustomCap(b, o, o+sz)
+		c, no, ok := parsePlusCustomCapLimits(b, o, o+sz, lim)
 		if !ok {
 			return p, o, false
 		}
@@ -436,7 +468,7 @@ func parsePlusPen(b []byte, o int) (plusPen, int, bool) {
 		if sz < 0 || o+sz > len(b) {
 			return p, o, false
 		}
-		c, no, ok := parsePlusCustomCap(b, o, o+sz)
+		c, no, ok := parsePlusCustomCapLimits(b, o, o+sz, lim)
 		if !ok {
 			return p, o, false
 		}
@@ -446,7 +478,7 @@ func parsePlusPen(b []byte, o int) (plusPen, int, bool) {
 	if o+8 > len(b) {
 		return p, o, false
 	}
-	br, no, ok := parsePlusBrush(b, o)
+	br, no, ok := parsePlusBrushLimits(b, o, lim)
 	if !ok {
 		return p, o, false
 	}
@@ -457,6 +489,10 @@ func parsePlusPen(b []byte, o int) (plusPen, int, bool) {
 
 // parsePlusPath decodes an EmfPlusPath within b[o:end].
 func parsePlusPath(b []byte, o, end int) (*plusPath, int, bool) {
+	return parsePlusPathLimits(b, o, end, DefaultLimits())
+}
+
+func parsePlusPathLimits(b []byte, o, end int, lim Limits) (*plusPath, int, bool) {
 	if end > len(b) {
 		end = len(b)
 	}
@@ -466,7 +502,7 @@ func parsePlusPath(b []byte, o, end int) (*plusPath, int, bool) {
 	ver := pU32(b, o)
 	count := int(pU32(b, o+4))
 	flags := pU32(b, o+8)
-	if count < 0 || count > 1<<20 {
+	if count < 0 || count > plusPointLimit(lim) {
 		return nil, o, false
 	}
 	o += 12
@@ -515,6 +551,10 @@ func parsePlusPath(b []byte, o, end int) (*plusPath, int, bool) {
 
 // parsePlusRegion decodes an EmfPlusRegion within b[o:end].
 func parsePlusRegion(b []byte, o, end int) (*plusRegionNode, int, bool) {
+	return parsePlusRegionLimits(b, o, end, DefaultLimits())
+}
+
+func parsePlusRegionLimits(b []byte, o, end int, lim Limits) (*plusRegionNode, int, bool) {
 	if end > len(b) {
 		end = len(b)
 	}
@@ -522,20 +562,27 @@ func parsePlusRegion(b []byte, o, end int) (*plusRegionNode, int, bool) {
 		return nil, o, false
 	}
 	count := int(pU32(b, o+4))
-	if count < 0 || count > 1<<20 {
+	if count < 0 || count > plusPointLimit(lim) {
 		return nil, o, false
 	}
 	o += 8
 	remaining := count + 1
-	node, no, ok := parsePlusRegionNode(b[:end], o, &remaining)
+	node, no, ok := parsePlusRegionNodeLimits(b[:end], o, &remaining, 0, lim)
 	if !ok || remaining != 0 {
 		return nil, o, false
 	}
 	return node, no, true
 }
 
+const plusRegionMaxDepth = 64
+
+// parsePlusRegionNode is retained for direct callers; see parsePlusRegionNodeLimits.
 func parsePlusRegionNode(b []byte, o int, remaining *int) (*plusRegionNode, int, bool) {
-	if *remaining <= 0 || o+4 > len(b) {
+	return parsePlusRegionNodeLimits(b, o, remaining, 0, DefaultLimits())
+}
+
+func parsePlusRegionNodeLimits(b []byte, o int, remaining *int, depth int, lim Limits) (*plusRegionNode, int, bool) {
+	if *remaining <= 0 || o+4 > len(b) || depth > plusRegionMaxDepth {
 		return nil, o, false
 	}
 	*remaining--
@@ -544,11 +591,11 @@ func parsePlusRegionNode(b []byte, o int, remaining *int) (*plusRegionNode, int,
 	n := &plusRegionNode{Type: typ}
 	switch typ {
 	case plusRegionAnd, plusRegionOr, plusRegionXor, plusRegionExclude, plusRegionComplement:
-		l, no, ok := parsePlusRegionNode(b, o, remaining)
+		l, no, ok := parsePlusRegionNodeLimits(b, o, remaining, depth+1, lim)
 		if !ok {
 			return nil, o, false
 		}
-		r, no2, ok := parsePlusRegionNode(b, no, remaining)
+		r, no2, ok := parsePlusRegionNodeLimits(b, no, remaining, depth+1, lim)
 		if !ok {
 			return nil, o, false
 		}
@@ -569,7 +616,7 @@ func parsePlusRegionNode(b []byte, o int, remaining *int) (*plusRegionNode, int,
 		if sz <= 0 || o+sz > len(b) {
 			return nil, o, false
 		}
-		p, no, ok := parsePlusPath(b, o, o+sz)
+		p, no, ok := parsePlusPathLimits(b, o, o+sz, lim)
 		if !ok {
 			return nil, o, false
 		}
@@ -584,6 +631,10 @@ func parsePlusRegionNode(b []byte, o int, remaining *int) (*plusRegionNode, int,
 
 // parsePlusImage decodes an EmfPlusImage within b[o:end].
 func parsePlusImage(b []byte, o, end int) (plusImage, int, bool) {
+	return parsePlusImageLimits(b, o, end, DefaultLimits())
+}
+
+func parsePlusImageLimits(b []byte, o, end int, lim Limits) (plusImage, int, bool) {
 	var im plusImage
 	if end > len(b) {
 		end = len(b)
@@ -591,6 +642,7 @@ func parsePlusImage(b []byte, o, end int) (plusImage, int, bool) {
 	if o+8 > end {
 		return im, o, false
 	}
+	maxPixels, maxBytes := plusImageLimits(lim)
 	typ := pU32(b, o+4)
 	o += 8
 	switch typ {
@@ -608,8 +660,20 @@ func parsePlusImage(b []byte, o, end int) (plusImage, int, bool) {
 		if im.width <= 0 || im.height <= 0 || im.width > 1<<16 || im.height > 1<<16 {
 			return im, o, false
 		}
+		if uint64(im.width)*uint64(im.height) > uint64(maxPixels) {
+			return im, o, false
+		}
 		if im.bitmapType == 2 { // Compressed
-			img, _, err := image.Decode(bytes.NewReader(b[o:end]))
+			raw := b[o:end]
+			cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
+			if err != nil {
+				return im, end, false
+			}
+			if cfg.Width <= 0 || cfg.Height <= 0 ||
+				uint64(cfg.Width)*uint64(cfg.Height) > uint64(maxPixels) {
+				return im, end, false
+			}
+			img, _, err := image.Decode(bytes.NewReader(raw))
 			if err != nil {
 				return im, end, false
 			}
@@ -640,7 +704,7 @@ func parsePlusImage(b []byte, o, end int) (plusImage, int, bool) {
 			}
 			o += n * 4
 		}
-		img, no, ok := decodePlusBitmap(b, o, end, im.width, im.height, im.stride, im.pixelFormat, pal)
+		img, no, ok := decodePlusBitmapLimits(b, o, end, im.width, im.height, im.stride, im.pixelFormat, pal, lim)
 		if !ok {
 			return im, o, false
 		}
@@ -657,6 +721,9 @@ func parsePlusImage(b []byte, o, end int) (plusImage, int, bool) {
 		if sz < 0 || o+sz > end {
 			return im, o, false
 		}
+		if sz > maxBytes {
+			return im, o, false
+		}
 		im.metaData = append([]byte(nil), b[o:o+sz]...)
 		im.width = 1
 		im.height = 1
@@ -668,6 +735,10 @@ func parsePlusImage(b []byte, o, end int) (plusImage, int, bool) {
 
 // decodePlusBitmap converts raw EMF+ bitmap pixel data into an image.
 func decodePlusBitmap(b []byte, o, end, width, height, stride int, pf uint32, pal color.Palette) (image.Image, int, bool) {
+	return decodePlusBitmapLimits(b, o, end, width, height, stride, pf, pal, DefaultLimits())
+}
+
+func decodePlusBitmapLimits(b []byte, o, end, width, height, stride int, pf uint32, pal color.Palette, lim Limits) (image.Image, int, bool) {
 	if stride < 0 {
 		stride = -stride
 	}
@@ -675,13 +746,25 @@ func decodePlusBitmap(b []byte, o, end, width, height, stride int, pf uint32, pa
 	if bpp == 0 {
 		return nil, o, false
 	}
-	if stride == 0 {
-		stride = (width*bpp + 31) / 32 * 4
-	}
-	need := stride * height
-	if need < 0 || o+need > end {
+	if width <= 0 || height <= 0 {
 		return nil, o, false
 	}
+	maxPixels, maxBytes := plusImageLimits(lim)
+	if uint64(width)*uint64(height) > uint64(maxPixels) {
+		return nil, o, false
+	}
+	if stride == 0 {
+		stride64 := (uint64(width)*uint64(bpp) + 31) / 32 * 4
+		if stride64 > uint64(maxBytes) {
+			return nil, o, false
+		}
+		stride = int(stride64)
+	}
+	need64 := uint64(stride) * uint64(height)
+	if need64 > uint64(maxBytes) || uint64(o)+need64 > uint64(end) {
+		return nil, o, false
+	}
+	need := int(need64)
 	src := b[o : o+need]
 	img := image.NewRGBA(image.Rect(0, 0, width, height))
 	// PixelFormat bit 19 is the P (premultiplied alpha) flag.
@@ -823,6 +906,10 @@ func unpremultiply(c color.RGBA) (uint8, uint8, uint8) {
 
 // parsePlusFont decodes an EmfPlusFont within b[o:end].
 func parsePlusFont(b []byte, o, end int) (plusFont, int, bool) {
+	return parsePlusFontLimits(b, o, end, DefaultLimits())
+}
+
+func parsePlusFontLimits(b []byte, o, end int, lim Limits) (plusFont, int, bool) {
 	var f plusFont
 	if end > len(b) {
 		end = len(b)
@@ -834,7 +921,11 @@ func parsePlusFont(b []byte, o, end int) (plusFont, int, bool) {
 	f.unit = int(pU32(b, o+8))
 	f.style = int(pU32(b, o+12))
 	length := int(pU32(b, o+20))
-	if length < 0 || length > 1<<16 || o+24+length*2 > end {
+	maxLen := plusStringLimit(lim)
+	if maxLen > 1<<16 {
+		maxLen = 1 << 16
+	}
+	if length < 0 || length > maxLen || uint64(o)+24+uint64(length)*2 > uint64(end) {
 		return f, o, false
 	}
 	u := make([]uint16, length)
@@ -849,6 +940,10 @@ func parsePlusFont(b []byte, o, end int) (plusFont, int, bool) {
 
 // parsePlusStringFormat decodes an EmfPlusStringFormat within b[o:end].
 func parsePlusStringFormat(b []byte, o, end int) (plusStringFormat, int, bool) {
+	return parsePlusStringFormatLimits(b, o, end, DefaultLimits())
+}
+
+func parsePlusStringFormatLimits(b []byte, o, end int, lim Limits) (plusStringFormat, int, bool) {
 	var f plusStringFormat
 	if end > len(b) {
 		end = len(b)
@@ -871,7 +966,11 @@ func parsePlusStringFormat(b []byte, o, end int) (plusStringFormat, int, bool) {
 	nTab := int(pU32(b, o+52))
 	nRange := int(pU32(b, o+56))
 	o += 60
-	if nTab < 0 || nRange < 0 || nTab > 1<<16 || nRange > 1<<16 || o+nTab*4+nRange*8 > end {
+	maxN := plusPointLimit(lim)
+	if maxN > 1<<16 {
+		maxN = 1 << 16
+	}
+	if nTab < 0 || nRange < 0 || nTab > maxN || nRange > maxN || uint64(o)+uint64(nTab)*4+uint64(nRange)*8 > uint64(end) {
 		return f, o, false
 	}
 	f.tabStops = make([]float64, nTab)
@@ -901,6 +1000,10 @@ func parsePlusImageAttrs(b []byte, o int) (plusImageAttrs, int, bool) {
 
 // parsePlusCustomCap decodes an EmfPlusCustomLineCap within b[o:end].
 func parsePlusCustomCap(b []byte, o, end int) (*plusCustomCap, int, bool) {
+	return parsePlusCustomCapLimits(b, o, end, DefaultLimits())
+}
+
+func parsePlusCustomCapLimits(b []byte, o, end int, lim Limits) (*plusCustomCap, int, bool) {
 	if end > len(b) {
 		end = len(b)
 	}
@@ -951,7 +1054,7 @@ func parsePlusCustomCap(b []byte, o, end int) (*plusCustomCap, int, bool) {
 			if sz < 0 || o+sz > end {
 				return nil, o, false
 			}
-			p, no, ok := parsePlusPath(b, o, o+sz)
+			p, no, ok := parsePlusPathLimits(b, o, o+sz, lim)
 			if !ok {
 				return nil, o, false
 			}
@@ -966,7 +1069,7 @@ func parsePlusCustomCap(b []byte, o, end int) (*plusCustomCap, int, bool) {
 			if sz < 0 || o+sz > end {
 				return nil, o, false
 			}
-			p, no, ok := parsePlusPath(b, o, o+sz)
+			p, no, ok := parsePlusPathLimits(b, o, o+sz, lim)
 			if !ok {
 				return nil, o, false
 			}

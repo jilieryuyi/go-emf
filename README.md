@@ -7,6 +7,7 @@
 - **Go 原生实现**：EMF 文件头、记录解析、设备上下文和图形记录处理由 Go 实现。
 - **无需 cgo**：不调用 C/C++ 代码或平台原生动态库。
 - **记录解析与回放**：支持读取 EMF 记录，并通过绘制设备进行图形回放。
+- **文本与字体**：支持 `EXTTEXTOUTA/W`、`POLYTEXTOUTA/W`、`SMALLTEXTOUT`、`EXTCREATEFONTINDIRECTW` 的解析与回放；对齐、`ETO_OPAQUE`/`ETO_CLIPPED`、dx/PDY、RTL 与当前点更新已实现。字体映射器、代码页转换、下划线/删除线和字体旋转等仍属部分支持。
 - **SVG 矢量输出**：支持将 EMF 回放为 SVG 字节或栅格图像。
 
 ## SVG 矢量输出
@@ -47,6 +48,7 @@ go get github.com/jilieryuyi/go-emf
 - **Native Go implementation**: EMF headers, record parsing, device context, and drawing-record processing are implemented in Go.
 - **No cgo**: It does not call C/C++ code or platform-native shared libraries.
 - **Record parsing and playback**: Parses EMF records and replays drawing operations through a device interface.
+- **Text and fonts**: Parses and replays `EXTTEXTOUTA/W`, `POLYTEXTOUTA/W`, `SMALLTEXTOUT`, and `EXTCREATEFONTINDIRECTW`, including alignment, `ETO_OPAQUE`/`ETO_CLIPPED`, dx/PDY, RTL, and current-position updates. Font mapping, code-page conversion, underline/strikeout, and rotated fonts remain partially supported.
 - **SVG vector output**: replays an EMF into SVG bytes or a raster image.
 
 ### SVG vector output

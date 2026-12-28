@@ -44,6 +44,15 @@ type deviceContext struct {
 	path    pathBuffer
 	inPath  bool
 
+	// 当前文本记录的临时状态：仅在单次 text 记录绘制期间有效。
+	textOpts         uint32
+	textRect         RectL
+	textRectValid    bool
+	textDx           []int32
+	textGraphicsMode uint32
+	textExScale      float32
+	textEyScale      float32
+
 	clip *regionObj // nil means unbounded clip
 
 	// pixelScale：栅格超采样倍率（>1 时放大设备坐标与笔宽）。
@@ -81,6 +90,7 @@ func (dc *deviceContext) clone() deviceContext {
 		cp.clip = dc.clip.clone()
 	}
 	cp.path.pts = append([]pathPoint(nil), dc.path.pts...)
+	cp.textDx = append([]int32(nil), dc.textDx...)
 	cp.stack = nil
 	return cp
 }

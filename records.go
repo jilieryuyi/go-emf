@@ -200,6 +200,33 @@ const (
 	WINDING   = 2
 )
 
+// ExtTextOut options (MS-EMF ExtTextOutOptions).
+const (
+	ETO_OPAQUE            = 0x0002
+	ETO_CLIPPED           = 0x0004
+	ETO_GLYPH_INDEX       = 0x0010
+	ETO_RTLREADING        = 0x0080
+	ETO_NO_RECT           = 0x0100
+	ETO_SMALL_CHARS       = 0x0200
+	ETO_NUMERICSLOCAL     = 0x0400
+	ETO_NUMERICSLATIN     = 0x0800
+	ETO_IGNORELANGUAGE    = 0x1000
+	ETO_PDY               = 0x2000
+	ETO_REVERSE_INDEX_MAP = 0x10000
+)
+
+// Graphics modes (MS-EMF GraphicsMode).
+const (
+	GM_COMPATIBLE = 1
+	GM_ADVANCED   = 2
+)
+
+// Background modes (MS-EMF BackgroundMode).
+const (
+	BK_TRANSPARENT = 1
+	BK_OPAQUE      = 2
+)
+
 // Arc kinds for Device.drawArc.
 const (
 	arcOpen  = 0

@@ -34,7 +34,11 @@ func benchPolygonEMF(n int) []byte {
 
 func benchTextEMF() []byte {
 	text := []byte("Hello benchmark EMF text")
-	body := bCat(bI32(10), bI32(20), bU32(uint32(len(text))), bU32(80), make([]byte, 36), text)
+	// EMR_EXTTEXTOUTA: Bounds(16) + iGraphicsMode(4) + exScale(4) + eyScale(4)
+	// + EmrText(40) + payload；offString 相对记录起点 = 8+68 = 76。
+	body := bCat(make([]byte, 16), bU32(0), bF32(1), bF32(1),
+		emrTextBytes(PointL{10, 20}, uint32(len(text)), 76, 0, RectL{}, 0),
+		text)
 	return buildEMF(emfRec(EMR_EXTTEXTOUTA, body))
 }
 
