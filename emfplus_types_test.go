@@ -6,6 +6,55 @@ import (
 	"testing"
 )
 
+func TestEMFPlusTypeEnumerations(t *testing.T) {
+	tests := []struct {
+		name string
+		got  int
+		want int
+	}{
+		{"BrushTypeSolid", plusBrushSolid, 0},
+		{"BrushTypeHatch", plusBrushHatch, 1},
+		{"BrushTypeTexture", plusBrushTexture, 2},
+		{"BrushTypePathGradient", plusBrushPathGradient, 3},
+		{"BrushTypeLinearGradient", plusBrushLinearGradient, 4},
+		{"CombineModeReplace", plusCombineReplace, 0},
+		{"CombineModeIntersect", plusCombineIntersect, 1},
+		{"CombineModeUnion", plusCombineUnion, 2},
+		{"CombineModeXor", plusCombineXor, 3},
+		{"CombineModeExclude", plusCombineExclude, 4},
+		{"CombineModeComplement", plusCombineComplement, 5},
+		{"UnitTypeWorld", plusUnitWorld, 0},
+		{"UnitTypeDisplay", plusUnitDisplay, 1},
+		{"UnitTypePixel", plusUnitPixel, 2},
+		{"UnitTypePoint", plusUnitPoint, 3},
+		{"UnitTypeInch", plusUnitInch, 4},
+		{"UnitTypeDocument", plusUnitDocument, 5},
+		{"UnitTypeMillimeter", plusUnitMillimeter, 6},
+		{"RegionNodeDataTypeAnd", plusRegionAnd, 1},
+		{"RegionNodeDataTypeOr", plusRegionOr, 2},
+		{"RegionNodeDataTypeXor", plusRegionXor, 3},
+		{"RegionNodeDataTypeExclude", plusRegionExclude, 4},
+		{"RegionNodeDataTypeComplement", plusRegionComplement, 5},
+		{"RegionNodeDataTypeRect", plusRegionRect, 0x10000000},
+		{"RegionNodeDataTypePath", plusRegionPath, 0x10000001},
+		{"RegionNodeDataTypeEmpty", plusRegionEmpty, 0x10000002},
+		{"RegionNodeDataTypeInfinite", plusRegionInfinite, 0x10000003},
+		{"PathPointTypeStart", plusPathPointTypeStart, 0},
+		{"PathPointTypeLine", plusPathPointTypeLine, 1},
+		{"PathPointTypeBezier", plusPathPointTypeBezier, 3},
+		{"PathPointTypeDashMode", plusPathPointTypeDashMode, 0x10},
+		{"PathPointTypeMarker", plusPathPointTypeMarker, 0x20},
+		{"PathPointTypeClose", plusPathPointTypeClose, 0x80},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.got != tt.want {
+				t.Fatalf("%s = %#x, want %#x", tt.name, tt.got, tt.want)
+			}
+		})
+	}
+}
+
 func TestPlusRectHelpers(t *testing.T) {
 	r := plusRectF{X: 1, Y: 2, W: 3, H: 4}
 	if r.empty() {
