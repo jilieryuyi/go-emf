@@ -192,12 +192,17 @@ const (
 
 // EMF+ line caps / joins / styles (MS-EMFPLUS §2.1.1).
 const (
-	plusCapFlat        = 0
-	plusCapSquare      = 1
-	plusCapRound       = 2
-	plusCapTriangle    = 3
-	plusCapNoAnchor    = 0x10
-	plusCapArrowAnchor = 0x14
+	plusCapFlat          = 0
+	plusCapSquare        = 1
+	plusCapRound         = 2
+	plusCapTriangle      = 3
+	plusCapNoAnchor      = 0x10
+	plusCapSquareAnchor  = 0x11
+	plusCapRoundAnchor   = 0x12
+	plusCapDiamondAnchor = 0x13
+	plusCapArrowAnchor   = 0x14
+	plusCapAnchorMask    = 0xF0
+	plusCapCustom        = 0xFF
 )
 
 const (
@@ -205,6 +210,29 @@ const (
 	plusJoinBevel        = 1
 	plusJoinRound        = 2
 	plusJoinMiterClipped = 3
+)
+
+const (
+	plusLineStyleSolid = iota
+	plusLineStyleDash
+	plusLineStyleDot
+	plusLineStyleDashDot
+	plusLineStyleDashDotDot
+	plusLineStyleCustom
+)
+
+const (
+	plusDashedCapFlat     = iota
+	plusDashedCapRound    = 2
+	plusDashedCapTriangle = 3
+)
+
+const (
+	plusPenAlignmentCenter = iota
+	plusPenAlignmentInset
+	plusPenAlignmentLeft
+	plusPenAlignmentOutset
+	plusPenAlignmentRight
 )
 
 // EMF+ PixelFormat values (MS-EMFPLUS §2.1.1 PixelFormat).

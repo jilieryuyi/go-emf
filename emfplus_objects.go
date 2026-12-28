@@ -335,6 +335,17 @@ func parsePlusBlendFactorsLimits(b []byte, o int, lim Limits) ([]float64, []floa
 	return pos, fac, o + n*8, true
 }
 
+func validPlusLineCap(v int) bool {
+	switch v {
+	case plusCapFlat, plusCapSquare, plusCapRound, plusCapTriangle,
+		plusCapNoAnchor, plusCapSquareAnchor, plusCapRoundAnchor,
+		plusCapDiamondAnchor, plusCapArrowAnchor, plusCapAnchorMask, plusCapCustom:
+		return true
+	default:
+		return false
+	}
+}
+
 // parsePlusPen decodes an EmfPlusPen starting at o.
 func parsePlusPen(b []byte, o int) (plusPen, int, bool) {
 	return parsePlusPenLimits(b, o, DefaultLimits())
@@ -385,6 +396,9 @@ func parsePlusPenLimits(b []byte, o int, lim Limits) (plusPen, int, bool) {
 		if !ok {
 			return p, o, false
 		}
+		if !validPlusLineCap(v) {
+			return p, o, false
+		}
 		p.startCap = v
 	}
 	if flags&plusPenDataEndCap != 0 {
@@ -392,11 +406,14 @@ func parsePlusPenLimits(b []byte, o int, lim Limits) (plusPen, int, bool) {
 		if !ok {
 			return p, o, false
 		}
+		if !validPlusLineCap(v) {
+			return p, o, false
+		}
 		p.endCap = v
 	}
 	if flags&plusPenDataJoin != 0 {
 		v, ok := readU32()
-		if !ok {
+		if !ok || v < plusJoinMiter || v > plusJoinMiterClipped {
 			return p, o, false
 		}
 		p.join = v
@@ -410,14 +427,14 @@ func parsePlusPenLimits(b []byte, o int, lim Limits) (plusPen, int, bool) {
 	}
 	if flags&plusPenDataLineStyle != 0 {
 		v, ok := readU32()
-		if !ok {
+		if !ok || v < plusLineStyleSolid || v > plusLineStyleCustom {
 			return p, o, false
 		}
 		p.lineStyle = v
 	}
 	if flags&plusPenDataDashedCap != 0 {
 		v, ok := readU32()
-		if !ok {
+		if !ok || v != plusDashedCapFlat && v != plusDashedCapRound && v != plusDashedCapTriangle {
 			return p, o, false
 		}
 		p.dashCap = v
@@ -442,7 +459,7 @@ func parsePlusPenLimits(b []byte, o int, lim Limits) (plusPen, int, bool) {
 	}
 	if flags&plusPenDataAlignment != 0 {
 		v, ok := readU32()
-		if !ok {
+		if !ok || v < plusPenAlignmentCenter || v > plusPenAlignmentRight {
 			return p, o, false
 		}
 		p.alignment = v

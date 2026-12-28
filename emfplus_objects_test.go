@@ -665,6 +665,47 @@ func TestParsePlusPenFull(t *testing.T) {
 	if _, _, ok := parsePlusPen(badUnit, 0); ok {
 		t.Fatal("pen invalid unit")
 	}
+	parseOptional := func(flag uint16, value uint32) bool {
+		data := bCat(mk(flag, bU32(value)), plusSolidBrushData(0xFF112233))
+		_, _, ok := parsePlusPen(data, 0)
+		return ok
+	}
+	validEnums := []struct {
+		name   string
+		flag   uint16
+		values []uint32
+	}{
+		{"start cap", plusPenDataStartCap, []uint32{0, 1, 2, 3, 0x10, 0x11, 0x12, 0x13, 0x14, 0xF0, 0xFF}},
+		{"end cap", plusPenDataEndCap, []uint32{0, 0x14, 0xFF}},
+		{"join", plusPenDataJoin, []uint32{0, 1, 2, 3}},
+		{"line style", plusPenDataLineStyle, []uint32{0, 1, 2, 3, 4, 5}},
+		{"dashed cap", plusPenDataDashedCap, []uint32{0, 2, 3}},
+		{"alignment", plusPenDataAlignment, []uint32{0, 1, 2, 3, 4}},
+	}
+	for _, tc := range validEnums {
+		for _, value := range tc.values {
+			if !parseOptional(tc.flag, value) {
+				t.Errorf("%s enum value %#x rejected", tc.name, value)
+			}
+		}
+	}
+	invalidEnums := []struct {
+		name  string
+		flag  uint16
+		value uint32
+	}{
+		{"start cap", plusPenDataStartCap, 0x15},
+		{"end cap", plusPenDataEndCap, 0x20},
+		{"join", plusPenDataJoin, 4},
+		{"line style", plusPenDataLineStyle, 6},
+		{"dashed cap", plusPenDataDashedCap, 1},
+		{"alignment", plusPenDataAlignment, 5},
+	}
+	for _, tc := range invalidEnums {
+		if parseOptional(tc.flag, tc.value) {
+			t.Errorf("%s enum value %#x accepted", tc.name, tc.value)
+		}
+	}
 	// Each optional field truncation.
 	trunc := []struct {
 		flag uint16

@@ -500,6 +500,8 @@ EMF+ 记录承载于 EMR_COMMENT，但它们不是 EMR RecordType 的同一枚�
 
 对象数据的子类型/字段审计需独立于 RecordType 矩阵追踪。本批对 BrushData 的按类型有效位、互斥可选数据、WrapMode、FocusScale 及 TextureBrush 的变换数据进行校验；PenData 校验 Type、已定义 flags 与 UnitType。该批次不代表 Brush/Pen 所有绘制语义或 Pen 可选枚举值已完成。
 
+后续 PenData 枚举审计已按规范枚举拒绝未定义的 LineCapType、LineJoinType、LineStyle、DashedLineCapType 与 PenAlignment 数值；MiterLimit、DashOffset、dash/compound 数组的取值语义仍需单独审计。
+
 具体 RecordType 名称和编号必须以锁定的 MS-EMFPLUS 版本导出的正式枚举为准；不得把上面分类清单当作完整枚举。
 
 ## 7. 测试与质量体系
@@ -606,6 +608,7 @@ EMF+ 记录承载于 EMR_COMMENT，但它们不是 EMR RecordType 的同一枚�
 | 2026-12-29 | P1：EMR_EXTCREATEPEN 可变字段校验 | 校验 LogPenEx 固定字段、`NumStyleEntries` 数组长度及可选 DIB header/bits 区间，避免数组截断和字段相互覆盖 | `go test ./... -count=1 -cover` 100.0%；`go vet ./...` PASS | 待提交 | 用户样式线型的绘制语义及其他位图记录仍待实现/审计 |
 | 2026-12-29 | P5：文本、字体与字符布局 | 重写 `playExtCreateFont` 全字段解析；新增 `text_layout.go`（`textGlyphOffsets`/`textAdvanceSum`/`textLogicalToDeviceDelta`）；重写 `playExtTextOut`/`playPolyTextOut`/`playSmallTextOut`/`readEmrText`/`drawTextRecord`（ETO_OPAQUE/CLIPPED/GLYPH_INDEX/RTLREADING/PDY、TA 对齐、TA_UPDATECP、`MaxStringLen` 资源限制）；`raster.go`/`device_render.go` 的 `drawText` 支持对齐、裁剪矩形与逐字符间距绘制；新增 `text_records_test.go`、`coverage_fill_test.go`、`text_layout.go` | `go test ./... -count=1 -coverprofile=cover_final.out` 100.0%（未覆盖块 0）；`go test -run TestCoverageFill -v .` PASS；`go vet ./...` PASS | 待提交 | 字体映射器/代码页转换、underline/strikeout、escapement/orientation 旋转、ETO_GLYPH_INDEX 字形绘制、SVG 后端逐字符文本尚未实现；SVG `drawStringSpaced` 与栅格默认步进缩放策略存在差异 |
 | 2026-12-29 | P0/P7：EMF+ Brush/Pen 字段约束 | 对照 MS-EMFPLUS 20.0 BrushData/PenData 结构、[PenData Flags](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/ffbb5332-4e04-4bca-9161-30217b0ec164) 与 [WrapMode](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/79d01e4a-6a59-4464-bd8c-2d3fe26df5bc)：校验 Texture/PathGradient/LinearGradient 按类型允许的 BrushData flags、预设颜色与 BlendFactors 互斥、WrapMode 0..4、FocusScale 严格范围；修正 TextureBrush 在 `Transform|DoNotTransform` 时仍需读取矩阵，并在回放时遵守 DoNotTransform；拒绝非零 Pen Type、未定义 PenData flags 和非法 UnitType | 定向 Brush/Pen 测试 PASS；`go test ./... -count=1 -cover` 100.0%；`go vet ./...` PASS；`git diff --check` PASS | 本次提交 | Pen 可选枚举值、Gamma 与其他对象绘制语义仍需逐条规范审计；本批不构成协议 100% |
+| 2026-12-29 | P0/P7：EMF+ Pen 可选枚举字段约束 | 对照 [LineCapType](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/1b87da0b-bfd6-458a-805e-d99d6eb3b16b)、[LineJoinType](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/2ac2f9f4-56e4-4cfb-96dd-169229bc4517)、[LineStyle](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/3435a9d6-b0ba-4c73-bfd2-e7dbe6e7e9de)、[DashedLineCapType](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/411e7bbe-5513-40d1-b167-c8e08ab4d946)、[PenAlignment](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/22cd03cb-3602-4f0c-b5ef-777348a7ddf6) 与 [EmfPlusPenOptionalData](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/5ef071f3-f503-4f16-b027-7c4bcf2d1d81)：对每个已设置的可选字段验证数值属于规范枚举，并覆盖各枚举合法值及无效邻接值 | `go test ./... -run '^TestParsePlusPenFull$' -count=1` PASS；`go test ./... -count=1 -cover` 100.0%；`go vet ./...` PASS；`git diff --check` PASS | 本次提交 | MiterLimit、DashOffset、dash/compound 数组数值约束和 Pen 绘制语义尚待审计 |
 
 后续批次必须更新本表，并同步更新第 5、6 节覆盖矩阵。不得仅因代码中出现 case 就把记录状态标为完成。
 
