@@ -1142,12 +1142,29 @@ func TestHeaderFigure3AndStrictValidation(t *testing.T) {
 			binary.LittleEndian.PutUint32(b[64:68], 88)
 			return b
 		}, "description out of range"},
+		{"descriptionPixelOverlap", func() []byte {
+			b := extendedHeaderStream(128)
+			binary.LittleEndian.PutUint32(b[60:64], 4)
+			binary.LittleEndian.PutUint32(b[64:68], 112)
+			binary.LittleEndian.PutUint32(b[88:92], 16)
+			binary.LittleEndian.PutUint32(b[92:96], 104)
+			return b
+		}, "description overlaps pixel format descriptor"},
 	}
 	for _, tc := range cases {
 		err := Validate(tc.build(), DefaultParseOptions())
 		if !errors.Is(err, ErrInvalidEMF) || !strings.Contains(err.Error(), tc.msg) {
 			t.Fatalf("%s = %v", tc.name, err)
 		}
+	}
+
+	adjacent := extendedHeaderStream(128)
+	binary.LittleEndian.PutUint32(adjacent[60:64], 4)
+	binary.LittleEndian.PutUint32(adjacent[64:68], 112)
+	binary.LittleEndian.PutUint32(adjacent[88:92], 8)
+	binary.LittleEndian.PutUint32(adjacent[92:96], 104)
+	if err := Validate(adjacent, DefaultParseOptions()); err != nil {
+		t.Fatalf("adjacent description and pixel format ranges: %v", err)
 	}
 
 	handles := extendedHeaderStream(88)

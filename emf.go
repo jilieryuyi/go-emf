@@ -499,6 +499,11 @@ func (e *EMF) validateHeader(rawOpenGL uint32) error {
 			return malformed(ErrInvalidEMF, 0, 0, EMR_HEADER, "description out of range")
 		}
 	}
+	if h.PixelFormat != 0 && h.DescriptionLen != 0 &&
+		uint64(h.PixelFormatOffset) < uint64(h.DescriptionOffset)+uint64(h.DescriptionLen)*2 &&
+		uint64(h.DescriptionOffset) < uint64(h.PixelFormatOffset)+uint64(h.PixelFormat) {
+		return malformed(ErrInvalidEMF, 0, 0, EMR_HEADER, "description overlaps pixel format descriptor")
+	}
 	if int(h.Handles) > e.opts.Limits.normalized().MaxObjects {
 		return malformed(ErrResourceLimit, 0, 0, EMR_HEADER, "EMR_HEADER nHandles exceeds MaxObjects")
 	}
