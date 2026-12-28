@@ -1,4 +1,4 @@
-﻿package emf
+package emf
 
 import (
 	"image/color"
@@ -19,6 +19,18 @@ func TestEMFPlusTypeEnumerations(t *testing.T) {
 		{"BrushTypeLinearGradient", plusBrushLinearGradient, 4},
 		{"BitmapDataTypePixel", plusBitmapDataPixel, 0},
 		{"BitmapDataTypeCompressed", plusBitmapDataCompressed, 1},
+		{"ImageDataTypeUnknown", plusImageDataUnknown, 0},
+		{"ImageDataTypeBitmap", plusImageDataBitmap, 1},
+		{"ImageDataTypeMetafile", plusImageDataMetafile, 2},
+		{"MetafileDataTypeWmf", plusMetafileDataWmf, 1},
+		{"MetafileDataTypeWmfPlaceable", plusMetafileDataWmfPlaceable, 2},
+		{"MetafileDataTypeEmf", plusMetafileDataEmf, 3},
+		{"MetafileDataTypeEmfPlusOnly", plusMetafileDataEmfPlusOnly, 4},
+		{"MetafileDataTypeEmfPlusDual", plusMetafileDataEmfPlusDual, 5},
+		{"PaletteStyleHasAlpha", plusPaletteStyleHasAlpha, 1},
+		{"PaletteStyleGrayScale", plusPaletteStyleGrayScale, 2},
+		{"PaletteStyleHalftone", plusPaletteStyleHalftone, 4},
+		{"PaletteStyleMask", plusPaletteStyleMask, 7},
 		{"CombineModeReplace", plusCombineReplace, 0},
 		{"CombineModeIntersect", plusCombineIntersect, 1},
 		{"CombineModeUnion", plusCombineUnion, 2},
@@ -697,4 +709,3 @@ func TestMinInt(t *testing.T) {
 		t.Fatal("minInt")
 	}
 }
-

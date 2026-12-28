@@ -1,4 +1,4 @@
-﻿package emf
+package emf
 
 import (
 	"bytes"
@@ -182,9 +182,9 @@ func TestParsePlusBrushAllKinds(t *testing.T) {
 func plusPathGradientPrefix(flags uint32) []byte {
 	return bCat(bU32(0), bU32(plusBrushPathGradient),
 		bU32(flags), bU32(0), // flags, wrapMode
-		bU32(0xFF00FF00),      // center color
-		bF32(1), bF32(2),      // center point
-		bI32(0),               // surround count
+		bU32(0xFF00FF00), // center color
+		bF32(1), bF32(2), // center point
+		bI32(0), // surround count
 	)
 }
 
@@ -436,9 +436,9 @@ func capArrowData() []byte {
 func capCustomData(flags int, fill, line []byte) []byte {
 	head := bCat(
 		bU32(uint32(flags)), bU32(1), // dataFlags, baseCap
-		bF32(2),                     // base inset
-		bU32(0), bU32(0), bU32(1),   // stroke caps, join
-		bF32(3), bF32(1.25),         // miter, widthScale
+		bF32(2),                   // base inset
+		bU32(0), bU32(0), bU32(1), // stroke caps, join
+		bF32(3), bF32(1.25), // miter, widthScale
 		bF32(1), bF32(1), bF32(2), bF32(2), // hot spots
 	)
 	body := bCat(bU32(1), bU32(1), head)
@@ -851,6 +851,9 @@ func TestParsePlusImageBitmap(t *testing.T) {
 	if _, _, ok := parsePlusImage(bCat(bU32(0), bU32(99)), 0, 8); ok {
 		t.Fatal("unknown image type")
 	}
+	if _, _, ok := parsePlusImage(bCat(bU32(0), bU32(plusImageDataUnknown)), 0, 8); ok {
+		t.Fatal("unknown image data type")
+	}
 	// Bitmap header truncated.
 	if _, _, ok := parsePlusImage(bCat(bU32(0), bU32(1), make([]byte, 8)), 0, 16); ok {
 		t.Fatal("bitmap header trunc")
@@ -879,6 +882,12 @@ func TestParsePlusImageBitmap(t *testing.T) {
 	im, _, ok = parsePlusImage(comp, 0, len(comp))
 	if !ok || im.img == nil || im.bitmapType != plusBitmapDataCompressed {
 		t.Fatalf("compressed ok=%v %+v", ok, im)
+	}
+	// Compressed bitmap header dimensions, stride, and pixel format are undefined.
+	compIgnored := plusBitmapObjectData(0, -1, -1, plusPixelUndefined, plusBitmapDataCompressed, buf.Bytes())
+	im, _, ok = parsePlusImage(compIgnored, 0, len(compIgnored))
+	if !ok || im.width != 2 || im.height != 2 || im.img == nil {
+		t.Fatalf("compressed ignored fields ok=%v %+v", ok, im)
 	}
 	// Compressed invalid data.
 	badComp := plusBitmapObjectData(2, 2, 0, plusPixel32bppARGB, plusBitmapDataCompressed, []byte{1, 2, 3})
@@ -910,6 +919,15 @@ func TestParsePlusImageBitmap(t *testing.T) {
 	if _, _, ok := parsePlusImage(palShort, 0, len(palShort)); ok {
 		t.Fatal("palette data trunc")
 	}
+	badPaletteStyle := indexedBitmapData(1, 1, 4, plusPixel8bppIndexed, []uint32{0xFF010203}, []byte{0, 0, 0, 0})
+	badPaletteStyle[28] = 0x08
+	if _, _, ok := parsePlusImage(badPaletteStyle, 0, len(badPaletteStyle)); ok {
+		t.Fatal("unknown palette style flag")
+	}
+	missingPalette := plusBitmapObjectData(2, 1, 4, plusPixel8bppIndexed, plusBitmapDataPixel, []byte{0, 1, 0, 0})
+	if _, _, ok := parsePlusImage(missingPalette, 0, len(missingPalette)); ok {
+		t.Fatal("indexed bitmap without required palette")
+	}
 	// Palette present and valid, 8bpp indexed with 0-index pixel.
 	pal := []uint32{0xFF00FF00, 0xFF0000FF}
 	okData := indexedBitmapData(2, 1, 4, plusPixel8bppIndexed, pal, []byte{0, 1, 0, 0})
@@ -917,9 +935,9 @@ func TestParsePlusImageBitmap(t *testing.T) {
 	if !ok || im.img == nil {
 		t.Fatalf("indexed ok=%v", ok)
 	}
-	// Indexed without palette (default grayscale palette).
-	noPal := indexedBitmapData(2, 1, 4, plusPixel8bppIndexed, nil, []byte{0, 1, 0, 0})
-	if im, _, ok = parsePlusImage(noPal, 0, len(noPal)); !ok || im.img == nil {
+	// Empty palette uses the current default palette fallback.
+	emptyPal := indexedBitmapData(2, 1, 4, plusPixel8bppIndexed, nil, []byte{0, 1, 0, 0})
+	if im, _, ok = parsePlusImage(emptyPal, 0, len(emptyPal)); !ok || im.img == nil {
 		t.Fatalf("indexed default palette ok=%v", ok)
 	}
 	// Unsupported bpp -> decodePlusBitmap false.
@@ -933,10 +951,22 @@ func TestParsePlusImageBitmap(t *testing.T) {
 		t.Fatal("truncated bits")
 	}
 	// Metafile image.
-	meta := bCat(bU32(0), bU32(2), bU32(1), bU32(4), []byte{1, 2, 3, 4})
+	meta := bCat(bU32(0), bU32(plusImageDataMetafile), bU32(plusMetafileDataWmf), bU32(4), []byte{1, 2, 3, 4})
 	im, _, ok = parsePlusImage(meta, 0, len(meta))
-	if !ok || !im.isMeta || im.metaType != 1 || len(im.metaData) != 4 || im.width != 1 {
+	if !ok || !im.isMeta || im.metaType != plusMetafileDataWmf || len(im.metaData) != 4 || im.width != 1 {
 		t.Fatalf("meta ok=%v %+v", ok, im)
+	}
+	for _, typ := range []int{plusMetafileDataWmfPlaceable, plusMetafileDataEmf, plusMetafileDataEmfPlusOnly, plusMetafileDataEmfPlusDual} {
+		meta = bCat(bU32(0), bU32(plusImageDataMetafile), bU32(uint32(typ)), bU32(0))
+		if got, _, ok := parsePlusImage(meta, 0, len(meta)); !ok || got.metaType != typ {
+			t.Fatalf("metafile type %d ok=%v meta=%+v", typ, ok, got)
+		}
+	}
+	for _, typ := range []uint32{0, 6, 0xFFFFFFFF} {
+		meta = bCat(bU32(0), bU32(plusImageDataMetafile), bU32(typ), bU32(0))
+		if _, _, ok := parsePlusImage(meta, 0, len(meta)); ok {
+			t.Fatalf("invalid metafile data type %d accepted", typ)
+		}
 	}
 	// Meta header truncated.
 	if _, _, ok := parsePlusImage(bCat(bU32(0), bU32(2), bU32(1)), 0, 12); ok {
@@ -952,6 +982,39 @@ func TestDecodePlusBitmapFormats(t *testing.T) {
 	// bpp==0.
 	if _, _, ok := decodePlusBitmap(nil, 0, 0, 1, 1, 0, 0, nil); ok {
 		t.Fatal("bpp 0")
+	}
+	if _, _, ok := decodePlusBitmapLimits(nil, -1, 0, 1, 1, 0, plusPixel32bppARGB, nil, DefaultLimits()); ok {
+		t.Fatal("negative bitmap data offset")
+	}
+	if _, _, ok := decodePlusBitmapLimits(make([]byte, 4), 0, 8, 1, 1, 0, plusPixel32bppARGB, nil, DefaultLimits()); ok {
+		t.Fatal("bitmap data end exceeds input")
+	}
+	if _, _, ok := decodePlusBitmapLimits(nil, 0, 0, 1, 2, 4, plusPixel32bppARGB, nil, Limits{
+		MaxImagePixels: 2,
+		MaxImageBytes:  4,
+	}); ok {
+		t.Fatal("bitmap rows exceed byte limit")
+	}
+	if ^uint(0)>>63 != 0 {
+		maxInt := int(^uint(0) >> 1)
+		maxUint64 := ^uint64(0)
+		width := int((maxUint64-31)/64 + 1)
+		if _, _, ok := decodePlusBitmapLimits(nil, 0, 0, width, 1, 0, plusPixel64bppARGB, nil, Limits{
+			MaxImagePixels: int64(maxInt),
+			MaxImageBytes:  maxInt,
+		}); ok {
+			t.Fatal("overflowing bitmap row size")
+		}
+		minInt := -maxInt - 1
+		if _, _, ok := decodePlusBitmapLimits(nil, 0, 0, 1, 1, minInt, plusPixel32bppARGB, nil, DefaultLimits()); ok {
+			t.Fatal("minimum integer stride")
+		}
+	}
+	if _, _, ok := decodePlusBitmap(make([]byte, 8), 0, 8, 2, 1, 4, plusPixel32bppARGB, nil); ok {
+		t.Fatal("stride shorter than pixel row")
+	}
+	if _, _, ok := decodePlusBitmap(make([]byte, 8), 0, 8, 1, 1, 6, plusPixel32bppARGB, nil); ok {
+		t.Fatal("stride not DWORD aligned")
 	}
 	// 1bpp with default palette.
 	bits := []byte{0x80, 0x00, 0x00, 0x00} // 2 pixels: index 1 then index 0
@@ -1550,4 +1613,3 @@ func TestFlattenCubicAndUnitScale(t *testing.T) {
 		t.Fatalf("scale=%v", s)
 	}
 }
-

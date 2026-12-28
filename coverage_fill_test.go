@@ -244,6 +244,10 @@ func TestCoverageFillPlusObjects(t *testing.T) {
 	if _, _, ok := parsePlusImageLimits(data, 0, len(data), Limits{MaxImagePixels: 1}); ok {
 		t.Fatal("compressed bitmap over pixel limit accepted")
 	}
+	data = plusBitmapObjectData(0, 0, 0, plusPixelUndefined, plusBitmapDataCompressed, pngBytes)
+	if _, _, ok := parsePlusImageLimits(data, 0, len(data), Limits{MaxImageBytes: 4}); ok {
+		t.Fatal("compressed bitmap over byte limit accepted")
+	}
 
 	// Compressed bitmap with valid header but truncated image data.
 	trunc := encodePNG(t)[:33]

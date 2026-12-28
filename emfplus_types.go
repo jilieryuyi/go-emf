@@ -36,6 +36,30 @@ const (
 	plusBitmapDataCompressed = 1
 )
 
+// EMF+ image data types (MS-EMFPLUS §2.1.1.15 ImageDataType).
+const (
+	plusImageDataUnknown  = 0
+	plusImageDataBitmap   = 1
+	plusImageDataMetafile = 2
+)
+
+// EMF+ metafile data types (MS-EMFPLUS §2.1.1.20 MetafileDataType).
+const (
+	plusMetafileDataWmf          = 1
+	plusMetafileDataWmfPlaceable = 2
+	plusMetafileDataEmf          = 3
+	plusMetafileDataEmfPlusOnly  = 4
+	plusMetafileDataEmfPlusDual  = 5
+)
+
+// EMF+ palette style flags (MS-EMFPLUS §2.1.2.5).
+const (
+	plusPaletteStyleHasAlpha  = 0x1
+	plusPaletteStyleGrayScale = 0x2
+	plusPaletteStyleHalftone  = 0x4
+	plusPaletteStyleMask      = 0x7
+)
+
 // EMF+ combine modes (MS-EMFPLUS §2.1.1 CombineMode).
 const (
 	plusCombineReplace    = 0

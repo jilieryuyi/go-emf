@@ -639,14 +639,14 @@ func parsePlusImageLimits(b []byte, o, end int, lim Limits) (plusImage, int, boo
 	if end > len(b) {
 		end = len(b)
 	}
-	if o+8 > end {
+	if o < 0 || end < o || o+8 > end {
 		return im, o, false
 	}
 	maxPixels, maxBytes := plusImageLimits(lim)
 	typ := pU32(b, o+4)
 	o += 8
 	switch typ {
-	case 1: // Bitmap
+	case plusImageDataBitmap:
 		if o+20 > end {
 			return im, o, false
 		}
@@ -657,20 +657,17 @@ func parsePlusImageLimits(b []byte, o, end int, lim Limits) (plusImage, int, boo
 		im.pixelFormat = pU32(b, o+12)
 		im.bitmapType = int(pU32(b, o+16))
 		o += 20
-		if im.width <= 0 || im.height <= 0 || im.width > 1<<16 || im.height > 1<<16 {
-			return im, o, false
-		}
-		if uint64(im.width)*uint64(im.height) > uint64(maxPixels) {
-			return im, o, false
-		}
 		switch im.bitmapType {
 		case plusBitmapDataCompressed:
 			raw := b[o:end]
+			if len(raw) > maxBytes {
+				return im, o, false
+			}
 			cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
 			if err != nil {
 				return im, end, false
 			}
-			if cfg.Width <= 0 || cfg.Height <= 0 ||
+			if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 1<<16 || cfg.Height > 1<<16 ||
 				uint64(cfg.Width)*uint64(cfg.Height) > uint64(maxPixels) {
 				return im, end, false
 			}
@@ -679,9 +676,17 @@ func parsePlusImageLimits(b []byte, o, end int, lim Limits) (plusImage, int, boo
 				return im, end, false
 			}
 			im.img = img
+			im.width = img.Bounds().Dx()
+			im.height = img.Bounds().Dy()
 			return im, end, true
 		case plusBitmapDataPixel:
 		default:
+			return im, o, false
+		}
+		if im.width <= 0 || im.height <= 0 || im.width > 1<<16 || im.height > 1<<16 {
+			return im, o, false
+		}
+		if uint64(im.width)*uint64(im.height) > uint64(maxPixels) {
 			return im, o, false
 		}
 		// Pixel data: optional palette when the I (indexed) flag is set.
@@ -691,8 +696,10 @@ func parsePlusImageLimits(b []byte, o, end int, lim Limits) (plusImage, int, boo
 			if o+8 > end {
 				return im, o, false
 			}
-			// PaletteStyleFlags (4) then PaletteCount (4). Some encoders store
-			// only the count; detect by plausible count.
+			style := pU32(b, o)
+			if style&^uint32(plusPaletteStyleMask) != 0 {
+				return im, o, false
+			}
 			cntPos := o + 4
 			n := int(pU32(b, cntPos))
 			if n < 0 || n > 256 {
@@ -714,15 +721,18 @@ func parsePlusImageLimits(b []byte, o, end int, lim Limits) (plusImage, int, boo
 		}
 		im.img = img
 		return im, no, true
-	case 2: // Metafile
+	case plusImageDataMetafile:
 		if o+8 > end {
 			return im, o, false
 		}
 		im.isMeta = true
 		im.metaType = int(pU32(b, o))
+		if im.metaType < plusMetafileDataWmf || im.metaType > plusMetafileDataEmfPlusDual {
+			return im, o, false
+		}
 		sz := int(pU32(b, o+4))
 		o += 8
-		if sz < 0 || o+sz > end {
+		if sz < 0 || sz > end-o {
 			return im, o, false
 		}
 		if sz > maxBytes {
@@ -743,8 +753,8 @@ func decodePlusBitmap(b []byte, o, end, width, height, stride int, pf uint32, pa
 }
 
 func decodePlusBitmapLimits(b []byte, o, end, width, height, stride int, pf uint32, pal color.Palette, lim Limits) (image.Image, int, bool) {
-	if stride < 0 {
-		stride = -stride
+	if o < 0 || end < o || end > len(b) {
+		return nil, o, false
 	}
 	bpp := int((pf >> 8) & 0xFF)
 	if bpp == 0 {
@@ -754,18 +764,35 @@ func decodePlusBitmapLimits(b []byte, o, end, width, height, stride int, pf uint
 		return nil, o, false
 	}
 	maxPixels, maxBytes := plusImageLimits(lim)
-	if uint64(width)*uint64(height) > uint64(maxPixels) {
+	if uint64(width) > uint64(maxPixels)/uint64(height) {
 		return nil, o, false
 	}
-	if stride == 0 {
-		stride64 := (uint64(width)*uint64(bpp) + 31) / 32 * 4
-		if stride64 > uint64(maxBytes) {
-			return nil, o, false
-		}
-		stride = int(stride64)
+	if uint64(width) > (^uint64(0)-31)/uint64(bpp) {
+		return nil, o, false
+	}
+	rowBits := uint64(width) * uint64(bpp)
+	minStride := (rowBits + 31) / 32 * 4
+	stride64 := int64(stride)
+	if stride64 == -1<<63 {
+		return nil, o, false
+	}
+	if stride64 < 0 {
+		stride64 = -stride64
+	}
+	if stride64 == 0 {
+		stride64 = int64(minStride)
+	} else if stride64%4 != 0 || uint64(stride64) < minStride {
+		return nil, o, false
+	}
+	if stride64 > int64(maxBytes) {
+		return nil, o, false
+	}
+	stride = int(stride64)
+	if uint64(height) > uint64(maxBytes)/uint64(stride) {
+		return nil, o, false
 	}
 	need64 := uint64(stride) * uint64(height)
-	if need64 > uint64(maxBytes) || uint64(o)+need64 > uint64(end) {
+	if need64 > uint64(end-o) {
 		return nil, o, false
 	}
 	need := int(need64)
@@ -1156,7 +1183,7 @@ func pathPolys(p *plusPath) [][]plusPt {
 		switch typ {
 		case plusPathPointTypeStart:
 			flush()
-				curBezier = nil
+			curBezier = nil
 			cur = append(cur, pt.P)
 		case plusPathPointTypeLine:
 			cur = append(cur, pt.P)
