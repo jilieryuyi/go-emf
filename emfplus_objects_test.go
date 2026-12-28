@@ -9,6 +9,29 @@ import (
 	"testing"
 )
 
+func TestEMFPlusObjectTypeEnumeration(t *testing.T) {
+	types := []int{
+		plusObjInvalid,
+		plusObjBrush,
+		plusObjPen,
+		plusObjPath,
+		plusObjRegion,
+		plusObjImage,
+		plusObjFont,
+		plusObjStringFormat,
+		plusObjImageAttrs,
+		plusObjCustomLineCap,
+	}
+	for want, typ := range types {
+		if typ != want {
+			t.Fatalf("MS-EMFPLUS ObjectType[%d] = %d, want %d", want, typ, want)
+		}
+	}
+	if _, ok := parsePlusObject(bU32(0), plusObjInvalid); ok {
+		t.Fatal("ObjectTypeInvalid must not decode as a valid object")
+	}
+}
+
 func TestParsePlusObjectDispatch(t *testing.T) {
 	if _, ok := parsePlusObject([]byte{1, 2}, plusObjBrush); ok {
 		t.Fatal("short data should fail")
