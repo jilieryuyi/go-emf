@@ -1,4 +1,4 @@
-﻿package emf
+package emf
 
 import (
 	"encoding/binary"
@@ -285,7 +285,7 @@ func plusPenData(flags uint16, unit uint32, width float32, brushArgB uint32) []b
 	if flags&plusPenDataCompoundLine != 0 {
 		b = append(b, bI32(2)...)
 		b = append(b, bF32(0.5)...)
-		b = append(b, bF32(0.5)...)
+		b = append(b, bF32(1)...)
 	}
 	b = append(b, plusSolidBrushData(brushArgB)...)
 	return b
@@ -350,19 +350,19 @@ func plusFontObjectData(emSize float32, unit uint32, style uint32, family string
 
 func plusStringFormatData() []byte {
 	return bCat(
-		bU32(0),       // version
-		bU32(0),       // flags
-		bI32(1),       // language
-		bU32(0),       // align
-		bU32(0),       // lineAlign
-		bU32(0),       // digitSub
-		bU32(0),       // digitLang
-		bF32(0),       // tabOffset
-		bI32(0),       // hotkey
-		bF32(1.2),     // leading
-		bF32(0),       // trailing
-		bF32(0),       // tracking
-		bU32(0),       // trimming
+		bU32(0),          // version
+		bU32(0),          // flags
+		bI32(1),          // language
+		bU32(0),          // align
+		bU32(0),          // lineAlign
+		bU32(0),          // digitSub
+		bU32(0),          // digitLang
+		bF32(0),          // tabOffset
+		bI32(0),          // hotkey
+		bF32(1.2),        // leading
+		bF32(0),          // trailing
+		bF32(0),          // tracking
+		bU32(0),          // trimming
 		bI32(0), bI32(0), // tabCount, rangeCount
 	)
 }
@@ -445,6 +445,3 @@ func hasDiag(e *EMF, substr string) bool {
 	}
 	return false
 }
-
-
-

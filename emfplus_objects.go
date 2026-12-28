@@ -470,8 +470,14 @@ func parsePlusPenLimits(b []byte, o int, lim Limits) (plusPen, int, bool) {
 			return p, o, false
 		}
 		p.compound = make([]float64, n)
+		last := float64(-1)
 		for i := 0; i < n; i++ {
-			p.compound[i] = pF32(b, o+i*4)
+			v := pF32(b, o+i*4)
+			if !(v >= 0 && v <= 1) || i > 0 && v <= last {
+				return p, o, false
+			}
+			p.compound[i] = v
+			last = v
 		}
 		o += n * 4
 	}

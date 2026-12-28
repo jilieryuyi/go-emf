@@ -621,7 +621,8 @@ func TestParsePlusPenFull(t *testing.T) {
 	if p.startCap != 0 || p.endCap != 0 || p.join != 2 || p.miterLimit != 4 || p.lineStyle != 1 || p.dashCap != 0 || p.dashOffset != 1 {
 		t.Fatalf("pen caps %+v", p)
 	}
-	if len(p.dash) != 2 || p.dash[0] != 2 || p.dash[1] != 3 || len(p.compound) != 2 || p.alignment != 1 {
+	if len(p.dash) != 2 || p.dash[0] != 2 || p.dash[1] != 3 ||
+		len(p.compound) != 2 || p.compound[0] != 0.5 || p.compound[1] != 1 || p.alignment != 1 {
 		t.Fatalf("pen arrays %+v %+v align=%d", p.dash, p.compound, p.alignment)
 	}
 	if p.brush.kind != plusBrushSolid || p.brush.solid.B != 0x33 {
@@ -704,6 +705,30 @@ func TestParsePlusPenFull(t *testing.T) {
 	for _, tc := range invalidEnums {
 		if parseOptional(tc.flag, tc.value) {
 			t.Errorf("%s enum value %#x accepted", tc.name, tc.value)
+		}
+	}
+	parseCompound := func(values ...float32) bool {
+		payload := bI32(int32(len(values)))
+		for _, v := range values {
+			payload = append(payload, bF32(v)...)
+		}
+		data := bCat(mk(plusPenDataCompoundLine, payload), plusSolidBrushData(0xFF112233))
+		_, _, ok := parsePlusPen(data, 0)
+		return ok
+	}
+	if !parseCompound(0, 0.5, 1) || !parseCompound() {
+		t.Fatal("valid compound line values rejected")
+	}
+	for _, values := range [][]float32{
+		{0.5, 0.4},
+		{0.5, 0.5},
+		{-0.1, 0.5},
+		{0.5, 1.1},
+		{float32(math.NaN())},
+		{float32(math.Inf(1))},
+	} {
+		if parseCompound(values...) {
+			t.Errorf("invalid compound line values %v accepted", values)
 		}
 	}
 	// Each optional field truncation.
