@@ -498,6 +498,8 @@ EMF+ 记录承载于 EMR_COMMENT，但它们不是 EMR RecordType 的同一枚�
 - 文本：DrawString、DrawDriverString、StringFormat、字体对象、字形索引和文本渲染提示。
 - 兼容与扩展：未知记录、保留位、版本、压缩、记录大小和 EMF dual 模式协调。
 
+对象数据的子类型/字段审计需独立于 RecordType 矩阵追踪。本批对 BrushData 的按类型有效位、互斥可选数据、WrapMode、FocusScale 及 TextureBrush 的变换数据进行校验；PenData 校验 Type、已定义 flags 与 UnitType。该批次不代表 Brush/Pen 所有绘制语义或 Pen 可选枚举值已完成。
+
 具体 RecordType 名称和编号必须以锁定的 MS-EMFPLUS 版本导出的正式枚举为准；不得把上面分类清单当作完整枚举。
 
 ## 7. 测试与质量体系
@@ -603,6 +605,7 @@ EMF+ 记录承载于 EMR_COMMENT，但它们不是 EMR RecordType 的同一枚�
 | 2026-12-29 | P1：DIB 图案画刷数据区间校验 | 对 `EMR_CREATEDIBPATTERNBRUSHPT` 和 `EMR_CREATEMONOBRUSH` 验证 DIB header/bits 偏移、长度、对齐、记录边界及相互重叠；覆盖两种记录的合法分离和非法区间 | `go test ./... -count=1` PASS | 待提交 | 其他 DIB/位图记录和注释中的可变区间仍待审计 |
 | 2026-12-29 | P1：EMR_EXTCREATEPEN 可变字段校验 | 校验 LogPenEx 固定字段、`NumStyleEntries` 数组长度及可选 DIB header/bits 区间，避免数组截断和字段相互覆盖 | `go test ./... -count=1 -cover` 100.0%；`go vet ./...` PASS | 待提交 | 用户样式线型的绘制语义及其他位图记录仍待实现/审计 |
 | 2026-12-29 | P5：文本、字体与字符布局 | 重写 `playExtCreateFont` 全字段解析；新增 `text_layout.go`（`textGlyphOffsets`/`textAdvanceSum`/`textLogicalToDeviceDelta`）；重写 `playExtTextOut`/`playPolyTextOut`/`playSmallTextOut`/`readEmrText`/`drawTextRecord`（ETO_OPAQUE/CLIPPED/GLYPH_INDEX/RTLREADING/PDY、TA 对齐、TA_UPDATECP、`MaxStringLen` 资源限制）；`raster.go`/`device_render.go` 的 `drawText` 支持对齐、裁剪矩形与逐字符间距绘制；新增 `text_records_test.go`、`coverage_fill_test.go`、`text_layout.go` | `go test ./... -count=1 -coverprofile=cover_final.out` 100.0%（未覆盖块 0）；`go test -run TestCoverageFill -v .` PASS；`go vet ./...` PASS | 待提交 | 字体映射器/代码页转换、underline/strikeout、escapement/orientation 旋转、ETO_GLYPH_INDEX 字形绘制、SVG 后端逐字符文本尚未实现；SVG `drawStringSpaced` 与栅格默认步进缩放策略存在差异 |
+| 2026-12-29 | P0/P7：EMF+ Brush/Pen 字段约束 | 对照 MS-EMFPLUS 20.0 BrushData/PenData 结构、[PenData Flags](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/ffbb5332-4e04-4bca-9161-30217b0ec164) 与 [WrapMode](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/79d01e4a-6a59-4464-bd8c-2d3fe26df5bc)：校验 Texture/PathGradient/LinearGradient 按类型允许的 BrushData flags、预设颜色与 BlendFactors 互斥、WrapMode 0..4、FocusScale 严格范围；修正 TextureBrush 在 `Transform|DoNotTransform` 时仍需读取矩阵，并在回放时遵守 DoNotTransform；拒绝非零 Pen Type、未定义 PenData flags 和非法 UnitType | 定向 Brush/Pen 测试 PASS；`go test ./... -count=1 -cover` 100.0%；`go vet ./...` PASS；`git diff --check` PASS | 本次提交 | Pen 可选枚举值、Gamma 与其他对象绘制语义仍需逐条规范审计；本批不构成协议 100% |
 
 后续批次必须更新本表，并同步更新第 5、6 节覆盖矩阵。不得仅因代码中出现 case 就把记录状态标为完成。
 

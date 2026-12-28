@@ -106,6 +106,14 @@ const (
 	plusBrushDataNoTransform = 0x100
 )
 
+const (
+	plusTextureBrushDataMask = plusBrushDataTransform | plusBrushDataGamma | plusBrushDataNoTransform
+	plusPathGradientDataMask = plusBrushDataPath | plusBrushDataTransform | plusBrushDataPreset |
+		plusBrushDataBlendH | plusBrushDataFocus | plusBrushDataGamma
+	plusLinearGradientDataMask = plusBrushDataTransform | plusBrushDataPreset | plusBrushDataBlendH |
+		plusBrushDataBlendV | plusBrushDataGamma
+)
+
 // EMF+ pen data flags (MS-EMFPLUS §2.1.2.2).
 const (
 	plusPenDataTransform    = 0x1
@@ -121,6 +129,20 @@ const (
 	plusPenDataCompoundLine = 0x400
 	plusPenDataCustomStart  = 0x800
 	plusPenDataCustomEnd    = 0x1000
+)
+
+const plusPenDataMask = plusPenDataTransform | plusPenDataStartCap | plusPenDataEndCap |
+	plusPenDataJoin | plusPenDataMiterLimit | plusPenDataLineStyle | plusPenDataDashedCap |
+	plusPenDataDashOffset | plusPenDataDashLine | plusPenDataAlignment | plusPenDataCompoundLine |
+	plusPenDataCustomStart | plusPenDataCustomEnd
+
+// EMF+ wrap modes (MS-EMFPLUS §2.1.1.33).
+const (
+	plusWrapModeTile = iota
+	plusWrapModeTileFlipX
+	plusWrapModeTileFlipY
+	plusWrapModeTileFlipXY
+	plusWrapModeClamp
 )
 
 // EMF+ path point type flags (MS-EMFPLUS §2.1.2.6). The point type byte packs
@@ -391,14 +413,15 @@ type plusCustomCap struct {
 }
 
 type plusBrush struct {
-	kind       int
-	solid      color.RGBA
-	hatchStyle int
-	hatchFg    color.RGBA
-	hatchBg    color.RGBA
-	wrapMode   int
-	matrix     plusMatrix
-	hasMatrix  bool
+	kind        int
+	solid       color.RGBA
+	hatchStyle  int
+	hatchFg     color.RGBA
+	hatchBg     color.RGBA
+	wrapMode    int
+	matrix      plusMatrix
+	hasMatrix   bool
+	noTransform bool
 
 	image *plusImage
 

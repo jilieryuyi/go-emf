@@ -132,8 +132,13 @@ func parsePlusBrushLimits(b []byte, o int, lim Limits) (plusBrush, int, bool) {
 		}
 		flags := pU32(b, o)
 		br.wrapMode = int(pU32(b, o+4))
+		if flags&^uint32(plusTextureBrushDataMask) != 0 ||
+			br.wrapMode < plusWrapModeTile || br.wrapMode > plusWrapModeClamp {
+			return br, o, false
+		}
+		br.noTransform = flags&plusBrushDataNoTransform != 0
 		o += 8
-		if flags&plusBrushDataTransform != 0 && flags&plusBrushDataNoTransform == 0 {
+		if flags&plusBrushDataTransform != 0 {
 			if o+24 > len(b) {
 				return br, o, false
 			}
@@ -153,6 +158,11 @@ func parsePlusBrushLimits(b []byte, o int, lim Limits) (plusBrush, int, bool) {
 		}
 		flags := pU32(b, o)
 		br.wrapMode = int(pU32(b, o+4))
+		if flags&^uint32(plusPathGradientDataMask) != 0 ||
+			flags&plusBrushDataPreset != 0 && flags&plusBrushDataBlendH != 0 ||
+			br.wrapMode < plusWrapModeTile || br.wrapMode > plusWrapModeClamp {
+			return br, o, false
+		}
 		br.centerCol = pColor(b, o+8)
 		br.centerPt = pPointF(b, o+12)
 		nSur := int(pU32(b, o+20))
@@ -221,21 +231,12 @@ func parsePlusBrushLimits(b []byte, o int, lim Limits) (plusBrush, int, bool) {
 				br.presetCols[i] = pColor(b, o+n*4+i*4)
 			}
 			o += n * 8
-		} else if flags&(plusBrushDataBlendH|plusBrushDataBlendV) != 0 {
-			if flags&plusBrushDataBlendV != 0 {
-				pos, fac, no, ok := parsePlusBlendFactorsLimits(b, o, lim)
-				if !ok {
-					return br, o, false
-				}
-				br.blendPosV, br.blendFacV, o = pos, fac, no
+		} else if flags&plusBrushDataBlendH != 0 {
+			pos, fac, no, ok := parsePlusBlendFactorsLimits(b, o, lim)
+			if !ok {
+				return br, o, false
 			}
-			if flags&plusBrushDataBlendH != 0 {
-				pos, fac, no, ok := parsePlusBlendFactorsLimits(b, o, lim)
-				if !ok {
-					return br, o, false
-				}
-				br.blendPos, br.blendFac, o = pos, fac, no
-			}
+			br.blendPos, br.blendFac, o = pos, fac, no
 		}
 		if flags&plusBrushDataFocus != 0 {
 			if o+12 > len(b) {
@@ -246,6 +247,9 @@ func parsePlusBrushLimits(b []byte, o int, lim Limits) (plusBrush, int, bool) {
 			}
 			br.focusX = pF32(b, o+4)
 			br.focusY = pF32(b, o+8)
+			if !(br.focusX > 0 && br.focusX < 1 && br.focusY > 0 && br.focusY < 1) {
+				return br, o, false
+			}
 			o += 12
 		}
 	case plusBrushLinearGradient:
@@ -254,6 +258,11 @@ func parsePlusBrushLimits(b []byte, o int, lim Limits) (plusBrush, int, bool) {
 		}
 		flags := pU32(b, o)
 		br.wrapMode = int(pU32(b, o+4))
+		if flags&^uint32(plusLinearGradientDataMask) != 0 ||
+			flags&plusBrushDataPreset != 0 && flags&(plusBrushDataBlendH|plusBrushDataBlendV) != 0 ||
+			br.wrapMode < plusWrapModeTile || br.wrapMode > plusWrapModeClamp {
+			return br, o, false
+		}
 		br.rect = pRectF(b, o+8)
 		br.startCol = pColor(b, o+24)
 		br.endCol = pColor(b, o+28)
@@ -338,7 +347,13 @@ func parsePlusPenLimits(b []byte, o int, lim Limits) (plusPen, int, bool) {
 		return p, o, false
 	}
 	flags := pU32(b, o+8)
+	if pU32(b, o+4) != 0 || flags&^uint32(plusPenDataMask) != 0 {
+		return p, o, false
+	}
 	p.unit = int(pU32(b, o+12))
+	if p.unit < plusUnitWorld || p.unit > plusUnitMillimeter {
+		return p, o, false
+	}
 	p.width = pF32(b, o+16)
 	o += 20
 	if flags&plusPenDataTransform != 0 {

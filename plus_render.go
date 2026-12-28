@@ -59,7 +59,7 @@ func plusBrushColorAt(e *EMF, br *plusBrush, x, y float64) color.RGBA {
 			return color.RGBA{}
 		}
 		lx, ly := x, y
-		if br.hasMatrix {
+		if br.hasMatrix && !br.noTransform {
 			if inv, ok := br.matrix.inv(); ok {
 				q := inv.apply(plusPt{x, y})
 				lx, ly = q.X, q.Y

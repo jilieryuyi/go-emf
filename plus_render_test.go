@@ -119,6 +119,11 @@ func TestPlusBrushColorAtKinds(t *testing.T) {
 	if got := plusBrushColorAt(e, tex, 1, 1); got.R != 10 {
 		t.Fatalf("matrix texture: %#v", got)
 	}
+	tex.noTransform = true
+	if got := plusBrushColorAt(e, tex, 1, 1); got.R != 40 {
+		t.Fatalf("noTransform texture: %#v", got)
+	}
+	tex.noTransform = false
 	// Singular matrix leaves coordinates unchanged.
 	tex.matrix = plusMatrix{}
 	if got := plusBrushColorAt(e, tex, 1, 0); got.R != 20 {

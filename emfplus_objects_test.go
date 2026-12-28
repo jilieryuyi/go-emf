@@ -159,11 +159,18 @@ func TestParsePlusBrushAllKinds(t *testing.T) {
 	if !ok || !br.hasMatrix || br.matrix.M11 != 3 {
 		t.Fatalf("texture matrix ok=%v %+v", ok, br)
 	}
-	// Texture transform + NoTransform skips the matrix.
+	// NoTransform suppresses use of the transform, but the matrix is still present.
 	texN := bCat(bU32(0), bU32(plusBrushTexture), bU32(plusBrushDataTransform|plusBrushDataNoTransform), bU32(0),
+		plusMatrixData(plusScale(3, 3)),
 		plusBitmapObjectData(1, 1, 4, plusPixel32bppARGB, 0, []byte{10, 20, 30, 255}))
-	if br, _, ok = parsePlusBrush(texN, 0); !ok || br.hasMatrix {
+	if br, _, ok = parsePlusBrush(texN, 0); !ok || !br.hasMatrix || !br.noTransform || br.matrix.M11 != 3 {
 		t.Fatalf("texture noTransform ok=%v %+v", ok, br)
+	}
+	if _, _, ok := parsePlusBrush(bCat(bU32(0), bU32(plusBrushTexture), bU32(0x200), bU32(0)), 0); ok {
+		t.Fatal("texture unknown flags")
+	}
+	if _, _, ok := parsePlusBrush(bCat(bU32(0), bU32(plusBrushTexture), bU32(0), bU32(5)), 0); ok {
+		t.Fatal("texture invalid wrap mode")
 	}
 	// Texture transform truncated matrix.
 	if _, _, ok := parsePlusBrush(bCat(bU32(0), bU32(plusBrushTexture), bU32(plusBrushDataTransform), bU32(0), make([]byte, 4)), 0); ok {
@@ -300,19 +307,25 @@ func TestParsePlusBrushPathGradient(t *testing.T) {
 	if _, _, ok := parsePlusBrush(bCat(plusPathGradientPrefix(plusBrushDataPreset), bI32(2), make([]byte, 12)), 0); ok {
 		t.Fatal("preset trunc data")
 	}
-	// Blend vertical then horizontal.
+	// PathGradient supports horizontal blend data only.
 	blendV := bCat(bI32(1), bF32(0.5), bF32(0.25))
 	blendH := bCat(bI32(1), bF32(0.75), bF32(0.125))
-	withBlend := bCat(plusPathGradientPrefix(plusBrushDataBlendV|plusBrushDataBlendH), bI32(0), blendV, blendH)
+	withBlend := bCat(plusPathGradientPrefix(plusBrushDataBlendH), bI32(0), blendH)
 	br, _, ok = parsePlusBrush(withBlend, 0)
-	if !ok || len(br.blendFacV) != 1 || br.blendFacV[0] != 0.25 || len(br.blendFac) != 1 || br.blendFac[0] != 0.125 {
-		t.Fatalf("blendV/H ok=%v %+v", ok, br)
+	if !ok || len(br.blendFacV) != 0 || len(br.blendFac) != 1 || br.blendFac[0] != 0.125 {
+		t.Fatalf("blendH ok=%v %+v", ok, br)
 	}
-	if _, _, ok := parsePlusBrush(bCat(plusPathGradientPrefix(plusBrushDataBlendV), bI32(0)), 0); ok {
-		t.Fatal("blendV trunc")
+	if _, _, ok := parsePlusBrush(bCat(plusPathGradientPrefix(plusBrushDataBlendV), bI32(0), blendV), 0); ok {
+		t.Fatal("path gradient blendV")
 	}
 	if _, _, ok := parsePlusBrush(bCat(plusPathGradientPrefix(plusBrushDataBlendH), bI32(0)), 0); ok {
 		t.Fatal("blendH trunc")
+	}
+	if _, _, ok := parsePlusBrush(bCat(plusPathGradientPrefix(plusBrushDataPreset|plusBrushDataBlendH)), 0); ok {
+		t.Fatal("path gradient preset and blend flags")
+	}
+	if _, _, ok := parsePlusBrush(bCat(plusPathGradientPrefix(0x200), bI32(0)), 0); ok {
+		t.Fatal("path gradient unknown flags")
 	}
 	// Focus.
 	focus := bCat(plusPathGradientPrefix(plusBrushDataFocus), bI32(0), bU32(2), bF32(0.25), bF32(0.75))
@@ -325,6 +338,17 @@ func TestParsePlusBrushPathGradient(t *testing.T) {
 	}
 	if _, _, ok := parsePlusBrush(bCat(plusPathGradientPrefix(plusBrushDataFocus), bI32(0), bU32(2)), 0); ok {
 		t.Fatal("focus trunc")
+	}
+	for _, v := range []float32{0, 1, -0.1, 1.1, float32(math.NaN())} {
+		invalidFocus := bCat(plusPathGradientPrefix(plusBrushDataFocus), bI32(0), bU32(2), bF32(v), bF32(0.5))
+		if _, _, ok := parsePlusBrush(invalidFocus, 0); ok {
+			t.Fatalf("focus x=%v accepted", v)
+		}
+	}
+	invalidWrap := bCat(bU32(0), bU32(plusBrushPathGradient), bU32(0), bU32(5),
+		bU32(0), bF32(0), bF32(0), bI32(0), bI32(0))
+	if _, _, ok := parsePlusBrush(invalidWrap, 0); ok {
+		t.Fatal("path gradient invalid wrap mode")
 	}
 }
 
@@ -413,6 +437,17 @@ func TestParsePlusBrushLinearGradient(t *testing.T) {
 	}
 	if _, _, ok := parsePlusBrush(bCat(prefix(plusBrushDataBlendH)), 0); ok {
 		t.Fatal("linear blendH trunc")
+	}
+	if _, _, ok := parsePlusBrush(bCat(prefix(plusBrushDataPreset|plusBrushDataBlendH)), 0); ok {
+		t.Fatal("linear preset and blend flags")
+	}
+	if _, _, ok := parsePlusBrush(prefix(0x200), 0); ok {
+		t.Fatal("linear unknown flags")
+	}
+	invalidWrap := bCat(bU32(0), bU32(plusBrushLinearGradient), bU32(0), bU32(5),
+		rectFData(1, 2, 3, 4), bU32(0), bU32(0), bU32(0), bU32(0))
+	if _, _, ok := parsePlusBrush(invalidWrap, 0); ok {
+		t.Fatal("linear invalid wrap mode")
 	}
 	// Unknown kind after linear handled earlier.
 }
@@ -616,6 +651,19 @@ func TestParsePlusPenFull(t *testing.T) {
 	// Prefix helper for truncation tests.
 	mk := func(flags uint16, rest []byte) []byte {
 		return bCat(bU32(0), bU32(0), bU32(uint32(flags)), bU32(plusUnitPixel), bF32(1), rest)
+	}
+	badType := mk(0, nil)
+	copy(badType[4:8], bU32(1))
+	if _, _, ok := parsePlusPen(badType, 0); ok {
+		t.Fatal("pen nonzero type")
+	}
+	if _, _, ok := parsePlusPen(mk(0x2000, nil), 0); ok {
+		t.Fatal("pen unknown flags")
+	}
+	badUnit := mk(0, nil)
+	copy(badUnit[12:16], bU32(7))
+	if _, _, ok := parsePlusPen(badUnit, 0); ok {
+		t.Fatal("pen invalid unit")
 	}
 	// Each optional field truncation.
 	trunc := []struct {
