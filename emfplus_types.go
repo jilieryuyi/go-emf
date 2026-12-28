@@ -30,6 +30,12 @@ const (
 	plusBrushLinearGradient = 4
 )
 
+// EMF+ bitmap data types (MS-EMFPLUS §2.1.1.2 BitmapDataType).
+const (
+	plusBitmapDataPixel      = 0
+	plusBitmapDataCompressed = 1
+)
+
 // EMF+ combine modes (MS-EMFPLUS §2.1.1 CombineMode).
 const (
 	plusCombineReplace    = 0

@@ -17,6 +17,8 @@ func TestEMFPlusTypeEnumerations(t *testing.T) {
 		{"BrushTypeTexture", plusBrushTexture, 2},
 		{"BrushTypePathGradient", plusBrushPathGradient, 3},
 		{"BrushTypeLinearGradient", plusBrushLinearGradient, 4},
+		{"BitmapDataTypePixel", plusBitmapDataPixel, 0},
+		{"BitmapDataTypeCompressed", plusBitmapDataCompressed, 1},
 		{"CombineModeReplace", plusCombineReplace, 0},
 		{"CombineModeIntersect", plusCombineIntersect, 1},
 		{"CombineModeUnion", plusCombineUnion, 2},

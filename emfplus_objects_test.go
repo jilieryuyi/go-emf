@@ -875,15 +875,20 @@ func TestParsePlusImageBitmap(t *testing.T) {
 	if err := png.Encode(&buf, img); err != nil {
 		t.Fatal(err)
 	}
-	comp := plusBitmapObjectData(2, 2, 0, plusPixel32bppARGB, 2, buf.Bytes())
+	comp := plusBitmapObjectData(2, 2, 0, plusPixel32bppARGB, plusBitmapDataCompressed, buf.Bytes())
 	im, _, ok = parsePlusImage(comp, 0, len(comp))
-	if !ok || im.img == nil || im.bitmapType != 2 {
+	if !ok || im.img == nil || im.bitmapType != plusBitmapDataCompressed {
 		t.Fatalf("compressed ok=%v %+v", ok, im)
 	}
 	// Compressed invalid data.
-	badComp := plusBitmapObjectData(2, 2, 0, plusPixel32bppARGB, 2, []byte{1, 2, 3})
+	badComp := plusBitmapObjectData(2, 2, 0, plusPixel32bppARGB, plusBitmapDataCompressed, []byte{1, 2, 3})
 	if _, _, ok := parsePlusImage(badComp, 0, len(badComp)); ok {
 		t.Fatal("compressed bad data")
+	}
+	// Undefined bitmap data types must not be interpreted as pixel data.
+	unknownType := plusBitmapObjectData(1, 1, 4, plusPixel32bppARGB, 2, []byte{1, 2, 3, 4})
+	if _, _, ok := parsePlusImage(unknownType, 0, len(unknownType)); ok {
+		t.Fatal("unknown bitmap data type")
 	}
 	// Palette: missing count.
 	palTrunc := bCat(bU32(0), bU32(1), bI32(1), bI32(1), bI32(0), bU32(plusPixel8bppIndexed), bU32(0), bU32(0))

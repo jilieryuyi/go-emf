@@ -663,7 +663,8 @@ func parsePlusImageLimits(b []byte, o, end int, lim Limits) (plusImage, int, boo
 		if uint64(im.width)*uint64(im.height) > uint64(maxPixels) {
 			return im, o, false
 		}
-		if im.bitmapType == 2 { // Compressed
+		switch im.bitmapType {
+		case plusBitmapDataCompressed:
 			raw := b[o:end]
 			cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
 			if err != nil {
@@ -679,6 +680,9 @@ func parsePlusImageLimits(b []byte, o, end int, lim Limits) (plusImage, int, boo
 			}
 			im.img = img
 			return im, end, true
+		case plusBitmapDataPixel:
+		default:
+			return im, o, false
 		}
 		// Pixel data: optional palette when the I (indexed) flag is set.
 		var pal color.Palette
