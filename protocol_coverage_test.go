@@ -507,6 +507,11 @@ func protocolConstantInfo(name string) (protocolConstantMetadata, bool) {
 		return emf("flag", "TextAlignmentMode", "TA_")
 	case name == "ALTERNATE" || name == "WINDING":
 		return emf("enumeration", "PolygonFillMode", "")
+	case strings.HasPrefix(name, "AD_"):
+		return protocolConstantMetadata{
+			protocol: "MS-EMF", kind: "enumeration", domain: "ArcDirection",
+			prefix: "AD_", chapter: "§2.1.2 ArcDirection",
+		}, true
 	case strings.HasPrefix(name, "ETO_"):
 		return emf("flag", "ExtTextOutOptions", "ETO_")
 	case strings.HasPrefix(name, "GM_"):

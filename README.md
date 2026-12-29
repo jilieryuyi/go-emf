@@ -10,6 +10,7 @@
 - **No cgo**: It does not call C/C++ code or platform-native shared libraries.
 - **Record parsing and playback**: Parses EMF records and replays drawing operations through a device interface.
 - **Mixed polyline/Bezier playback**: Supports `EMR_POLYDRAW` and `EMR_POLYDRAW16` move, line, cubic Bezier, closed-figure, and current-position semantics.
+- **Partial Arc-family playback**: `EMR_ARC`, `EMR_ARCTO`, `EMR_ANGLEARC`, `EMR_CHORD`, `EMR_PIE`, and `EMR_SETARCDIRECTION` support direction-aware sampling, normalized endpoints, current-point updates, path/angle sweep semantics, closed Raster strokes, and fill-rule-aware backend playback. GraphicsMode arc requirements, ArcDirection on `EMR_ELLIPSE`/`EMR_RECTANGLE`/`EMR_ROUNDRECT`, exact GDI/subpixel parity, and full protocol auditing remain incomplete.
 - **Text and fonts**: Parses and replays `EXTTEXTOUTA/W`, `POLYTEXTOUTA/W`, `SMALLTEXTOUT`, and `EXTCREATEFONTINDIRECTW`, including alignment, `ETO_OPAQUE`/`ETO_CLIPPED`, dx/PDY, RTL, and current-position updates. Font mapping, code-page conversion, underline/strikeout, and rotated fonts remain partially supported.
 - **SVG vector output**: Replays an EMF into SVG bytes or a raster image.
 

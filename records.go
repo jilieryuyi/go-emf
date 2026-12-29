@@ -201,6 +201,12 @@ const (
 	WINDING   = 2
 )
 
+// Arc directions (MS-EMF ArcDirection).
+const (
+	AD_COUNTERCLOCKWISE = 0x00000001
+	AD_CLOCKWISE        = 0x00000002
+)
+
 // ExtTextOut options (MS-EMF ExtTextOutOptions).
 const (
 	ETO_OPAQUE            = 0x0002

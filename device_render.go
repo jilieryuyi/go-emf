@@ -341,19 +341,22 @@ func (b *RenderBackend) strokeRoundRect(r RectL, corner SizeL) {
 }
 
 func (b *RenderBackend) drawArc(r RectL, start, end PointL, kind int) {
-	if b.dev == nil {
+	if b == nil || b.dev == nil || b.emf == nil {
 		return
 	}
 	// sampleArcPoints always yields at least two points.
 	pts := sampleArcPoints(r, start, end, b.emf.dc.arcDir)
+	if len(pts) == 0 {
+		return
+	}
 	x0, y0 := b.mapPt(pts[0])
 	b.dev.MoveTo(x0, y0)
 	for i := 1; i < len(pts); i++ {
 		x, y := b.mapPt(pts[i])
 		b.dev.LineTo(x, y)
 	}
-	cx := float64(r.Left+r.Right) / 2
-	cy := float64(r.Top+r.Bottom) / 2
+	cx := (float64(r.Left) + float64(r.Right)) / 2
+	cy := (float64(r.Top) + float64(r.Bottom)) / 2
 	mx, my := b.emf.dc.toDevice(cx, cy)
 	switch kind {
 	case arcPie:
@@ -363,9 +366,9 @@ func (b *RenderBackend) drawArc(r RectL, start, end PointL, kind int) {
 		doStroke := b.applyPen()
 		switch {
 		case doFill && doStroke:
-			b.dev.FillStroke(false)
+			b.dev.FillStroke(b.evenOdd())
 		case doFill:
-			b.dev.Fill(false)
+			b.dev.Fill(b.evenOdd())
 		case doStroke:
 			b.dev.Stroke()
 		default:
@@ -377,9 +380,9 @@ func (b *RenderBackend) drawArc(r RectL, start, end PointL, kind int) {
 		doStroke := b.applyPen()
 		switch {
 		case doFill && doStroke:
-			b.dev.FillStroke(false)
+			b.dev.FillStroke(b.evenOdd())
 		case doFill:
-			b.dev.Fill(false)
+			b.dev.Fill(b.evenOdd())
 		case doStroke:
 			b.dev.Stroke()
 		default:

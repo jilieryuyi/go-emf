@@ -499,16 +499,16 @@ func ellipseArc(r RectL, a0, a1 float64, segs int) []PointL {
 	if segs > maxArcSegs {
 		segs = maxArcSegs
 	}
-	cx := float64(r.Left+r.Right) / 2
-	cy := float64(r.Top+r.Bottom) / 2
-	rx := math.Abs(float64(r.Right-r.Left)) / 2
-	ry := math.Abs(float64(r.Bottom-r.Top)) / 2
+	cx := (float64(r.Left) + float64(r.Right)) / 2
+	cy := (float64(r.Top) + float64(r.Bottom)) / 2
+	rx := math.Abs(float64(r.Right)-float64(r.Left)) / 2
+	ry := math.Abs(float64(r.Bottom)-float64(r.Top)) / 2
 	out := make([]PointL, 0, segs+1)
 	for i := 0; i <= segs; i++ {
 		t := a0 + (a1-a0)*float64(i)/float64(segs)
 		out = append(out, PointL{
-			X: int32(math.Round(cx + rx*math.Cos(t))),
-			Y: int32(math.Round(cy + ry*math.Sin(t))),
+			X: roundClamp(cx + rx*math.Cos(t)),
+			Y: roundClamp(cy + ry*math.Sin(t)),
 		})
 	}
 	return out
@@ -585,21 +585,36 @@ func (d *RasterDevice) strokeRoundRect(r RectL, corner SizeL) {
 }
 
 func (d *RasterDevice) drawArc(r RectL, start, end PointL, kind int) {
-	pts := sampleArcPoints(r, start, end, d.emf.dc.arcDir)
-	if kind == arcPie {
-		c := PointL{X: (r.Left + r.Right) / 2, Y: (r.Top + r.Bottom) / 2}
-		poly := append([]PointL{c}, pts...)
-		poly = append(poly, c)
-		if d.emf.dc.hasBrush() {
-			d.fillPolygon(poly)
+	if d == nil || d.emf == nil || d.img == nil {
+		return
+	}
+	dc := &d.emf.dc
+	pts := sampleArcPoints(r, start, end, dc.arcDir)
+	switch kind {
+	case arcPie:
+		c := PointL{X: roundClamp((float64(r.Left) + float64(r.Right)) / 2), Y: roundClamp((float64(r.Top) + float64(r.Bottom)) / 2)}
+		ring := make([]PointL, 0, len(pts)+2)
+		ring = append(ring, c)
+		ring = append(ring, pts...)
+		ring = append(ring, c)
+		if dc.hasBrush() {
+			d.fillPolygon(ring)
 		}
-	} else if kind == arcChord {
-		if d.emf.dc.hasBrush() {
+		if dc.hasPen() {
+			d.strokePolyline(ring)
+		}
+	case arcChord:
+		if dc.hasBrush() {
 			d.fillPolygon(pts)
 		}
-	}
-	if d.emf.dc.hasPen() {
-		d.strokePolyline(pts)
+		if dc.hasPen() && len(pts) > 1 {
+			ring := append(append([]PointL(nil), pts...), pts[0])
+			d.strokePolyline(ring)
+		}
+	default:
+		if dc.hasPen() {
+			d.strokePolyline(pts)
+		}
 	}
 }
 

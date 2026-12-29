@@ -149,6 +149,7 @@ type recDevice struct {
 	paths        int
 	pathData     [][]pathPoint
 	arcs         []int
+	arcCalls     []recArcCall
 	dibs         []image.Image
 	inverts      int
 	xors         int
@@ -188,7 +189,17 @@ func (d *recDevice) fillEllipse(r RectL)                        { d.rects = appe
 func (d *recDevice) strokeEllipse(r RectL)                      { d.rects = append(d.rects, r) }
 func (d *recDevice) fillRoundRect(r RectL, _ SizeL)             { d.rects = append(d.rects, r) }
 func (d *recDevice) strokeRoundRect(r RectL, _ SizeL)           { d.rects = append(d.rects, r) }
-func (d *recDevice) drawArc(r RectL, _, _ PointL, kind int)     { d.arcs = append(d.arcs, kind) }
+type recArcCall struct {
+	Box   RectL
+	Start PointL
+	End   PointL
+	Kind  int
+}
+
+func (d *recDevice) drawArc(r RectL, start, end PointL, kind int) {
+	d.arcs = append(d.arcs, kind)
+	d.arcCalls = append(d.arcCalls, recArcCall{Box: r, Start: start, End: end, Kind: kind})
+}
 func (d *recDevice) fillPath(_ *deviceContext)                  { d.paths++ }
 func (d *recDevice) strokePath(dc *deviceContext) {
 	d.paths++

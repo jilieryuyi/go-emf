@@ -92,9 +92,22 @@ func (e *EMF) playRecord(typ uint32, rec []byte) error {
 			e.dc.stretchMode = binary.LittleEndian.Uint32(rec[8:12])
 		}
 	case EMR_SETARCDIRECTION:
-		if len(rec) >= 12 {
-			e.dc.arcDir = binary.LittleEndian.Uint32(rec[8:12])
+		if len(rec) < 12 {
+			if e.opts.Strict {
+				return malformed(ErrTruncated, e.off, e.idx, EMR_SETARCDIRECTION, "SETARCDIRECTION record truncated")
+			}
+			e.addDiagnostic(EMR_SETARCDIRECTION, "SETARCDIRECTION record truncated")
+			break
 		}
+		dir := binary.LittleEndian.Uint32(rec[8:12])
+		if dir != AD_COUNTERCLOCKWISE && dir != AD_CLOCKWISE {
+			if e.opts.Strict {
+				return malformed(ErrInvalidEMF, e.off, e.idx, EMR_SETARCDIRECTION, "invalid ArcDirection")
+			}
+			e.addDiagnostic(EMR_SETARCDIRECTION, "invalid ArcDirection")
+			break
+		}
+		e.dc.arcDir = dir
 	case EMR_SETMITERLIMIT:
 		if len(rec) >= 12 {
 			e.dc.miterLimit = float64(math.Float32frombits(binary.LittleEndian.Uint32(rec[8:12])))
@@ -275,15 +288,15 @@ func (e *EMF) playRecord(typ uint32, rec []byte) error {
 			}
 		}
 	case EMR_ARC:
-		e.playArc(rec, arcOpen)
+		return e.playArc(rec, arcOpen)
 	case EMR_CHORD:
-		e.playArc(rec, arcChord)
+		return e.playArc(rec, arcChord)
 	case EMR_PIE:
-		e.playArc(rec, arcPie)
+		return e.playArc(rec, arcPie)
 	case EMR_ARCTO:
-		e.playArcTo(rec)
+		return e.playArcTo(rec)
 	case EMR_ANGLEARC:
-		e.playAngleArc(rec)
+		return e.playAngleArc(rec)
 	case EMR_POLYGON:
 		e.playPolyL(rec, true)
 	case EMR_POLYLINE:
@@ -753,61 +766,101 @@ func (e *EMF) playExtCreateFont(rec []byte, lim Limits) error {
 	return nil
 }
 
-func (e *EMF) playArc(rec []byte, kind int) {
+func (e *EMF) playArc(rec []byte, kind int) error {
+	typ := uint32(EMR_ARC)
+	switch kind {
+	case arcChord:
+		typ = EMR_CHORD
+	case arcPie:
+		typ = EMR_PIE
+	}
 	if len(rec) < 40 {
-		return
+		if e.opts.Strict {
+			return malformed(ErrTruncated, e.off, e.idx, typ, "arc record truncated")
+		}
+		e.addDiagnostic(typ, "arc record truncated")
+		return nil
 	}
 	box := readRectL(rec, 8)
 	start := readPointL(rec, 24)
 	end := readPointL(rec, 32)
-	e.dev.drawArc(box, start, end, kind)
+	e.device().drawArc(box, start, end, kind)
+	return nil
 }
 
-func (e *EMF) playArcTo(rec []byte) {
+func (e *EMF) playArcTo(rec []byte) error {
 	if len(rec) < 40 {
-		return
+		if e.opts.Strict {
+			return malformed(ErrTruncated, e.off, e.idx, EMR_ARCTO, "arc-to record truncated")
+		}
+		e.addDiagnostic(EMR_ARCTO, "arc-to record truncated")
+		return nil
 	}
 	box := readRectL(rec, 8)
 	start := readPointL(rec, 24)
 	end := readPointL(rec, 32)
 	pts := sampleArcPoints(box, start, end, e.dc.arcDir)
 	if e.dc.inPath {
-		e.dc.path.lineTo(start)
-		for _, p := range pts[1:] {
-			e.dc.path.lineTo(p)
-		}
+		e.appendArcPath(pts)
 	} else {
 		line := append([]PointL{e.dc.current}, pts...)
-		e.dev.strokePolyline(line)
-	}
-	e.dc.current = end
-}
-
-func (e *EMF) playAngleArc(rec []byte) {
-	if len(rec) < 28 {
-		return
-	}
-	c := readPointL(rec, 8)
-	radius := float64(binary.LittleEndian.Uint32(rec[16:20]))
-	startDeg := float64(math.Float32frombits(binary.LittleEndian.Uint32(rec[20:24])))
-	sweepDeg := float64(math.Float32frombits(binary.LittleEndian.Uint32(rec[24:28])))
-	box := RectL{
-		Left:   c.X - int32(radius),
-		Top:    c.Y - int32(radius),
-		Right:  c.X + int32(radius),
-		Bottom: c.Y + int32(radius),
-	}
-	steps := arcSteps(math.Abs(sweepDeg), 180.0/24)
-	pts := ellipseArc(box, startDeg*math.Pi/180, (startDeg+sweepDeg)*math.Pi/180, steps)
-	if e.dc.inPath {
-		for _, p := range pts {
-			e.dc.path.lineTo(p)
-		}
-	} else {
-		line := append([]PointL{e.dc.current}, pts...)
-		e.dev.strokePolyline(line)
+		e.device().strokePolyline(line)
 	}
 	e.dc.current = pts[len(pts)-1]
+	return nil
+}
+
+func (e *EMF) playAngleArc(rec []byte) error {
+	if len(rec) < 28 {
+		if e.opts.Strict {
+			return malformed(ErrTruncated, e.off, e.idx, EMR_ANGLEARC, "angle-arc record truncated")
+		}
+		e.addDiagnostic(EMR_ANGLEARC, "angle-arc record truncated")
+		return nil
+	}
+	c := readPointL(rec, 8)
+	radius := binary.LittleEndian.Uint32(rec[16:20])
+	startDeg := float64(math.Float32frombits(binary.LittleEndian.Uint32(rec[20:24])))
+	sweepDeg := float64(math.Float32frombits(binary.LittleEndian.Uint32(rec[24:28])))
+	pts := sampleAngleArc(c, radius, startDeg, sweepDeg)
+	if e.dc.inPath {
+		e.appendArcPath(pts)
+	} else {
+		line := append([]PointL{e.dc.current}, pts...)
+		e.device().strokePolyline(line)
+	}
+	e.dc.current = pts[len(pts)-1]
+	return nil
+}
+
+// appendArcPath appends an arc as a path figure starting at the current point.
+func (e *EMF) appendArcPath(pts []PointL) {
+	path := &e.dc.path
+	if len(path.pts) == 0 || path.pts[len(path.pts)-1].Close {
+		path.moveTo(e.dc.current)
+	}
+	if len(pts) == 0 {
+		return
+	}
+	path.lineTo(pts[0])
+	for _, p := range pts[1:] {
+		path.lineTo(p)
+	}
+}
+
+// roundClamp rounds a coordinate to int32, saturating on overflow and mapping
+// non-finite values to zero.
+func roundClamp(v float64) int32 {
+	if math.IsNaN(v) {
+		return 0
+	}
+	if v <= math.MinInt32 {
+		return math.MinInt32
+	}
+	if v >= math.MaxInt32 {
+		return math.MaxInt32
+	}
+	return int32(math.Round(v))
 }
 
 // arcSteps 把弧长（弧度或度）换算为离散段数，并夹到 [1, maxArcSegs]。
@@ -823,10 +876,10 @@ func arcSteps(len float64, perStep float64) int {
 }
 
 func sampleArcPoints(box RectL, start, end PointL, arcDir uint32) []PointL {
-	cx := float64(box.Left+box.Right) / 2
-	cy := float64(box.Top+box.Bottom) / 2
-	rx := math.Abs(float64(box.Right-box.Left)) / 2
-	ry := math.Abs(float64(box.Bottom-box.Top)) / 2
+	cx := (float64(box.Left) + float64(box.Right)) / 2
+	cy := (float64(box.Top) + float64(box.Bottom)) / 2
+	rx := math.Abs(float64(box.Right)-float64(box.Left)) / 2
+	ry := math.Abs(float64(box.Bottom)-float64(box.Top)) / 2
 	if rx < 1 {
 		rx = 1
 	}
@@ -835,29 +888,56 @@ func sampleArcPoints(box RectL, start, end PointL, arcDir uint32) []PointL {
 	}
 	a0 := math.Atan2((float64(start.Y)-cy)/ry, (float64(start.X)-cx)/rx)
 	a1 := math.Atan2((float64(end.Y)-cy)/ry, (float64(end.X)-cx)/rx)
+	clockwise := arcDir == AD_CLOCKWISE
 	var delta float64
-	if arcDir == 2 { // clockwise
+	if clockwise {
+		delta = a1 - a0
+	} else {
 		delta = a0 - a1
-		for delta <= 0 {
-			delta += 2 * math.Pi
-		}
-		steps := arcSteps(delta, math.Pi/24)
-		out := make([]PointL, 0, steps+1)
-		for i := 0; i <= steps; i++ {
-			t := a0 - delta*float64(i)/float64(steps)
-			out = append(out, PointL{X: int32(cx + rx*math.Cos(t)), Y: int32(cy + ry*math.Sin(t))})
-		}
-		return out
 	}
-	delta = a1 - a0
 	for delta <= 0 {
 		delta += 2 * math.Pi
 	}
 	steps := arcSteps(delta, math.Pi/24)
 	out := make([]PointL, 0, steps+1)
 	for i := 0; i <= steps; i++ {
-		t := a0 + delta*float64(i)/float64(steps)
-		out = append(out, PointL{X: int32(cx + rx*math.Cos(t)), Y: int32(cy + ry*math.Sin(t))})
+		var t float64
+		if clockwise {
+			t = a0 + delta*float64(i)/float64(steps)
+		} else {
+			t = a0 - delta*float64(i)/float64(steps)
+		}
+		out = append(out, PointL{
+			X: roundClamp(cx + rx*math.Cos(t)),
+			Y: roundClamp(cy + ry*math.Sin(t)),
+		})
+	}
+	return out
+}
+
+// sampleAngleArc samples EMR_ANGLEARC. Angles are measured in degrees with
+// positive sweep toward the top of the screen; the sweep is not truncated to
+// one turn and ArcDirection does not affect this record.
+func sampleAngleArc(c PointL, radius uint32, startDeg, sweepDeg float64) []PointL {
+	steps := arcSteps(math.Abs(sweepDeg), 7.5)
+	if math.IsNaN(startDeg) || math.IsInf(startDeg, 0) {
+		startDeg = 0
+	}
+	if math.IsNaN(sweepDeg) || math.IsInf(sweepDeg, 0) {
+		sweepDeg = 0
+	}
+	cx := float64(c.X)
+	cy := float64(c.Y)
+	r := float64(radius)
+	startRad := startDeg * math.Pi / 180
+	sweepRad := sweepDeg * math.Pi / 180
+	out := make([]PointL, 0, steps+1)
+	for i := 0; i <= steps; i++ {
+		t := startRad + sweepRad*float64(i)/float64(steps)
+		out = append(out, PointL{
+			X: roundClamp(cx + r*math.Cos(t)),
+			Y: roundClamp(cy - r*math.Sin(t)),
+		})
 	}
 	return out
 }

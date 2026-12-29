@@ -12,7 +12,7 @@ type deviceContext struct {
 	textAlign         uint32
 	rop2              uint32
 	stretchMode       uint32
-	arcDir            uint32 // 1=counterclockwise (default GDI), 2=clockwise
+	arcDir            uint32 // AD_COUNTERCLOCKWISE (default GDI) or AD_CLOCKWISE
 	miterLimit        float64
 	mapperFlags       uint32
 	textJustification uint32
@@ -69,7 +69,7 @@ func newDeviceContext() *deviceContext {
 		polyFillMode: ALTERNATE,
 		// MS-EMF / GDI：DC 缺省 BinaryRasterOperation 为 R2_COPYPEN。
 		rop2:       R2_COPYPEN,
-		arcDir:     1,
+		arcDir:     AD_COUNTERCLOCKWISE,
 		miterLimit: 10,
 		objects:    make(map[uint32]gdiObject),
 	}

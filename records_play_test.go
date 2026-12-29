@@ -60,7 +60,7 @@ func TestPlayRecordParams(t *testing.T) {
 		EMR_SETVIEWPORTEXTEX, EMR_SETVIEWPORTORGEX, EMR_SCALEWINDOWEXTEX,
 		EMR_SCALEVIEWPORTEXTEX, EMR_SETBKCOLOR, EMR_SETTEXTCOLOR, EMR_SETBKMODE,
 		EMR_SETPOLYFILLMODE, EMR_SETTEXTALIGN, EMR_SETROP2, EMR_SETSTRETCHBLTMODE,
-		EMR_SETARCDIRECTION, EMR_SETMITERLIMIT, EMR_SETMAPPERFLAGS,
+		EMR_SETMITERLIMIT, EMR_SETMAPPERFLAGS,
 		EMR_SETCOLORADJUSTMENT, EMR_SETBRUSHORGEX, EMR_SETWORLDTRANSFORM,
 		EMR_MODIFYWORLDTRANSFORM, EMR_RESTOREDC, EMR_INTERSECTCLIPRECT,
 		EMR_EXCLUDECLIPRECT, EMR_OFFSETCLIPRGN, EMR_SELECTCLIPPATH,
@@ -142,8 +142,10 @@ func TestPlayRecordParams(t *testing.T) {
 	if e.dc.stretchMode != 3 {
 		t.Fatalf("stretchMode=%d", e.dc.stretchMode)
 	}
-	e.playRecord(EMR_SETARCDIRECTION, rawRec(EMR_SETARCDIRECTION, bU32(2)))
-	if e.dc.arcDir != 2 {
+	if err := e.playRecord(EMR_SETARCDIRECTION, rawRec(EMR_SETARCDIRECTION, bU32(AD_CLOCKWISE))); err != nil {
+		t.Fatalf("setarcdirection: %v", err)
+	}
+	if e.dc.arcDir != AD_CLOCKWISE {
 		t.Fatalf("arcDir=%d", e.dc.arcDir)
 	}
 	e.playRecord(EMR_SETMITERLIMIT, rawRec(EMR_SETMITERLIMIT, bF32(2.5)))
@@ -779,31 +781,58 @@ func TestPlayExtCreateFont(t *testing.T) {
 func TestPlayArcVariants(t *testing.T) {
 	e := playHarness(ParseOptions{Strict: true})
 	dev := e.dev.(*recDevice)
-	e.playArc(nil, arcOpen)
-	e.playRecord(EMR_ARC, rawRec(EMR_ARC, make([]byte, 8)))
+	if err := e.playArc(nil, arcOpen); !errors.Is(err, ErrTruncated) {
+		t.Fatalf("nil arc err=%v", err)
+	}
+	if err := e.playRecord(EMR_ARC, rawRec(EMR_ARC, make([]byte, 8))); !errors.Is(err, ErrTruncated) {
+		t.Fatalf("short arc err=%v", err)
+	}
 	if len(dev.arcs) != 0 {
 		t.Fatalf("short arc drew %v", dev.arcs)
 	}
 	body := bCat(bI32(0), bI32(0), bI32(100), bI32(100), bI32(0), bI32(50), bI32(100), bI32(50))
-	e.playRecord(EMR_ARC, rawRec(EMR_ARC, body))
-	e.playRecord(EMR_CHORD, rawRec(EMR_CHORD, body))
-	e.playRecord(EMR_PIE, rawRec(EMR_PIE, body))
+	e.dc.current = PointL{7, 8}
+	for _, tc := range []struct {
+		typ  uint32
+		kind int
+	}{
+		{EMR_ARC, arcOpen}, {EMR_CHORD, arcChord}, {EMR_PIE, arcPie},
+	} {
+		if err := e.playRecord(tc.typ, rawRec(tc.typ, body)); err != nil {
+			t.Fatalf("%s: %v", RecordName(tc.typ), err)
+		}
+		if e.dc.current != (PointL{7, 8}) {
+			t.Fatalf("%s changed current to %v", RecordName(tc.typ), e.dc.current)
+		}
+	}
 	if len(dev.arcs) != 3 || dev.arcs[0] != arcOpen || dev.arcs[1] != arcChord || dev.arcs[2] != arcPie {
 		t.Fatalf("arcs=%v", dev.arcs)
+	}
+	for i, call := range dev.arcCalls {
+		want := recArcCall{
+			Box: RectL{0, 0, 100, 100}, Start: PointL{0, 50}, End: PointL{100, 50}, Kind: dev.arcs[i],
+		}
+		if call != want {
+			t.Fatalf("arcCalls[%d]=%+v want %+v", i, call, want)
+		}
 	}
 }
 
 func TestPlayArcTo(t *testing.T) {
 	e := playHarness(ParseOptions{Strict: true})
 	dev := e.dev.(*recDevice)
-	e.playArcTo(nil)
+	if err := e.playArcTo(nil); !errors.Is(err, ErrTruncated) {
+		t.Fatalf("nil arcto err=%v", err)
+	}
 	if len(dev.strokes) != 0 {
 		t.Fatalf("short arcto stroked %v", dev.strokes)
 	}
 	body := bCat(bI32(0), bI32(0), bI32(100), bI32(100), bI32(0), bI32(50), bI32(100), bI32(50))
 	rec := rawRec(EMR_ARCTO, body)
 	e.dc.current = PointL{1, 2}
-	e.playArcTo(rec)
+	if err := e.playRecord(EMR_ARCTO, rec); err != nil {
+		t.Fatalf("arcto: %v", err)
+	}
 	if len(dev.strokes) != 1 || dev.strokes[0][0] != (PointL{1, 2}) {
 		t.Fatalf("arcto strokes=%v", dev.strokes)
 	}
@@ -813,7 +842,9 @@ func TestPlayArcTo(t *testing.T) {
 	// In-path arcs are appended to the path instead of stroking.
 	e.dc.inPath = true
 	before := len(dev.strokes)
-	e.playArcTo(rec)
+	if err := e.playArcTo(rec); err != nil {
+		t.Fatalf("in-path arcto: %v", err)
+	}
 	if len(dev.strokes) != before {
 		t.Fatal("in-path arcto stroked device")
 	}
@@ -825,29 +856,41 @@ func TestPlayArcTo(t *testing.T) {
 func TestPlayAngleArc(t *testing.T) {
 	e := playHarness(ParseOptions{Strict: true})
 	dev := e.dev.(*recDevice)
-	e.playAngleArc(nil)
+	if err := e.playAngleArc(nil); !errors.Is(err, ErrTruncated) {
+		t.Fatalf("nil anglearc err=%v", err)
+	}
 	if len(dev.strokes) != 0 {
 		t.Fatalf("short anglearc stroked")
 	}
 	body := bCat(bI32(50), bI32(50), bU32(20), bF32(0), bF32(90))
 	rec := rawRec(EMR_ANGLEARC, body)
-	e.playAngleArc(rec)
+	if err := e.playRecord(EMR_ANGLEARC, rec); err != nil {
+		t.Fatalf("anglearc: %v", err)
+	}
 	if len(dev.strokes) != 1 {
 		t.Fatalf("anglearc strokes=%v", dev.strokes)
 	}
-	if e.dc.current.X < 50 || e.dc.current.Y < 50 {
-		t.Fatalf("anglearc end=%v", e.dc.current)
+	// Positive sweep is counterclockwise on screen (Y-down): from right to top.
+	if e.dc.current != (PointL{50, 30}) {
+		t.Fatalf("anglearc end=%v want (50,30)", e.dc.current)
 	}
 	// Negative sweep works too.
 	body = bCat(bI32(50), bI32(50), bU32(20), bF32(0), bF32(-90))
-	e.playAngleArc(rawRec(EMR_ANGLEARC, body))
+	if err := e.playAngleArc(rawRec(EMR_ANGLEARC, body)); err != nil {
+		t.Fatalf("negative anglearc: %v", err)
+	}
 	if len(dev.strokes) != 2 {
 		t.Fatalf("negative anglearc strokes=%d", len(dev.strokes))
+	}
+	if e.dc.current != (PointL{50, 70}) {
+		t.Fatalf("negative anglearc end=%v want (50,70)", e.dc.current)
 	}
 	// In-path mode appends to the path.
 	e.dc.inPath = true
 	e.dc.path.reset()
-	e.playAngleArc(rec)
+	if err := e.playAngleArc(rec); err != nil {
+		t.Fatalf("in-path anglearc: %v", err)
+	}
 	if len(e.dc.path.pts) == 0 || len(dev.strokes) != 2 {
 		t.Fatalf("in-path anglearc path=%d strokes=%d", len(e.dc.path.pts), len(dev.strokes))
 	}

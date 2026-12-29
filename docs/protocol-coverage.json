@@ -1123,24 +1123,37 @@
       "constant": "EMR_ANGLEARC",
       "name": "EMR_ANGLEARC",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.5.1 EMR_ANGLEARC",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "raster.go",
+        "device_render.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "arc_playback_test.go",
+        "arc_raster_test.go",
+        "arc_render_test.go",
+        "records_play_test.go",
+        "raster_test.go",
+        "render_backend_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestAngleArcCompassAndSweep",
+        "TestAngleArcDegenerateAndExtremeInputs",
+        "TestAngleArcDispatchAndRecordOrder",
+        "TestAngleArcExtraTurnsAndPath",
+        "TestPlayAngleArc",
+        "TestPlayRecordParams",
+        "TestRasterAngleArcDirectionIndependentOutline"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "结构：严格模式校验最小 28 字节，解析 Center PointL、Radius uint32、StartAngle/SweepAngle float32（度）；兼容模式对截断生成诊断无副作用。已实现并测试：正 Sweep 屏幕逆时针、负值向下且不受 ArcDirection 影响；支持 >360° 多圈、负角和零扫掠；非路径从 current 连线到弧起点，路径内追加 current→弧起点连线及弧段，current 更新为归一化终点；Raster/后端覆盖连线、描边、不填充和方向独立；极值（NaN/Inf/float32 极值/半径极大）经饱和舍入避免溢出 panic。语义/测试未标完成：精确 GDI 浮点/亚像素舍入、GraphicsMode 弧 MUST 与真实文件差分尚未审计。"
     },
     {
       "id": "MS-EMF:record:42",
@@ -1231,24 +1244,39 @@
       "constant": "EMR_ARC",
       "name": "EMR_ARC",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.5.2 EMR_ARC",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "raster.go",
+        "device_render.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "arc_playback_test.go",
+        "arc_raster_test.go",
+        "arc_render_test.go",
+        "records_play_test.go",
+        "raster_test.go",
+        "render_backend_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestArcDirectionNormalizedEndpointsAndFullCircle",
+        "TestArcDirectionSamplingQuadrants",
+        "TestArcFamilyStrictAndCompatMalformed",
+        "TestPlayArcVariants",
+        "TestPlayRecordParams",
+        "TestRasterArcDirectionAndOnlyPensBrush",
+        "TestRasterArcNullDevicesAndExtremeInputs",
+        "TestRenderBackendArcEvenOddAndOutline",
+        "TestRenderBackendDrawArc"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "结构：严格模式校验最小 40 字节（RectL + Start/End），兼容模式对截断生成诊断无副作用。已实现并测试：按 ArcDirection 采样椭圆弧（默认逆时针，支持 AD_CLOCKWISE 短弧），不改 current，仅描边不填充；Raster 按方向作设备像素近似描边，后端输出路径；End 归一化、退化 box、整数极值已验证。语义/测试未标完成：逐像素 GDI 差分、亚像素舍入、GraphicsMode 弧 MUST，以及 ArcDirection 对 Ellipse/Rectangle/RoundRect 的影响尚未完成。"
     },
     {
       "id": "MS-EMF:record:46",
@@ -1258,24 +1286,38 @@
       "constant": "EMR_CHORD",
       "name": "EMR_CHORD",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.5.4 EMR_CHORD",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "raster.go",
+        "device_render.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "arc_playback_test.go",
+        "arc_raster_test.go",
+        "arc_render_test.go",
+        "records_play_test.go",
+        "raster_test.go",
+        "render_backend_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestArcDirectionSamplingQuadrants",
+        "TestArcFamilyStrictAndCompatMalformed",
+        "TestPlayArcVariants",
+        "TestPlayRecordParams",
+        "TestRasterArcNullDevicesAndExtremeInputs",
+        "TestRasterArcPieAndChordClosedStrokesAndFills",
+        "TestRenderBackendArcEvenOddAndOutline",
+        "TestRenderBackendDrawArc"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "结构：严格模式校验最小 40 字节，兼容模式对截断生成诊断无副作用。已实现并测试：按 ArcDirection 选择弦弧；仅描边、用当前刷填充，不改 current；起终点相同可覆盖整椭圆；Raster 将弦边加入闭合描边并分别处理笔/刷，后端以当前 PolyFillMode 填充并闭合路径。语义/测试未标完成：亚像素/GDI 差分、GraphicsMode 弧 MUST 尚未审计。"
     },
     {
       "id": "MS-EMF:record:47",
@@ -1285,24 +1327,38 @@
       "constant": "EMR_PIE",
       "name": "EMR_PIE",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.5.15 EMR_PIE",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "raster.go",
+        "device_render.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "arc_playback_test.go",
+        "arc_raster_test.go",
+        "arc_render_test.go",
+        "records_play_test.go",
+        "raster_test.go",
+        "render_backend_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestArcDirectionSamplingQuadrants",
+        "TestArcFamilyStrictAndCompatMalformed",
+        "TestPlayArcVariants",
+        "TestPlayRecordParams",
+        "TestRasterArcNullDevicesAndExtremeInputs",
+        "TestRasterArcPieAndChordClosedStrokesAndFills",
+        "TestRenderBackendArcEvenOddAndOutline",
+        "TestRenderBackendDrawArc"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "结构：严格模式校验最小 40 字节，兼容模式对截断生成诊断无副作用。已实现并测试：按 ArcDirection 采样扇区；仅描边、用当前刷填充，不改 current；Raster 对中心→弧→中心的闭合环描边两条半径与弧并填充，后端按当前 PolyFillMode 填充并闭合到中心。语义/测试未标完成：亚像素/GDI 差分、GraphicsMode 弧 MUST 尚未审计。"
     },
     {
       "id": "MS-EMF:record:48",
@@ -1501,24 +1557,36 @@
       "constant": "EMR_ARCTO",
       "name": "EMR_ARCTO",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.5.3 EMR_ARCTO",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "raster.go",
+        "device_render.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "arc_playback_test.go",
+        "arc_raster_test.go",
+        "arc_render_test.go",
+        "records_play_test.go",
+        "raster_test.go",
+        "render_backend_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestArcFamilyStrictAndCompatMalformed",
+        "TestArcToDirectionAndSubsequentPath",
+        "TestArcToPathAndNormalizedEndpoint",
+        "TestPlayArcTo",
+        "TestPlayRecordParams",
+        "TestRasterDrawArc"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "结构：严格模式校验最小 40 字节，兼容模式对截断生成诊断无副作用。已实现并测试：按 ArcDirection 采样，End 点径向归一化到椭圆；非路径从 current 到弧起点连线并描边，路径内在现有 figure 追加 current→弧起点线及弧段、空路径先 Move(current)，不破坏既有路径；current 更新为实际归一化采样终点；不填充。语义/测试未标完成：Raster/后端为近似实现，极端坐标/亚像素舍入、GraphicsMode 弧 MUST 与其他方向依赖记录仍待审计。"
     },
     {
       "id": "MS-EMF:record:56",
@@ -1555,24 +1623,32 @@
       "constant": "EMR_SETARCDIRECTION",
       "name": "EMR_SETARCDIRECTION",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.11.9 EMR_SETARCDIRECTION",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "dc.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "arc_playback_test.go",
+        "arc_raster_test.go",
+        "arc_render_test.go",
+        "records_play_test.go",
+        "raster_test.go",
+        "render_backend_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestSetArcDirectionCompatDiagnostics",
+        "TestSetArcDirectionDefaultsAndValidation",
+        "TestSetArcDirectionStream"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "结构：严格模式校验最小 12 字节且方向值仅允许 AD_COUNTERCLOCKWISE(1)/AD_CLOCKWISE(2)；兼容模式对非法值与截断生成诊断且不改变 DC 方向。已实现并测试：默认方向、合法切换、SaveDC/RestoreDC 复制恢复，以及 ARC/ARCTO/CHORD/PIE 的采样方向。语义/测试未标完成：仍未将 arcDir 接入 ELLIPSE/RECTANGLE/ROUNDRECT 的采样/填充边界，GraphicsMode 弧 MUST 及其他方向相关记录（ERASE 等）尚未逐条审计。"
     },
     {
       "id": "MS-EMF:record:58",
@@ -10743,6 +10819,70 @@
         "TestMaskWidthAndClampFloat"
       ],
       "notes": "已登记源码常量身份；规范枚举核对和逐项语义/测试证据尚未审计。"
+    },
+    {
+      "id": "MS-EMF:enumeration:ArcDirection:AD_COUNTERCLOCKWISE",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "ArcDirection",
+      "value": 1,
+      "constant": "AD_COUNTERCLOCKWISE",
+      "name": "COUNTERCLOCKWISE",
+      "spec": {
+        "chapter": "§2.1.2 ArcDirection",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "dc.go",
+        "records_play.go"
+      ],
+      "testFiles": [
+        "arc_playback_test.go"
+      ],
+      "testNames": [
+        "TestSetArcDirectionDefaultsAndValidation",
+        "TestSetArcDirectionCompatDiagnostics",
+        "TestSetArcDirectionStream",
+        "TestArcDirectionSamplingQuadrants",
+        "TestArcFamilyStrictAndCompatMalformed"
+      ],
+      "notes": "已登记源码常量身份并对照 MS-EMF §2.1.2 ArcDirection：1=AD_COUNTERCLOCKWISE（GDI 默认）；EMR_SETARCDIRECTION 严格模式只接受 1/2，兼容模式对非法值/截断输出诊断且不改状态，SaveDC/RestoreDC 复制恢复方向。ARC/ARCTO/CHORD/PIE 的采样方向已验证；ArcDirection 对 Erase/StrokePath/FillPath/Ellipse/Rectangle/RoundRect 的影响尚未接入，因此结构/语义/测试状态保持未审计记录，不宣称完整。"
+    },
+    {
+      "id": "MS-EMF:enumeration:ArcDirection:AD_CLOCKWISE",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "ArcDirection",
+      "value": 2,
+      "constant": "AD_CLOCKWISE",
+      "name": "CLOCKWISE",
+      "spec": {
+        "chapter": "§2.1.2 ArcDirection",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "dc.go",
+        "records_play.go"
+      ],
+      "testFiles": [
+        "arc_playback_test.go"
+      ],
+      "testNames": [
+        "TestSetArcDirectionDefaultsAndValidation",
+        "TestSetArcDirectionCompatDiagnostics",
+        "TestSetArcDirectionStream",
+        "TestArcDirectionSamplingQuadrants",
+        "TestArcFamilyStrictAndCompatMalformed"
+      ],
+      "notes": "已登记源码常量身份并对照 MS-EMF §2.1.2 ArcDirection：2=AD_CLOCKWISE；EMR_SETARCDIRECTION 严格模式只接受 1/2，兼容模式对非法值/截断输出诊断且不改状态，SaveDC/RestoreDC 复制恢复方向。ARC/ARCTO/CHORD/PIE 的采样方向已验证；ArcDirection 对 Erase/StrokePath/FillPath/Ellipse/Rectangle/RoundRect 的影响尚未接入，因此结构/语义/测试状态保持未审计记录，不宣称完整。"
     }
   ]
 }
