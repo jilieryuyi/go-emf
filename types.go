@@ -43,12 +43,13 @@ type LogPen struct {
 }
 
 type ExtLogPen struct {
-	PenStyle   uint32
-	Width      uint32
-	BrushStyle uint32
-	Color      ColorRef
-	Hatch      uint32
-	NumEntries uint32
+	PenStyle     uint32
+	Width        uint32
+	BrushStyle   uint32
+	Color        ColorRef
+	Hatch        uint32
+	NumEntries   uint32
+	StyleEntries []uint32
 }
 
 type XForm struct {
@@ -106,6 +107,12 @@ type penObj struct {
 	width float64
 	color ColorRef
 	style uint32
+	// EMR_EXTCREATEPEN 的附加状态；传统 CREATEPEN/库存笔不设置 extended。
+	extended     bool
+	brushStyle   uint32
+	hatch        uint32
+	styleEntries []uint32
+	pattern      image.Image
 }
 
 func (penObj) gdiObject() {}

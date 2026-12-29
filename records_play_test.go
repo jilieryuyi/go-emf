@@ -605,36 +605,39 @@ func TestPlayCreatePenRecords(t *testing.T) {
 
 func TestPlayExtCreatePenRecord(t *testing.T) {
 	e := playHarness(ParseOptions{Strict: true})
-	if err := e.playExtCreatePen(nil, 10); err != nil {
+	if err := e.playExtCreatePen(nil, 10); !errors.Is(err, ErrTruncated) {
 		t.Fatalf("short extCreatePen=%v", err)
 	}
 	body := make([]byte, 44)
 	copy(body[0:], bU32(5))       // ih at rec[8:12]
 	copy(body[20:], bU32(PS_DOT)) // style at rec[28:32]
-	copy(body[24:], bU32(0))      // width at rec[32:36]
+	copy(body[24:], bU32(1))      // cosmetic width at rec[32:36] MUST be 1
 	copy(body[32:], []byte{7, 8, 9, 0})
 	rec := bCat(bU32(EMR_EXTCREATEPEN), bU32(52), body)
 	if err := e.playExtCreatePen(rec, 10); err != nil {
 		t.Fatalf("extCreatePen=%v", err)
 	}
 	p := e.dc.objects[5].(*penObj)
-	if p.width != 1 || p.style != PS_DOT || p.color.Red != 7 || p.color.Blue != 9 {
+	if p.width != 1 || p.color.Red != 7 || p.color.Blue != 9 {
 		t.Fatalf("ext pen=%#v", p)
 	}
+	// DOT is valid for geometric pens too; its declared width is kept, not clamped.
 	body2 := make([]byte, 44)
 	copy(body2[0:], bU32(6))
+	copy(body2[20:], bU32(PS_DOT|PS_GEOMETRIC))
 	copy(body2[24:], bU32(7))
 	rec2 := bCat(bU32(EMR_EXTCREATEPEN), bU32(52), body2)
 	if err := e.playExtCreatePen(rec2, 10); err != nil {
 		t.Fatalf("extCreatePen width=%v", err)
 	}
-	if e.dc.objects[6].(*penObj).width != 7 {
-		t.Fatalf("ext pen width=%#v", e.dc.objects[6])
+	if got := e.dc.objects[6].(*penObj).width; got != 7 {
+		t.Fatalf("ext pen width=%v", got)
 	}
-	// MaxObjects exceeded.
+	// MaxObjects exceeded with an otherwise valid extended pen.
 	e.dc.objects = map[uint32]gdiObject{1: &penObj{}}
 	body3 := make([]byte, 44)
 	copy(body3[0:], bU32(7))
+	copy(body3[24:], bU32(1))
 	rec3 := bCat(bU32(EMR_EXTCREATEPEN), bU32(52), body3)
 	if err := e.playExtCreatePen(rec3, 1); err != ErrResourceLimit {
 		t.Fatalf("extCreatePen limit=%v", err)

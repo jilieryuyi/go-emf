@@ -165,6 +165,7 @@ const (
 )
 
 const (
+	PS_COSMETIC      = 0x00000000
 	PS_SOLID         = 0
 	PS_DASH          = 1
 	PS_DOT           = 2
@@ -173,6 +174,7 @@ const (
 	PS_NULL          = 5
 	PS_INSIDEFRAME   = 6
 	PS_USERSTYLE     = 7
+	PS_ALTERNATE     = 8
 	PS_STYLE_MASK    = 0x0000000F
 	PS_ENDCAP_ROUND  = 0x00000000
 	PS_ENDCAP_SQUARE = 0x00000100
@@ -182,6 +184,17 @@ const (
 	PS_JOIN_BEVEL    = 0x00001000
 	PS_JOIN_MITER    = 0x00002000
 	PS_JOIN_MASK     = 0x0000F000
+	PS_GEOMETRIC     = 0x00010000
+)
+
+// HatchStyle values used by LogPenEx (MS-EMF §2.1.17); 0..5 also occur in MS-WMF.
+const (
+	HS_SOLIDCLR        = 0x0006
+	HS_DITHEREDCLR     = 0x0007
+	HS_SOLIDTEXTCLR    = 0x0008
+	HS_DITHEREDTEXTCLR = 0x0009
+	HS_SOLIDBKCLR      = 0x000A
+	HS_DITHEREDBKCLR   = 0x000B
 )
 
 // Text alignment (MS-EMF TextAlignmentMode).

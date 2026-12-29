@@ -98,6 +98,39 @@ func FuzzRecordStream(f *testing.F) {
 	f.Add(uint32(EMR_BITBLT), make([]byte, 120))
 	f.Add(uint32(EMR_GRADIENTFILL), make([]byte, 64))
 	f.Add(uint32(EMR_EXTCREATEPEN), make([]byte, 48))
+	extPenPayload := func(f extPenFields) []byte {
+		rec := f.bytes()
+		return append([]byte(nil), rec[8:]...)
+	}
+	// Valid geometric USERSTYLE with fractional/odd entries, plus a valid
+	// cosmetic DIB pattern that exercises optional texture decoding.
+	userStyle := extPenPayload(extPenFields{
+		ih: 1, style: PS_USERSTYLE | PS_GEOMETRIC | PS_ENDCAP_SQUARE | PS_JOIN_BEVEL,
+		width: 4, brushStyle: BS_SOLID, colorR: 255, hatch: HS_SOLIDCLR,
+		styleEntries: []uint32{6, 2, 3},
+	})
+	f.Add(uint32(EMR_EXTCREATEPEN), userStyle)
+	dibBMI := bCat(bih(2, 2, 32, biBitfields, 0), bU32(0xFF0000), bU32(0xFF00), bU32(0xFF))
+	dibBits := bCat(bU32(0x00112233), bU32(0x00445566), bU32(0x00778899), bU32(0x00AABBCC))
+	dibPen := extPenDIBRecord(PS_SOLID|PS_COSMETIC, BS_DIBPATTERN, uint32(DibRGBColors), dibBMI, dibBits)
+	f.Add(uint32(EMR_EXTCREATEPEN), append([]byte(nil), dibPen[8:]...))
+	// Declared entry counts beyond the record, DIB ranges outside it, and
+	// boundary styles must diagnose or saturate without panics.
+	truncatedEntries := append([]byte(nil), userStyle...)
+	binary.LittleEndian.PutUint32(truncatedEntries[40:], 0xFFFFFFFF)
+	f.Add(uint32(EMR_EXTCREATEPEN), truncatedEntries)
+	f.Add(uint32(EMR_EXTCREATEPEN), extPenPayload(extPenFields{
+		ih: 2, style: PS_SOLID | PS_GEOMETRIC, width: 0, brushStyle: BS_HATCHED,
+		offBmi: 52, cbBmi: 16, offBits: 60, cbBits: 64, hatch: HS_DITHEREDBKCLR,
+	}))
+	f.Add(uint32(EMR_EXTCREATEPEN), extPenPayload(extPenFields{
+		ih: 3, style: PS_NULL | PS_COSMETIC, width: 1, brushStyle: BS_NULL, colorReserved: 0xFF,
+		styleEntries: []uint32{0}, extra: []byte{0xFF, 0xFF, 0xFF, 0xFF},
+	}))
+	f.Add(uint32(EMR_EXTCREATEPEN), extPenPayload(extPenFields{
+		ih: 4, style: PS_ALTERNATE | PS_GEOMETRIC, width: 0xFFFFFFFF, brushStyle: BS_HATCHED,
+		hatch: HS_DITHEREDCLR, styleEntries: []uint32{0, 1, 0, 0xFFFFFFFF},
+	}))
 	// Seed every known record type with a zero-filled body of plausible size.
 	for _, typ := range KnownRecordTypes() {
 		n := 8

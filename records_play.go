@@ -2,6 +2,7 @@ package emf
 
 import (
 	"encoding/binary"
+	"errors"
 	"image"
 	"image/color"
 	"math"
@@ -188,7 +189,10 @@ func (e *EMF) playRecord(typ uint32, rec []byte) error {
 		}
 	case EMR_EXTCREATEPEN:
 		if err := e.playExtCreatePen(rec, lim.MaxObjects); err != nil {
-			return e.limitError(typ, "MaxObjects exceeded")
+			if errors.Is(err, ErrResourceLimit) {
+				return e.limitError(typ, "MaxObjects exceeded")
+			}
+			return err
 		}
 	case EMR_CREATEDIBPATTERNBRUSHPT:
 		if err := e.playCreateDIBPatternBrushPT(rec, lim.MaxObjects); err != nil {
@@ -762,17 +766,109 @@ func (e *EMF) playCreatePen(rec []byte, maxObjects int) error {
 }
 
 func (e *EMF) playExtCreatePen(rec []byte, maxObjects int) error {
+	fail := func(kind error, msg string) error {
+		if !e.opts.Strict {
+			e.addDiagnostic(EMR_EXTCREATEPEN, msg)
+			return nil
+		}
+		return malformed(kind, e.off, e.idx, EMR_EXTCREATEPEN, msg)
+	}
 	if len(rec) < 52 {
-		return nil
+		return fail(ErrTruncated, "EMR_EXTCREATEPEN record truncated")
 	}
 	ih := binary.LittleEndian.Uint32(rec[8:12])
-	style := binary.LittleEndian.Uint32(rec[28:32])
-	width := float64(binary.LittleEndian.Uint32(rec[32:36]))
-	if width < 1 {
-		width = 1
+	n := binary.LittleEndian.Uint32(rec[48:52])
+	if uint64(n) > uint64(len(rec)-52)/4 {
+		return fail(ErrInvalidEMF, "EMR_EXTCREATEPEN style entries exceed record size")
 	}
-	color := readColorRef(rec, 40)
-	return e.dc.createObject(ih, &penObj{width: width, color: color, style: style}, maxObjects)
+	var entries []uint32
+	if n > 0 {
+		entries = make([]uint32, n)
+		for i := range entries {
+			entries[i] = binary.LittleEndian.Uint32(rec[52+i*4:])
+		}
+	}
+	if msg := dibRecordVariableDataError(EMR_EXTCREATEPEN, rec); msg != "" {
+		return fail(ErrInvalidEMF, msg)
+	}
+
+	// LogPenEx (MS-EMF §2.2.20): validate the documented type/style/brush
+	// relationships before touching the object table.
+	style := binary.LittleEndian.Uint32(rec[28:32])
+	rawWidth := binary.LittleEndian.Uint32(rec[32:36])
+	brushStyle := binary.LittleEndian.Uint32(rec[36:40])
+	hatch := binary.LittleEndian.Uint32(rec[44:48])
+	lineStyle := style & PS_STYLE_MASK
+	geometric := style&PS_GEOMETRIC != 0
+	if lineStyle > PS_ALTERNATE {
+		return fail(ErrInvalidEMF, "invalid EMR_EXTCREATEPEN line style")
+	}
+	if geometric && lineStyle == PS_ALTERNATE {
+		return fail(ErrInvalidEMF, "PS_ALTERNATE requires PS_COSMETIC")
+	}
+	if brushStyle == BS_NULL {
+		if lineStyle != PS_NULL {
+			return fail(ErrInvalidEMF, "BS_NULL requires PS_NULL")
+		}
+	} else if geometric {
+		if brushStyle != BS_SOLID && brushStyle != BS_HATCHED {
+			return fail(ErrInvalidEMF, "geometric pen requires BS_SOLID, BS_HATCHED or BS_NULL with PS_NULL")
+		}
+	} else {
+		switch brushStyle {
+		case BS_SOLID, BS_HATCHED, BS_PATTERN, BS_DIBPATTERN, BS_DIBPATTERNPT:
+		default:
+			return fail(ErrInvalidEMF, "invalid EMR_EXTCREATEPEN brush style")
+		}
+	}
+	if brushStyle == BS_HATCHED {
+		if geometric {
+			if hatch > HS_DITHEREDBKCLR {
+				return fail(ErrInvalidEMF, "invalid EMR_EXTCREATEPEN hatch style")
+			}
+		} else if hatch != HS_SOLIDTEXTCLR && hatch != HS_SOLIDBKCLR {
+			return fail(ErrInvalidEMF, "cosmetic BS_HATCHED requires HS_SOLIDTEXTCLR or HS_SOLIDBKCLR")
+		}
+	}
+	if brushStyle == BS_PATTERN || brushStyle == BS_DIBPATTERN || brushStyle == BS_DIBPATTERNPT {
+		if colorUsage := binary.LittleEndian.Uint16(rec[40:42]); colorUsage > uint16(DibPalIndices) {
+			return fail(ErrInvalidEMF, "invalid EMR_EXTCREATEPEN pattern ColorUsage")
+		}
+	}
+	if !geometric && rawWidth != 1 {
+		return fail(ErrInvalidEMF, "cosmetic pen width must be 1")
+	}
+	// Histograms and patterns are optional: a structurally valid DIB that the
+	// decoder does not support (or that exceeds its decode limits) is not a
+	// malformed pen and leaves pattern nil.
+	var pattern image.Image
+	if brushStyle == BS_DIBPATTERN || brushStyle == BS_DIBPATTERNPT {
+		offBmi := uint64(binary.LittleEndian.Uint32(rec[12:16]))
+		cbBmi := uint64(binary.LittleEndian.Uint32(rec[16:20]))
+		offBits := uint64(binary.LittleEndian.Uint32(rec[20:24]))
+		cbBits := uint64(binary.LittleEndian.Uint32(rec[24:28]))
+		var bmi, bits []byte
+		if cbBmi > 0 {
+			bmi = rec[offBmi : offBmi+cbBmi]
+		}
+		if cbBits > 0 {
+			bits = rec[offBits : offBits+cbBits]
+		}
+		if len(bmi) > 0 {
+			pattern = dibToImageLimits(bmi, bits, e.opts.Limits)
+		}
+	}
+	pen := &penObj{
+		width:        float64(rawWidth),
+		color:        readColorRef(rec, 40),
+		style:        style,
+		extended:     true,
+		brushStyle:   brushStyle,
+		hatch:        hatch,
+		styleEntries: entries,
+		pattern:      pattern,
+	}
+	return e.dc.createObject(ih, pen, maxObjects)
 }
 
 func (e *EMF) playExtCreateFont(rec []byte, lim Limits) error {

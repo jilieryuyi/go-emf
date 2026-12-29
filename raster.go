@@ -329,7 +329,7 @@ func (d *RasterDevice) strokeLine(x1, y1, x2, y2 float64, c color.RGBA, width fl
 }
 
 func (d *RasterDevice) strokePolyline(points []PointL) {
-	if d.img == nil || len(points) < 2 {
+	if d.img == nil || len(points) < 2 || d.emf == nil || !d.emf.dc.hasPen() {
 		return
 	}
 	pts := d.mapPoints(points)
@@ -468,7 +468,7 @@ func (d *RasterDevice) mapRectPixels(r RectL, fn func(color.RGBA) color.RGBA) {
 }
 
 func (d *RasterDevice) strokeRect(r RectL) {
-	if d.img == nil {
+	if d.img == nil || d.emf == nil || !d.emf.dc.hasPen() {
 		return
 	}
 	x1, y1 := d.emf.dc.toDevice(float64(r.Left), float64(r.Top))
@@ -761,6 +761,9 @@ func (d *RasterDevice) fillPath(dc *deviceContext) {
 }
 
 func (d *RasterDevice) strokePath(dc *deviceContext) {
+	if dc == nil || !dc.hasPen() {
+		return
+	}
 	for _, seg := range dc.path.lineSegments() {
 		d.strokePolyline([]PointL{seg[0], seg[1]})
 	}
@@ -888,6 +891,21 @@ func (d *RasterDevice) fillRectF(x1, y1, x2, y2 float64, c color.RGBA) {
 	if d.img == nil {
 		return
 	}
+	bounds := d.img.Bounds()
+	for _, v := range []float64{x1, y1, x2, y2} {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return
+		}
+	}
+	// 宽笔（尤其是饱和后的极大线宽）会把端点推出 int 可表示范围；
+	// 转换前夹到图像边界外一格，既保持交集不变也避免极端值溢出成 MinInt。
+	clampF := func(v, lo, hi float64) float64 {
+		return math.Min(math.Max(v, lo), hi)
+	}
+	x1 = clampF(x1, float64(bounds.Min.X)-1, float64(bounds.Max.X)+1)
+	x2 = clampF(x2, float64(bounds.Min.X)-1, float64(bounds.Max.X)+1)
+	y1 = clampF(y1, float64(bounds.Min.Y)-1, float64(bounds.Max.Y)+1)
+	y2 = clampF(y2, float64(bounds.Min.Y)-1, float64(bounds.Max.Y)+1)
 	x0, x3 := int(math.Min(x1, x2)), int(math.Max(x1, x2))
 	y0, y3 := int(math.Min(y1, y2)), int(math.Max(y1, y2))
 	if x0 == x3 {

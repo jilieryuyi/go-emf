@@ -1162,6 +1162,8 @@ func TestPlayRecordObjectLimits(t *testing.T) {
 	e := playHarness(ParseOptions{Strict: true, Limits: Limits{MaxObjects: 1}, UnsupportedPolicy: UnsupportedIgnored})
 	e.dc.objects[9] = &penObj{}
 
+	extBody := make([]byte, 44)
+	binary.LittleEndian.PutUint32(extBody[24:], 1)
 	// Each create record must report a resource limit error once the object
 	// map is full.
 	cases := []struct {
@@ -1170,7 +1172,7 @@ func TestPlayRecordObjectLimits(t *testing.T) {
 	}{
 		{EMR_CREATEBRUSHINDIRECT, bCat(bU32(1), bU32(BS_SOLID), []byte{0, 0, 0, 0}, bU32(0))},
 		{EMR_CREATEPEN, bCat(bU32(1), bU32(PS_SOLID), bI32(1), bI32(0), []byte{0, 0, 0, 0})},
-		{EMR_EXTCREATEPEN, make([]byte, 44)},
+		{EMR_EXTCREATEPEN, extBody},
 		{EMR_CREATEDIBPATTERNBRUSHPT, make([]byte, 32)},
 		{EMR_CREATEMONOBRUSH, make([]byte, 32)},
 		{EMR_CREATEPALETTE, make([]byte, 16)},

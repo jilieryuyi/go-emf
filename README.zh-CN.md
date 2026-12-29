@@ -14,6 +14,7 @@
 - **Arc 族部分回放**：支持 `EMR_ARC`、`EMR_ARCTO`、`EMR_ANGLEARC`、`EMR_CHORD`、`EMR_PIE` 和 `EMR_SETARCDIRECTION` 的方向感知采样、端点归一化、当前点更新、路径内连线、AngleArc 角度/扫掠语义、Raster 闭合描边及后端填充规则回放。GraphicsMode 弧 MUST、ArcDirection 对 `EMR_ELLIPSE`/`EMR_RECTANGLE`/`EMR_ROUNDRECT` 的影响、精确 GDI/亚像素差分与完整协议审计仍未完成。
 - **颜色调整状态部分支持**：`EMR_SETCOLORADJUSTMENT` 将 24 字节 `ColorAdjustment` 的各字段解码并保存到回放 DC 状态，支持严格/兼容尺寸校验、有符号字段原样保留、畸形记录诊断且不覆盖旧状态，以及 `SaveDC`/`RestoreDC` 恢复。当前仅保存状态，不执行颜色数学、`STRETCH_HALFTONE` 位图集成、`EMR_DELETEOBJECT` 生命周期联动及完整协议审计。
 - **Raster 洪泛部分支持**：`EMR_EXTFLOODFILL` 校验记录布局和 `FloodFillMode`，支持严格/兼容诊断及其他后端可观测的 Unsupported 策略。仅 Raster 后端使用当前画刷/图案/ROP/clip 近似四邻接填充，并以迭代方式发现区域。精确 GDI 行为、抗锯齿、其他后端、尾随字节规则及完整协议审计仍未完成。
+- **扩展画笔记录部分支持**：`EMR_EXTCREATEPEN` 在严格/兼容模式下校验 52 字节固定记录、`NumStyleEntries` 数组边界、可选 DIB 区间及 `LogPenEx` 线型/画刷/hatch/ColorUsage 关系；畸形记录生成诊断且不改变对象表。几何笔与 cosmetic 笔的笔宽及 `PS_USERSTYLE` 条目进入带变换的 DC 状态，并驱动 SVG 描边宽度、端帽、连接、miter、虚线图案与 DPI 缩放；Raster 以实线近似并防护极端线宽与坐标溢出。可选的 DIB 图案在支持时解码保存但不会绘制；内置线型的精确 GDI 行为、`PS_ALTERNATE`/`PS_INSIDEFRAME` 语义、图案/hatch 或纹理描边及完整协议审计仍未完成。
 - **文本与字体**：支持 `EXTTEXTOUTA/W`、`POLYTEXTOUTA/W`、`SMALLTEXTOUT`、`EXTCREATEFONTINDIRECTW` 的解析与回放；对齐、`ETO_OPAQUE`/`ETO_CLIPPED`、dx/PDY、RTL 与当前点更新已实现。字体映射器、代码页转换、下划线/删除线和字体旋转等仍属部分支持。
 - **SVG 矢量输出**：支持将 EMF 回放为 SVG 字节或栅格图像。
 

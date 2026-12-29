@@ -317,26 +317,88 @@ func (dc *deviceContext) hasBrush() bool {
 }
 
 func (dc *deviceContext) hasPen() bool {
-	return dc.pen != nil && (dc.pen.style&PS_STYLE_MASK) != PS_NULL
+	if dc.pen == nil || (dc.pen.style&PS_STYLE_MASK) == PS_NULL {
+		return false
+	}
+	return !dc.pen.extended || dc.pen.brushStyle != BS_NULL
 }
 
 func (dc *deviceContext) penColor() color.RGBA {
-	if dc.pen == nil || (dc.pen.style&PS_STYLE_MASK) == PS_NULL {
+	if !dc.hasPen() {
 		return color.RGBA{A: 255}
 	}
 	return dc.pen.color.RGBA()
 }
 
+// extendedPenLength converts a LogPenEx logical/device length to the units
+// consumed by render backends. Geometric lengths follow the DC transform;
+// cosmetic lengths are device units and only gain raster supersampling. SVG
+// output DPI scaling is applied later, once, by SVGDevice.
+func (dc *deviceContext) extendedPenLength(v float64, geometric bool) float64 {
+	var w float64
+	if geometric {
+		x0, y0 := dc.toDevice(0, 0)
+		x1, y1 := dc.toDevice(v, 0)
+		w = math.Hypot(x1-x0, y1-y0)
+	} else {
+		w = v
+		if dc.pixelScale > 1 {
+			w *= dc.pixelScale
+		}
+	}
+	if math.IsInf(w, 0) || math.IsNaN(w) || w > math.MaxFloat32 {
+		return math.MaxFloat32
+	}
+	if w < 0 {
+		return 0
+	}
+	return w
+}
+
+// extendedPenDash returns PS_USERSTYLE dash/gap lengths in backend units.
+// Entries stay in their declared order (odd counts repeat, as specified by
+// both LogPenEx and SVG); lengths are not rounded to integral pen widths.
+// Empty or all-zero arrays fall back to a solid stroke.
+func (dc *deviceContext) extendedPenDash() []float64 {
+	p := dc.pen
+	if p == nil || !p.extended || (p.style&PS_STYLE_MASK) != PS_USERSTYLE || len(p.styleEntries) == 0 {
+		return nil
+	}
+	geometric := p.style&PS_GEOMETRIC != 0
+	dash := make([]float64, len(p.styleEntries))
+	nonZero := false
+	for i, entry := range p.styleEntries {
+		dash[i] = dc.extendedPenLength(float64(entry), geometric)
+		if dash[i] != 0 {
+			nonZero = true
+		}
+	}
+	if !nonZero {
+		return nil
+	}
+	return dash
+}
+
 func (dc *deviceContext) penWidth() float64 {
+	if dc.pen != nil && dc.pen.extended {
+		w := dc.extendedPenLength(dc.pen.width, dc.pen.style&PS_GEOMETRIC != 0)
+		if w < 1 {
+			return 1
+		}
+		return w
+	}
 	logical := 1.0
 	if dc.pen != nil && dc.pen.width >= 1 {
 		logical = dc.pen.width
 	}
-	// MS-EMF 笔宽为逻辑单位，须随世界/视口变换。
+	// 传统 CREATEPEN 笔宽为逻辑单位，须随世界/视口变换。
 	x0, y0 := dc.toDevice(0, 0)
 	x1, y1 := dc.toDevice(logical, 0)
 	dx, dy := x1-x0, y1-y0
 	w := math.Hypot(dx, dy)
+	if math.IsInf(w, 0) || math.IsNaN(w) || w > math.MaxFloat32 {
+		return math.MaxFloat32
+	}
 	if w < 1 {
 		return 1
 	}

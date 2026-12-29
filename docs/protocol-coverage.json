@@ -2890,7 +2890,7 @@
       "constant": "EMR_EXTCREATEPEN",
       "name": "EMR_EXTCREATEPEN",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.7.9 EMR_EXTCREATEPEN",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
       "structureStatus": "未审计",
@@ -2899,15 +2899,47 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "dc.go",
+        "device_render.go",
+        "raster.go",
+        "types.go"
       ],
       "testFiles": [
+        "extcreatepen_test.go",
+        "extcreatepen_render_test.go",
+        "records_play_test.go",
+        "records_play2_test.go",
+        "raster_test.go",
         "core_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestPlayExtCreatePenFieldsAndEntries",
+        "TestPlayExtCreatePenStyleMatrix",
+        "TestPlayExtCreatePenStyleErrors",
+        "TestPlayExtCreatePenColorUsageBoundaries",
+        "TestPlayExtCreatePenEntriesBounds",
+        "TestPlayExtCreatePenFrameAndOffset",
+        "TestPlayExtCreatePenPatternDecode",
+        "TestPlayExtCreatePenDIBRanges",
+        "TestPlayExtCreatePenResourceAndLifecycle",
+        "TestExtendedPenUnitsAndTransform",
+        "TestExtendedPenDashUnits",
+        "TestExtendedPenHasPen",
+        "TestLegacyPenWidthFiniteGuard",
+        "TestExtCreatePenRenderSVGUserStyleDPI",
+        "TestExtCreatePenRenderSVGLineStylesCapsJoins",
+        "TestExtCreatePenRenderExtremeWidthsStayFinite",
+        "TestExtCreatePenRenderNullSupplementSVGAndRaster",
+        "TestExtCreatePenRenderPatternAndHatchStaySolid",
+        "TestExtCreatePenRenderTransformUnitsAndRestore",
+        "TestExtCreatePenRenderRasterThicknessAndExtremes",
+        "TestPlayExtCreatePenRecord",
+        "TestPlayRecordObjectLimits",
+        "TestRasterStrokeClampedAndEndpoints",
+        "TestExtCreatePenVariableDataRanges"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "已实现部分解析/回放并有定向回归，未完成全面审计，结构/语义/测试状态保持未审计。回放校验最小 52 字节记录、NumStyleEntries 与剩余记录长度（防巨大计数分配）、StyleEntries 复制脱离输入缓冲区、可选 DIB header/bits 区间（对齐、非重叠、不越界）；严格模式报 ErrTruncated/ErrInvalidEMF，兼容模式添加诊断并跳过本记录，校验失败不改对象表/句柄计数/当前画笔。LogPenEx 规则：线型 0..8 且 PS_ALTERNATE 仅限 cosmetic；BS_NULL 仅可与 PS_NULL 搭配；几何笔仅接受 BS_SOLID/BS_HATCHED（或 PS_NULL 配 BS_NULL）；cosmetic 接受 BS_SOLID/BS_HATCHED/BS_PATTERN/BS_DIBPATTERN/BS_DIBPATTERNPT，BS_HATCHED 的 hatch 必须为 HS_SOLIDTEXTCLR 或 HS_SOLIDBKCLR；几何 hatch 接受 0..11；模式刷的 ColorUsage 必须为 DibRGBColors/DibPalColors/DibPalIndices；非几何笔宽度必须为 1，几何宽 0 保存但绘制下限为 1。保留未知 cap/join/高位与多余 entries，不编造额外 MUST。仅 BS_DIBPATTERN/PT 尝试用现有 DIB 解码器保存 pattern（如 32bpp BI_BITFIELDS）；坏/不支持纹理或超出解码限制仅令 pattern 为空，不升级为记录错误，BS_PATTERN 未解码；纹理只保存，不绘制。对象创建复用现有对象表/库存/选择/删除/SaveDC/RestoreDC，不自动选中；与 legacy CREATEPEN/库存 PS_NULL 区分。渲染：SVG 对 USERSTYLE 以描边参照线的设备长度一次性应用宽度与 entries（支持小数/奇数/全零回退实线/限幅），映射 cap/join/miter；cosmetic 宽与 entries 是设备单位（仅 Raster 超采样放大，不经 world/window/viewport）；几何仅沿变换后的 x 轴取 hypot，宽低于 1 限为 1、非有限/超过 MaxFloat32 饱和。Raster 仅实色近似描边，不实现真实虚线/cap/join/miter/纹理，含 NaN/Inf/边界夹取与大宽度防溢出。未完成：PS_NULL 空笔与填充/路径的记录级完整规范 parity、PS_ALTERNATE/PS_INSIDEFRAME 与其他内置线型精确 GDI 图案、hatch/pattern 纹理绘制与混合、cap/join/miter 的精确几何、旋转/剪切下笔宽/虚线定义、Windows GDI 差分、Inspect 级结构化 entries/pattern 访问以及 §2.2.20 逐句审计；仅 Go 定向测试，不宣称完整规范符合。"
     },
     {
       "id": "MS-EMF:record:96",
@@ -11569,6 +11601,294 @@
         "TestPlayRecordDrawingDispatch"
       ],
       "notes": "对照 MS-EMF §2.1.13 FloodFill 核对枚举值：FLOODFILLSURFACE=1，规范用途为填充由指定颜色定义的区域，向各方向遇到该色继续，可用于多色边界内部。Raster 仅选择与规范化后的不透明指定色完全匹配的起始像素连通分量（半透明 RGBA 不视为匹配）；区域色只决定填充范围，实际写入来自当前画刷而非区域色。定向测试验证内部单色/多色封闭区域、白色区域配红色画刷及未闭合背景不泄漏；回放校验记录至少含 24 字节字段布局且 FloodFillMode 仅 0/1；实现接受带额外尾随负载的记录（floodfill_test.go 的 extra payload bytes 用例在严格/兼容模式均成功），完整尾随/填充规则尚待规范复核。Raster 后端仅为四邻接、整数设备像素的近似实现（填充前快照发现区域、span 栈迭代、无递归），使用当前 brush/pattern（含 alpha）/ROP2/clip 并保持 DC 状态不变；非 Raster 后端不绘制，合法记录按 UnsupportedPolicy 可观测为忽略/诊断/错误。结构、语义及记录级测试状态尚未按证据晋级，保持未审计；"
+    },
+    {
+      "id": "MS-EMF:enumeration:PenStyle:PS_COSMETIC",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "PenStyle",
+      "value": 0,
+      "constant": "PS_COSMETIC",
+      "name": "COSMETIC",
+      "spec": {
+        "chapter": "GDI PenStyle values (MS-EMF cross-reference pending)",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "records_play.go",
+        "dc.go"
+      ],
+      "testFiles": [
+        "extcreatepen_test.go",
+        "extcreatepen_render_test.go"
+      ],
+      "testNames": [
+        "TestPlayExtCreatePenStyleMatrix",
+        "TestPlayExtCreatePenStyleErrors",
+        "TestExtendedPenUnitsAndTransform",
+        "TestExtendedPenHasPen",
+        "TestExtCreatePenRenderSVGUserStyleDPI"
+      ],
+      "notes": "补充 LogPenEx 所用 PenStyle 常量 PS_COSMETIC=0；按现有 PenStyle 目录归类（MS-EMF/GDI 交叉引用待核对）。PS_COSMETIC 与 PS_SOLID 数值相同是源码兼容别名，台账按 domain/名称区分；cosmetic 笔宽必须为 1，width/dash 作为设备单位，Raster 超采样时随 pixelScale 放大；cosmetic 可接受 BS_PATTERN/DIB 等模式刷枚举，但当前渲染仍近似实色。PS_ALTERNATE=8 仅允许 cosmetic，Raster/SVG 未实现交替像素图案。仅登记并定向验证接受的取值范围，不表示枚举目录完成审计。"
+    },
+    {
+      "id": "MS-EMF:enumeration:PenStyle:PS_ALTERNATE",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "PenStyle",
+      "value": 8,
+      "constant": "PS_ALTERNATE",
+      "name": "ALTERNATE",
+      "spec": {
+        "chapter": "GDI PenStyle values (MS-EMF cross-reference pending)",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "records_play.go",
+        "dc.go"
+      ],
+      "testFiles": [
+        "extcreatepen_test.go",
+        "extcreatepen_render_test.go"
+      ],
+      "testNames": [
+        "TestPlayExtCreatePenStyleMatrix",
+        "TestPlayExtCreatePenStyleErrors",
+        "TestExtendedPenUnitsAndTransform",
+        "TestExtendedPenHasPen",
+        "TestExtCreatePenRenderSVGUserStyleDPI"
+      ],
+      "notes": "补充 LogPenEx 所用 PenStyle 常量 PS_ALTERNATE=8；按现有 PenStyle 目录归类（MS-EMF/GDI 交叉引用待核对）。PS_COSMETIC 与 PS_SOLID 数值相同是源码兼容别名，台账按 domain/名称区分；cosmetic 笔宽必须为 1，width/dash 作为设备单位，Raster 超采样时随 pixelScale 放大；cosmetic 可接受 BS_PATTERN/DIB 等模式刷枚举，但当前渲染仍近似实色。PS_ALTERNATE=8 仅允许 cosmetic，Raster/SVG 未实现交替像素图案。仅登记并定向验证接受的取值范围，不表示枚举目录完成审计。"
+    },
+    {
+      "id": "MS-EMF:enumeration:HatchStyle:HS_DITHEREDBKCLR",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "HatchStyle",
+      "value": 11,
+      "constant": "HS_DITHEREDBKCLR",
+      "name": "DITHEREDBKCLR",
+      "spec": {
+        "chapter": "GDI HatchStyle values (MS-EMF cross-reference pending)",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "records_play.go",
+        "dc.go"
+      ],
+      "testFiles": [
+        "extcreatepen_test.go",
+        "extcreatepen_render_test.go"
+      ],
+      "testNames": [
+        "TestPlayExtCreatePenStyleMatrix",
+        "TestPlayExtCreatePenStyleErrors",
+        "TestExtCreatePenRenderPatternAndHatchStaySolid"
+      ],
+      "notes": "登记 LogPenEx.BrushHatch 所用 MS-EMF §2.1.17 HatchStyle 取值 HS_DITHEREDBKCLR=11；HS_SOLIDCLR..HS_DITHEREDBKCLR 是源码新增常量，按 GDI/MS-EMF §2.1.17 交叉引用仍待审计。回放仅保存 hatch 并按笔型校验范围：几何 BS_HATCHED 接受 0..11，cosmetic BS_HATCHED 仅接受 HS_SOLIDTEXTCLR/HS_SOLIDBKCLR；其他 brush 不校验该重叠字段。当前 SVG/Raster 不绘制 hatch/dithering 图案，按笔色实色近似；并未审计全部 GDI 值或纹理语义。"
+    },
+    {
+      "id": "MS-EMF:enumeration:HatchStyle:HS_SOLIDCLR",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "HatchStyle",
+      "value": 6,
+      "constant": "HS_SOLIDCLR",
+      "name": "SOLIDCLR",
+      "spec": {
+        "chapter": "GDI HatchStyle values (MS-EMF cross-reference pending)",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "records_play.go",
+        "dc.go"
+      ],
+      "testFiles": [
+        "extcreatepen_test.go",
+        "extcreatepen_render_test.go"
+      ],
+      "testNames": [
+        "TestPlayExtCreatePenStyleMatrix",
+        "TestPlayExtCreatePenStyleErrors",
+        "TestExtCreatePenRenderPatternAndHatchStaySolid"
+      ],
+      "notes": "登记 LogPenEx.BrushHatch 所用 MS-EMF §2.1.17 HatchStyle 取值 HS_SOLIDCLR=6；HS_SOLIDCLR..HS_DITHEREDBKCLR 是源码新增常量，按 GDI/MS-EMF §2.1.17 交叉引用仍待审计。回放仅保存 hatch 并按笔型校验范围：几何 BS_HATCHED 接受 0..11，cosmetic BS_HATCHED 仅接受 HS_SOLIDTEXTCLR/HS_SOLIDBKCLR；其他 brush 不校验该重叠字段。当前 SVG/Raster 不绘制 hatch/dithering 图案，按笔色实色近似；并未审计全部 GDI 值或纹理语义。"
+    },
+    {
+      "id": "MS-EMF:enumeration:HatchStyle:HS_DITHEREDCLR",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "HatchStyle",
+      "value": 7,
+      "constant": "HS_DITHEREDCLR",
+      "name": "DITHEREDCLR",
+      "spec": {
+        "chapter": "GDI HatchStyle values (MS-EMF cross-reference pending)",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "records_play.go",
+        "dc.go"
+      ],
+      "testFiles": [
+        "extcreatepen_test.go",
+        "extcreatepen_render_test.go"
+      ],
+      "testNames": [
+        "TestPlayExtCreatePenStyleMatrix",
+        "TestPlayExtCreatePenStyleErrors",
+        "TestExtCreatePenRenderPatternAndHatchStaySolid"
+      ],
+      "notes": "登记 LogPenEx.BrushHatch 所用 MS-EMF §2.1.17 HatchStyle 取值 HS_DITHEREDCLR=7；HS_SOLIDCLR..HS_DITHEREDBKCLR 是源码新增常量，按 GDI/MS-EMF §2.1.17 交叉引用仍待审计。回放仅保存 hatch 并按笔型校验范围：几何 BS_HATCHED 接受 0..11，cosmetic BS_HATCHED 仅接受 HS_SOLIDTEXTCLR/HS_SOLIDBKCLR；其他 brush 不校验该重叠字段。当前 SVG/Raster 不绘制 hatch/dithering 图案，按笔色实色近似；并未审计全部 GDI 值或纹理语义。"
+    },
+    {
+      "id": "MS-EMF:enumeration:HatchStyle:HS_SOLIDTEXTCLR",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "HatchStyle",
+      "value": 8,
+      "constant": "HS_SOLIDTEXTCLR",
+      "name": "SOLIDTEXTCLR",
+      "spec": {
+        "chapter": "GDI HatchStyle values (MS-EMF cross-reference pending)",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "records_play.go",
+        "dc.go"
+      ],
+      "testFiles": [
+        "extcreatepen_test.go",
+        "extcreatepen_render_test.go"
+      ],
+      "testNames": [
+        "TestPlayExtCreatePenStyleMatrix",
+        "TestPlayExtCreatePenStyleErrors",
+        "TestExtCreatePenRenderPatternAndHatchStaySolid"
+      ],
+      "notes": "登记 LogPenEx.BrushHatch 所用 MS-EMF §2.1.17 HatchStyle 取值 HS_SOLIDTEXTCLR=8；HS_SOLIDCLR..HS_DITHEREDBKCLR 是源码新增常量，按 GDI/MS-EMF §2.1.17 交叉引用仍待审计。回放仅保存 hatch 并按笔型校验范围：几何 BS_HATCHED 接受 0..11，cosmetic BS_HATCHED 仅接受 HS_SOLIDTEXTCLR/HS_SOLIDBKCLR；其他 brush 不校验该重叠字段。当前 SVG/Raster 不绘制 hatch/dithering 图案，按笔色实色近似；并未审计全部 GDI 值或纹理语义。"
+    },
+    {
+      "id": "MS-EMF:enumeration:HatchStyle:HS_DITHEREDTEXTCLR",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "HatchStyle",
+      "value": 9,
+      "constant": "HS_DITHEREDTEXTCLR",
+      "name": "DITHEREDTEXTCLR",
+      "spec": {
+        "chapter": "GDI HatchStyle values (MS-EMF cross-reference pending)",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "records_play.go",
+        "dc.go"
+      ],
+      "testFiles": [
+        "extcreatepen_test.go",
+        "extcreatepen_render_test.go"
+      ],
+      "testNames": [
+        "TestPlayExtCreatePenStyleMatrix",
+        "TestPlayExtCreatePenStyleErrors",
+        "TestExtCreatePenRenderPatternAndHatchStaySolid"
+      ],
+      "notes": "登记 LogPenEx.BrushHatch 所用 MS-EMF §2.1.17 HatchStyle 取值 HS_DITHEREDTEXTCLR=9；HS_SOLIDCLR..HS_DITHEREDBKCLR 是源码新增常量，按 GDI/MS-EMF §2.1.17 交叉引用仍待审计。回放仅保存 hatch 并按笔型校验范围：几何 BS_HATCHED 接受 0..11，cosmetic BS_HATCHED 仅接受 HS_SOLIDTEXTCLR/HS_SOLIDBKCLR；其他 brush 不校验该重叠字段。当前 SVG/Raster 不绘制 hatch/dithering 图案，按笔色实色近似；并未审计全部 GDI 值或纹理语义。"
+    },
+    {
+      "id": "MS-EMF:enumeration:HatchStyle:HS_SOLIDBKCLR",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "HatchStyle",
+      "value": 10,
+      "constant": "HS_SOLIDBKCLR",
+      "name": "SOLIDBKCLR",
+      "spec": {
+        "chapter": "GDI HatchStyle values (MS-EMF cross-reference pending)",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "records_play.go",
+        "dc.go"
+      ],
+      "testFiles": [
+        "extcreatepen_test.go",
+        "extcreatepen_render_test.go"
+      ],
+      "testNames": [
+        "TestPlayExtCreatePenStyleMatrix",
+        "TestPlayExtCreatePenStyleErrors",
+        "TestExtCreatePenRenderPatternAndHatchStaySolid"
+      ],
+      "notes": "登记 LogPenEx.BrushHatch 所用 MS-EMF §2.1.17 HatchStyle 取值 HS_SOLIDBKCLR=10；HS_SOLIDCLR..HS_DITHEREDBKCLR 是源码新增常量，按 GDI/MS-EMF §2.1.17 交叉引用仍待审计。回放仅保存 hatch 并按笔型校验范围：几何 BS_HATCHED 接受 0..11，cosmetic BS_HATCHED 仅接受 HS_SOLIDTEXTCLR/HS_SOLIDBKCLR；其他 brush 不校验该重叠字段。当前 SVG/Raster 不绘制 hatch/dithering 图案，按笔色实色近似；并未审计全部 GDI 值或纹理语义。"
+    },
+    {
+      "id": "MS-EMF:flag:PenStyleFields:PS_GEOMETRIC",
+      "protocol": "MS-EMF",
+      "kind": "flag",
+      "domain": "PenStyleFields",
+      "value": 65536,
+      "constant": "PS_GEOMETRIC",
+      "name": "GEOMETRIC",
+      "spec": {
+        "chapter": "GDI PenStyleFields values (MS-EMF cross-reference pending)",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "records_play.go",
+        "dc.go",
+        "device_render.go",
+        "raster.go"
+      ],
+      "testFiles": [
+        "extcreatepen_test.go",
+        "extcreatepen_render_test.go"
+      ],
+      "testNames": [
+        "TestPlayExtCreatePenStyleMatrix",
+        "TestPlayExtCreatePenStyleErrors",
+        "TestExtendedPenUnitsAndTransform",
+        "TestExtCreatePenRenderSVGUserStyleDPI",
+        "TestExtCreatePenRenderTransformUnitsAndRestore",
+        "TestExtCreatePenRenderRasterThicknessAndExtremes"
+      ],
+      "notes": "补充 LogPenEx 所用 PenStyle 位 PS_GEOMETRIC=0x00010000，按现有 PenStyleFields 位域目录归类（GDI/MS-EMF 交叉引用待核对）。geometric 笔宽与 PS_USERSTYLE entries 按当前 DC 变换的设备长度绘制（仅取逻辑 x 轴方向 hypot）；SVG 映射 cap/join/miter、一次性应用 DPI，Raster 仅为实色宽线近似；旋转/剪切长度、内置 dash 与纹理等未完整实现。仅登记位值与定向验证的解析/部分绘制行为，不表示位域目录完成审计。"
     }
   ]
 }

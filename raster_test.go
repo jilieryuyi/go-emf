@@ -354,14 +354,16 @@ func TestRasterStrokeClampedAndEndpoints(t *testing.T) {
 		t.Fatal("strokeRect drew nothing")
 	}
 	before := dev.img.RGBAAt(3, 3)
-	e.dc.pen = stockPen(8) // PS_NULL
+	e.dc.pen = stockPen(8) // PS_NULL: neither polyline nor rect may paint
+	dev.strokePolyline([]PointL{{0, 0}, {25, 25}})
 	dev.strokeRect(RectL{3, 3, 20, 18})
-	if got := dev.img.RGBAAt(5, 3); got == before {
-		t.Fatalf("null pen did not draw black: %v", got)
+	if got := dev.img.RGBAAt(3, 3); got != before {
+		t.Fatalf("PS_NULL pen painted: before=%v after=%v", before, got)
 	}
-	// Nil pen falls back to defaults.
+	// Nil pen paints nothing and must not panic.
 	e.dc.pen = nil
 	dev.strokePolyline([]PointL{{1, 1}, {5, 5}})
+	dev.strokeRect(RectL{3, 3, 20, 18})
 }
 
 func TestRasterStrokeNilImage(t *testing.T) {

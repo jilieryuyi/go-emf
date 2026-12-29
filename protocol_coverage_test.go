@@ -498,11 +498,15 @@ func protocolConstantInfo(name string) (protocolConstantMetadata, bool) {
 	case strings.HasPrefix(name, "PS_"):
 		switch name {
 		case "PS_SOLID", "PS_DASH", "PS_DOT", "PS_DASHDOT", "PS_DASHDOTDOT",
-			"PS_NULL", "PS_INSIDEFRAME", "PS_USERSTYLE":
+			"PS_NULL", "PS_INSIDEFRAME", "PS_USERSTYLE", "PS_ALTERNATE", "PS_COSMETIC":
 			return emf("enumeration", "PenStyle", "PS_")
 		default:
 			return emf("flag", "PenStyleFields", "PS_")
 		}
+	case strings.HasPrefix(name, "HS_"):
+		// HatchStyle values used by LogPenEx (MS-EMF §2.1.17); the GDI
+		// enumeration cross-reference still needs a dedicated audit.
+		return emf("enumeration", "HatchStyle", "HS_")
 	case strings.HasPrefix(name, "TA_"):
 		return emf("flag", "TextAlignmentMode", "TA_")
 	case name == "ALTERNATE" || name == "WINDING":

@@ -132,8 +132,13 @@ func (b *RenderBackend) applyPen() bool {
 		b.dev.SetMiterLimit(dc.miterLimit)
 	}
 	// penWidth() never returns less than 1.
+	lineStyle := dc.pen.style & PS_STYLE_MASK
+	if dc.pen.extended && lineStyle == PS_USERSTYLE {
+		b.dev.SetDash(dc.extendedPenDash(), 0)
+		return true
+	}
 	pw := int(lw)
-	switch dc.pen.style & PS_STYLE_MASK {
+	switch lineStyle {
 	case PS_DASH:
 		b.dev.SetDash([]float64{float64(pw * 10), float64(pw * 10)}, 0)
 	case PS_DOT:
