@@ -61,12 +61,12 @@ func TestPlayRecordParams(t *testing.T) {
 		EMR_SCALEVIEWPORTEXTEX, EMR_SETBKCOLOR, EMR_SETTEXTCOLOR, EMR_SETBKMODE,
 		EMR_SETPOLYFILLMODE, EMR_SETTEXTALIGN, EMR_SETROP2, EMR_SETSTRETCHBLTMODE,
 		EMR_SETMITERLIMIT, EMR_SETMAPPERFLAGS,
-		EMR_SETCOLORADJUSTMENT, EMR_SETBRUSHORGEX, EMR_SETWORLDTRANSFORM,
+		EMR_SETBRUSHORGEX, EMR_SETWORLDTRANSFORM,
 		EMR_MODIFYWORLDTRANSFORM, EMR_RESTOREDC, EMR_INTERSECTCLIPRECT,
 		EMR_EXCLUDECLIPRECT, EMR_OFFSETCLIPRGN, EMR_SELECTCLIPPATH,
 		EMR_CREATEBRUSHINDIRECT, EMR_SELECTOBJECT, EMR_DELETEOBJECT,
 		EMR_MOVETOEX, EMR_LINETO, EMR_RECTANGLE, EMR_ELLIPSE, EMR_ROUNDRECT,
-		EMR_SETPIXELV, EMR_EXTFLOODFILL, EMR_CREATEPALETTE, EMR_SELECTPALETTE,
+		EMR_SETPIXELV, EMR_CREATEPALETTE, EMR_SELECTPALETTE,
 		EMR_RESIZEPALETTE, EMR_SETLAYOUT, EMR_SETTEXTJUSTIFICATION, EMR_SETICMMODE,
 		EMR_CREATECOLORSPACE, EMR_CREATECOLORSPACEW, EMR_SETCOLORSPACE,
 		EMR_DELETECOLORSPACE,
@@ -156,9 +156,15 @@ func TestPlayRecordParams(t *testing.T) {
 	if e.dc.mapperFlags != 0x11 {
 		t.Fatalf("mapperFlags=%d", e.dc.mapperFlags)
 	}
-	e.playRecord(EMR_SETCOLORADJUSTMENT, rawRec(EMR_SETCOLORADJUSTMENT, bCat(bI32(11), bI32(22), bI32(33), bU32(0))))
-	if e.dc.colorAdjustment != [3]int32{11, 22, 33} {
-		t.Fatalf("colorAdjustment=%v", e.dc.colorAdjustment)
+	wantAdj := ColorAdjustment{
+		Size: 0x0018, Values: CA_NEGATIVE | CA_LOG_FILTER, IlluminantIndex: ILLUMINANT_D65,
+		RedGamma: 10000, GreenGamma: 22000, BlueGamma: 65000,
+		ReferenceBlack: 4000, ReferenceWhite: 6000, Contrast: -100, Brightness: 100,
+		Colorfulness: -42, RedGreenTint: 37,
+	}
+	e.playRecord(EMR_SETCOLORADJUSTMENT, rawRec(EMR_SETCOLORADJUSTMENT, colorAdjustmentBytes(wantAdj)))
+	if e.dc.colorAdjustment != wantAdj {
+		t.Fatalf("colorAdjustment=%+v, want %+v", e.dc.colorAdjustment, wantAdj)
 	}
 	e.playRecord(EMR_SETBRUSHORGEX, rawRec(EMR_SETBRUSHORGEX, bCat(bI32(9), bI32(10))))
 	if e.dc.brushOrg != (PointL{9, 10}) {
@@ -707,19 +713,19 @@ func TestPlayExtCreateFont(t *testing.T) {
 		// starting at offset 12.
 		rec := make([]byte, 12+92)
 		copy(rec[8:12], bU32(ih))
-		copy(rec[12+0:], bI32(18))     // height
-		copy(rec[12+4:], bI32(7))      // width
-		copy(rec[12+8:], bI32(45))     // escapement
-		copy(rec[12+12:], bI32(30))    // orientation
-		copy(rec[12+16:], bI32(700))   // weight
-		rec[12+20] = 1                 // italic
-		rec[12+21] = 1                 // underline
-		rec[12+22] = 1                 // strikeout
-		rec[12+23] = 204               // charset
-		rec[12+24] = 3                 // out precision
-		rec[12+25] = 2                 // clip precision
-		rec[12+26] = 4                 // quality
-		rec[12+27] = 0x22              // pitch & family
+		copy(rec[12+0:], bI32(18))   // height
+		copy(rec[12+4:], bI32(7))    // width
+		copy(rec[12+8:], bI32(45))   // escapement
+		copy(rec[12+12:], bI32(30))  // orientation
+		copy(rec[12+16:], bI32(700)) // weight
+		rec[12+20] = 1               // italic
+		rec[12+21] = 1               // underline
+		rec[12+22] = 1               // strikeout
+		rec[12+23] = 204             // charset
+		rec[12+24] = 3               // out precision
+		rec[12+25] = 2               // clip precision
+		rec[12+26] = 4               // quality
+		rec[12+27] = 0x22            // pitch & family
 		u := []uint16{}
 		for _, r := range face {
 			u = append(u, uint16(r))

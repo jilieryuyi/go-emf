@@ -234,6 +234,31 @@ const (
 	BK_OPAQUE      = 2
 )
 
+// Color adjustment flags (MS-EMF §2.1.5 ColorAdjustment, used in §2.2.2 Values).
+const (
+	CA_NEGATIVE   = 0x0001
+	CA_LOG_FILTER = 0x0002
+)
+
+// Illuminant indices (MS-EMF §2.1.19 Illuminant).
+const (
+	ILLUMINANT_DEVICE_DEFAULT = 0x00
+	ILLUMINANT_TUNGSTEN       = 0x01
+	ILLUMINANT_B              = 0x02
+	ILLUMINANT_DAYLIGHT       = 0x03
+	ILLUMINANT_D50            = 0x04
+	ILLUMINANT_D55            = 0x05
+	ILLUMINANT_D65            = 0x06
+	ILLUMINANT_D75            = 0x07
+	ILLUMINANT_FLUORESCENT    = 0x08
+)
+
+// Flood fill modes (MS-EMF §2.1.13 FloodFill).
+const (
+	FLOODFILLBORDER  = 0x00000000
+	FLOODFILLSURFACE = 0x00000001
+)
+
 // Arc kinds for Device.drawArc.
 const (
 	arcOpen  = 0

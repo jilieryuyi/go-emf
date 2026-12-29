@@ -20,7 +20,7 @@ type deviceContext struct {
 	layout            uint32
 	icmMode           uint32
 	brushOrg          PointL
-	colorAdjustment   [3]int32
+	colorAdjustment   ColorAdjustment // zero value means not set by SETCOLORADJUSTMENT
 
 	windowOrg PointL
 	windowExt SizeL

@@ -631,6 +631,125 @@ func (d *RasterDevice) strokeBezier(points []PointL) {
 	d.strokePolyline(flat)
 }
 
+// floodFill paints the connected region containing start using the current
+// brush, brush origin and ROP2, without altering them. areaColor selects the
+// region according to mode (BORDER surrounds it; SURFACE is its interior).
+//
+// This is a raster approximation, not a Windows GDI compatibility oracle:
+//   - connectivity is four-directional; matching compares all RGBA channels
+//     against the opaque area color. start is floored to a pixel and must be
+//     visible inside both the image and clip; pixels outside either are never
+//     filled. Region discovery uses the pre-fill image regardless of clip;
+//     clip only masks writes, so a hidden boundary is still a barrier.
+//   - region discovery uses the pre-fill image; BS_NULL/BS_HOLLOW paint
+//     nothing. Pattern brushes tile by brush origin with their alpha (COPYPEN)
+//     or RGB through ROP2 for other modes. Non-COPYPEN ROP2 rewrites each
+//     discovered pixel once; it never expands the region.
+func (d *RasterDevice) floodFill(start PointL, areaColor ColorRef, mode uint32) {
+	if d.img == nil || d.emf == nil || !d.emf.dc.hasBrush() {
+		return
+	}
+	dc := d.emf.dc
+	dx, dy := dc.toDevicePoint(start)
+	b := d.img.Bounds()
+	if b.Empty() || math.IsNaN(dx) || math.IsNaN(dy) || math.IsInf(dx, 0) || math.IsInf(dy, 0) {
+		return
+	}
+	// Bound floating-point coordinates before converting to int.
+	if dx < -1 || dy < -1 || dx > float64(b.Max.X)+1 || dy > float64(b.Max.Y)+1 {
+		return
+	}
+	sx, sy := int(math.Floor(dx)), int(math.Floor(dy))
+	if !image.Pt(sx, sy).In(b) || !d.inClip(sx, sy) {
+		return
+	}
+	area := areaColor.RGBA()
+	area.A = 255
+	match := func(x, y int) bool {
+		c := d.img.RGBAAt(x, y)
+		if c.A == 0 {
+			c.A = 255
+		}
+		if mode == FLOODFILLSURFACE {
+			return c == area
+		}
+		return c != area
+	}
+	if !match(sx, sy) {
+		return
+	}
+
+	// Find the region using the original pixels, then paint from that snapshot.
+	// The stack holds disjoint spans; memory is O(width * height) in the worst
+	// case and bounded by the image, not by recursion depth.
+	visited := make([]bool, b.Dx()*b.Dy())
+	type span struct{ y, x0, x1 int }
+	spans := []span{}
+	idx := func(x, y int) int { return (y-b.Min.Y)*b.Dx() + (x - b.Min.X) }
+	spans = append(spans, span{sy, sx, sx})
+	visited[idx(sx, sy)] = true
+	for i := 0; i < len(spans); i++ {
+		cur := spans[i]
+		for _, vert := range [][2]int{{cur.y - 1, cur.x0}, {cur.y + 1, cur.x0}} {
+			y := vert[0]
+			if y < b.Min.Y || y >= b.Max.Y {
+				continue
+			}
+			for x := cur.x0; x <= cur.x1; {
+				for x <= cur.x1 && (!match(x, y) || visited[idx(x, y)]) {
+					x++
+				}
+				if x > cur.x1 {
+					break
+				}
+				left, right := x, x
+				for right+1 <= cur.x1 && match(right+1, y) && !visited[idx(right+1, y)] {
+					right++
+				}
+				for k := left; k <= right; k++ {
+					visited[idx(k, y)] = true
+				}
+				spans = append(spans, span{y, left, right})
+				x = right + 1
+			}
+		}
+		for _, horiz := range [][2]int{{cur.x0 - 1, cur.y}, {cur.x1 + 1, cur.y}} {
+			x := horiz[0]
+			y := horiz[1]
+			if x < b.Min.X || x >= b.Max.X || !match(x, y) || visited[idx(x, y)] {
+				continue
+			}
+			left, right := x, x
+			for left-1 >= b.Min.X && match(left-1, y) && !visited[idx(left-1, y)] {
+				left--
+			}
+			for right+1 < b.Max.X && match(right+1, y) && !visited[idx(right+1, y)] {
+				right++
+			}
+			for k := left; k <= right; k++ {
+				visited[idx(k, y)] = true
+			}
+			spans = append(spans, span{y, left, right})
+		}
+	}
+	rop := dc.rop2
+	if rop == 0 {
+		rop = R2_COPYPEN
+	}
+	for _, s := range spans {
+		for x := s.x0; x <= s.x1; x++ {
+			if !d.inClip(x, s.y) {
+				continue
+			}
+			c := dc.brushColorAt(x, s.y)
+			if rop != R2_COPYPEN {
+				c = applyROP2(rop, c, d.img.RGBAAt(x, s.y))
+			}
+			d.img.SetRGBA(x, s.y, c)
+		}
+	}
+}
+
 func (d *RasterDevice) drawPixel(x, y float64, c ColorRef) {
 	d.setPixel(int(math.Floor(x)), int(math.Floor(y)), c.RGBA())
 }

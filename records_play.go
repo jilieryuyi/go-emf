@@ -117,11 +117,7 @@ func (e *EMF) playRecord(typ uint32, rec []byte) error {
 			e.dc.mapperFlags = binary.LittleEndian.Uint32(rec[8:12])
 		}
 	case EMR_SETCOLORADJUSTMENT:
-		if len(rec) >= 24 {
-			e.dc.colorAdjustment[0] = int32(binary.LittleEndian.Uint32(rec[8:12]))
-			e.dc.colorAdjustment[1] = int32(binary.LittleEndian.Uint32(rec[12:16]))
-			e.dc.colorAdjustment[2] = int32(binary.LittleEndian.Uint32(rec[16:20]))
-		}
+		return e.playSetColorAdjustment(rec)
 	case EMR_SETBRUSHORGEX:
 		if len(rec) >= 16 {
 			e.dc.brushOrg = readPointL(rec, 8)
@@ -338,12 +334,7 @@ func (e *EMF) playRecord(typ uint32, rec []byte) error {
 			e.dev.drawPixel(x, y, col)
 		}
 	case EMR_EXTFLOODFILL:
-		if len(rec) >= 24 {
-			pt := readPointL(rec, 16)
-			col := readColorRef(rec, 8)
-			x, y := e.dc.toDevicePoint(pt)
-			e.dev.drawPixel(x, y, col)
-		}
+		return e.playExtFloodFill(rec)
 	case EMR_FILLRGN, EMR_FRAMERGN, EMR_INVERTRGN, EMR_PAINTRGN:
 		e.playRegionOp(typ, rec)
 	case EMR_CREATEPALETTE:
@@ -414,6 +405,80 @@ func (e *EMF) limitError(typ uint32, msg string) error {
 		return nil
 	}
 	return malformed(ErrResourceLimit, e.off, e.idx, typ, msg)
+}
+
+// playSetColorAdjustment parses the fixed 32-byte EMR_SETCOLORADJUSTMENT record
+// (MS-EMF §2.3.11.13). Malformed sizes leave the current adjustment untouched.
+// Numeric fields use SHOULD-level ranges in §2.2.2 and are preserved as received.
+func (e *EMF) playSetColorAdjustment(rec []byte) error {
+	fail := func(kind error, msg string) error {
+		if !e.opts.Strict {
+			e.addDiagnostic(EMR_SETCOLORADJUSTMENT, msg)
+			return nil
+		}
+		return malformed(kind, e.off, e.idx, EMR_SETCOLORADJUSTMENT, msg)
+	}
+	if len(rec) < 32 {
+		return fail(ErrTruncated, "SETCOLORADJUSTMENT record truncated")
+	}
+	if len(rec) != 32 {
+		return fail(ErrInvalidEMF, "invalid SETCOLORADJUSTMENT record size")
+	}
+	adj := readColorAdjustment(rec, 8)
+	if adj.Size != 0x0018 {
+		return fail(ErrInvalidEMF, "invalid ColorAdjustment size")
+	}
+	e.dc.colorAdjustment = adj
+	return nil
+}
+
+func readColorAdjustment(b []byte, off int) ColorAdjustment {
+	u16 := func(at int) uint16 { return binary.LittleEndian.Uint16(b[off+at:]) }
+	return ColorAdjustment{
+		Size:            u16(0),
+		Values:          u16(2),
+		IlluminantIndex: u16(4),
+		RedGamma:        u16(6),
+		GreenGamma:      u16(8),
+		BlueGamma:       u16(10),
+		ReferenceBlack:  u16(12),
+		ReferenceWhite:  u16(14),
+		Contrast:        int16(u16(16)),
+		Brightness:      int16(u16(18)),
+		Colorfulness:    int16(u16(20)),
+		RedGreenTint:    int16(u16(22)),
+	}
+}
+
+// rasterFloodFillDevice is implemented only by devices that can determine a
+// connected area of their output pixels. DrawPixel alone cannot represent it.
+type rasterFloodFillDevice interface {
+	floodFill(start PointL, areaColor ColorRef, mode uint32)
+}
+
+// playExtFloodFill validates and dispatches EMR_EXTFLOODFILL (MS-EMF §2.3.5.6).
+// Color selects the area with FloodFillMode; painting uses the current brush.
+func (e *EMF) playExtFloodFill(rec []byte) error {
+	fail := func(kind error, msg string) error {
+		if !e.opts.Strict {
+			e.addDiagnostic(EMR_EXTFLOODFILL, msg)
+			return nil
+		}
+		return malformed(kind, e.off, e.idx, EMR_EXTFLOODFILL, msg)
+	}
+	if len(rec) < 24 {
+		return fail(ErrTruncated, "EXTFLOODFILL record truncated")
+	}
+	mode := binary.LittleEndian.Uint32(rec[20:24])
+	if mode != FLOODFILLBORDER && mode != FLOODFILLSURFACE {
+		return fail(ErrInvalidEMF, "invalid FloodFillMode")
+	}
+	dev, ok := e.dev.(rasterFloodFillDevice)
+	if !ok {
+		return e.unsupported(EMR_EXTFLOODFILL)
+	}
+	dev.floodFill(readPointL(rec, 16), readColorRef(rec, 8), mode)
+	return nil
 }
 
 // playComment handles EMR_COMMENT records: EMF+ payloads and plain comments.

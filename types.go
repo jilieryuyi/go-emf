@@ -55,6 +55,19 @@ type XForm struct {
 	M11, M12, M21, M22, Dx, Dy float32
 }
 
+// ColorAdjustment represents the 24-byte MS-EMF §2.2.2 ColorAdjustment object.
+// The zero value is an unset adjustment (Size is 0, not 0x0018). Fields are
+// stored as received; SHOULD-level value ranges are not enforced on playback.
+type ColorAdjustment struct {
+	Size                            uint16
+	Values                          uint16
+	IlluminantIndex                 uint16
+	RedGamma, GreenGamma, BlueGamma uint16
+	ReferenceBlack, ReferenceWhite  uint16
+	Contrast, Brightness            int16
+	Colorfulness, RedGreenTint      int16
+}
+
 type EmrHeader struct {
 	Bounds            RectL
 	Frame             RectL
@@ -207,8 +220,8 @@ func intersectRect(a, b *RectL) *RectL {
 }
 
 type colorSpaceObj struct {
-	kind   uint32
-	data   []byte
+	kind uint32
+	data []byte
 }
 
 func (colorSpaceObj) gdiObject() {}

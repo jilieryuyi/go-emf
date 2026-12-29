@@ -756,7 +756,7 @@
       "constant": "EMR_SETCOLORADJUSTMENT",
       "name": "EMR_SETCOLORADJUSTMENT",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.11.13 EMR_SETCOLORADJUSTMENT",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
       "structureStatus": "未审计",
@@ -765,15 +765,23 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "dc.go",
+        "types.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "emf_state_test.go",
+        "records_play_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestSetColorAdjustmentFieldsAndRanges",
+        "TestSetColorAdjustmentRejectsWithoutChangingState",
+        "TestSetColorAdjustmentCompatAndStream",
+        "TestSetColorAdjustmentRejectsTrailingBytes",
+        "TestSetColorAdjustmentSaveRestore",
+        "TestPlayRecordParams"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "已按 MS-EMF §2.3.11.13 与 §2.2.2 实现 EMR_SETCOLORADJUSTMENT 的 DC 状态回放。记录 Type=0x17，规范要求 Size MUST 为 0x20，内含 24 字节 ColorAdjustment（Size=0x18）。固定布局的记录经完整框架到达回放处理器后，12 个字段按小端协议解码并保存到 DC 状态：uint16 的 Size/Values/IlluminantIndex/各通道 Gamma/ReferenceBlack/ReferenceWhite，int16 的 Contrast/Brightness/Colorfulness/RedGreenTint；负值与符号边界原样保留。方向性测试验证字段读取、负值和符号边界原样保留、规范 SHOULD 数值范围及未知 Values 位/IlluminantIndex 不被拒绝或改写。合法 32 字节记录被接受，带尾随字节的记录在严格/兼容模式分别返回 ErrInvalidEMF/诊断且不覆盖旧值；非法对象 Size 同样拒绝或诊断并保留旧值。在完整播放流中验证严格非法记录导致失败且无绘制、无兼容诊断，兼容模式记录带索引位置的诊断后继续，后续合法记录仍可更新 DC；另验证嵌套 SaveDC/RestoreDC（相对 -1、绝对索引、失败/重复恢复）及恢复栈耗尽后旧值保持。尺寸和注释以本批重读的官方页面及定向代码/测试为准，不代表全部记录边界都已完成审计。未完成：不执行负片、对数、gamma、黑/白参考、对比度、亮度、色彩饱和度或红绿调整，不接入 STRETCH_HALFTONE 下的 EMR_STRETCHBLT/EMR_STRETCHDIBITS；颜色调整仅作为 DC 状态保存，不登记为对象表条目，未实现 EMR_DELETEOBJECT 按规范移除当前调整的生命周期联动，也未对全部 SHOULD/MUST 规范措辞和附录勘误做完整审计。源码与 JSON 仅登记参数对象字段及上述验证，结构/语义/测试状态均保守保持未审计。"
     },
     {
       "id": "MS-EMF:record:24",
@@ -1622,7 +1630,7 @@
       "constant": "EMR_EXTFLOODFILL",
       "name": "EMR_EXTFLOODFILL",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.5.6 EMR_EXTFLOODFILL",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
       "structureStatus": "未审计",
@@ -1631,15 +1639,32 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "raster.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "floodfill_test.go",
+        "emf_state_test.go",
+        "records_play2_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestExtFloodFillRasterPlayback",
+        "TestExtFloodFillRasterPlaybackSurfaceUsesImageColor",
+        "TestFloodFillPatternTilingAndAlpha",
+        "TestFloodFillNullBrushDoesNotPaint",
+        "TestFloodFillROPAndSnapshotSinglePass",
+        "TestFloodFillTransparentAndTranslucentMatching",
+        "TestFloodFillMatchesReferenceBFS",
+        "TestFloodFillClipMasksWritesAndDiscovery",
+        "TestFloodFillBorderAndSurfaceRegions",
+        "TestFloodFillCoordinateMappingAndGuards",
+        "TestFloodFillSequentialCallsAndStatePreserved",
+        "TestFloodFillSparseLargeCanvasDoesNotRecurse",
+        "TestExtFloodFillRejectsMalformedAndUnsupportedBackends",
+        "TestExtFloodFillCompatValidation",
+        "TestPlayRecordDrawingDispatch"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "已落地但未完成全面审计：已实现 MS-EMF §2.3.5.6 EMR_EXTFLOODFILL 校验与 Raster 近似绘制。记录字段布局为类型 0x35、Size、逻辑坐标 Start(PointL)、区域色 Color(ColorRef)、FloodFillMode(FloodFill)，合计最小 24 字节；实现按小于 24 字节返回 ErrTruncated/诊断，模式仅接受 FLOODFILLBORDER=0/FLOODFILLSURFACE=1，其余返回 ErrInvalidEMF/诊断且不绘制。模式与长度校验先于设备能力检查：无 raster floodFill 能力的后端（recDevice、SVG RenderBackend 等）不调用 drawPixel、无绘制输出，合法记录交由 UnsupportedPolicy 产生忽略/诊断/ErrUnsupported。Raster 行为：无图像/无效画刷不绘制，模式非法或无区域/隐藏起点不绘制；起点经 DC 映射与变换后取整并检查图像边界及 clip，区域色只用于判定区域，涂布使用当前 brush（实心/位图案平铺/透明通道）、ROP2 与 clip。四邻接边界/表面模式、透明与半透明匹配、隐藏像素发现/裁剪写入、单次 ROP、重复调用、坐标守卫及大稀疏画布均有定向测试，随机 800 组小网格与独立队列 BFS oracle 一致。回放校验记录至少含 24 字节字段布局且 FloodFillMode 仅 0/1；实现接受带额外尾随负载的记录（floodfill_test.go 的 extra payload bytes 用例在严格/兼容模式均成功），完整尾随/填充规则尚待规范复核。Raster 后端仅为四邻接、整数设备像素的近似实现（填充前快照发现区域、span 栈迭代、无递归），使用当前 brush/pattern（含 alpha）/ROP2/clip 并保持 DC 状态不变；非 Raster 后端不绘制，合法记录按 UnsupportedPolicy 可观测为忽略/诊断/错误。这些仅是 Go Raster 近似及自测，不是 Windows GDI 精确 oracle，不实现抗锯齿/浮点覆盖或默认非 Raster 后端的洪泛。MS-EMF §2.3.5.6 未在该页明确规定固定 Size MUST，完整尾随/填充规则、规范语义和记录级测试证据尚未逐项收口；结构/语义/测试状态均保守保持未审计。"
     },
     {
       "id": "MS-EMF:record:54",
@@ -11118,6 +11143,432 @@
         "TestArcFamilyStrictAndCompatMalformed"
       ],
       "notes": "已登记源码常量身份并对照 MS-EMF §2.1.2 ArcDirection：2=AD_CLOCKWISE；EMR_SETARCDIRECTION 严格模式只接受 1/2，兼容模式对非法值/截断输出诊断且不改状态，SaveDC/RestoreDC 复制恢复方向。ARC/ARCTO/CHORD/PIE 的采样方向已验证；ArcDirection 对 Erase/StrokePath/FillPath/Ellipse/Rectangle/RoundRect 的影响尚未接入，因此结构/语义/测试状态保持未审计记录，不宣称完整。"
+    },
+    {
+      "id": "MS-EMF:flag:ColorAdjustment:CA_NEGATIVE",
+      "protocol": "MS-EMF",
+      "kind": "flag",
+      "domain": "ColorAdjustment",
+      "value": 1,
+      "constant": "CA_NEGATIVE",
+      "name": "NEGATIVE",
+      "spec": {
+        "chapter": "§2.1.5 ColorAdjustment",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "types.go",
+        "dc.go",
+        "records_play.go"
+      ],
+      "testFiles": [
+        "emf_state_test.go",
+        "records_play_test.go"
+      ],
+      "testNames": [
+        "TestSetColorAdjustmentFieldsAndRanges",
+        "TestSetColorAdjustmentSaveRestore",
+        "TestPlayRecordParams"
+      ],
+      "notes": "对照 MS-EMF §2.1.5 ColorAdjustment 核对位值：CA_NEGATIVE=0x0001，规范措辞为 SHOULD 主张显示原图负片。源码仅登记位值并随 ColorAdjustment.Values 原样存储；定向测试验证该位的单值/组合解码、保存恢复及未知位不拒绝。未实现负片或对数颜色数学、色调处理或 STRETCH_HALFTONE 位图集成，也不能据此认定规范 SHOULD 全链路已满足。结构、语义及记录级测试状态尚未按证据晋级，保持未审计；"
+    },
+    {
+      "id": "MS-EMF:flag:ColorAdjustment:CA_LOG_FILTER",
+      "protocol": "MS-EMF",
+      "kind": "flag",
+      "domain": "ColorAdjustment",
+      "value": 2,
+      "constant": "CA_LOG_FILTER",
+      "name": "LOG_FILTER",
+      "spec": {
+        "chapter": "§2.1.5 ColorAdjustment",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "types.go",
+        "dc.go",
+        "records_play.go"
+      ],
+      "testFiles": [
+        "emf_state_test.go",
+        "records_play_test.go"
+      ],
+      "testNames": [
+        "TestSetColorAdjustmentFieldsAndRanges",
+        "TestSetColorAdjustmentSaveRestore",
+        "TestPlayRecordParams"
+      ],
+      "notes": "对照 MS-EMF §2.1.5 ColorAdjustment 核对位值：CA_LOG_FILTER=0x0002，规范措辞为 SHOULD 主张对输出颜色最终密度应用对数过程，低亮度时增加颜色对比度。源码仅登记位值并随 ColorAdjustment.Values 原样存储；定向测试验证该位的单值/组合解码、保存恢复及未知位不拒绝。未实现负片或对数颜色数学、色调处理或 STRETCH_HALFTONE 位图集成，也不能据此认定规范 SHOULD 全链路已满足。结构、语义及记录级测试状态尚未按证据晋级，保持未审计；"
+    },
+    {
+      "id": "MS-EMF:enumeration:Illuminant:ILLUMINANT_DEVICE_DEFAULT",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "Illuminant",
+      "value": 0,
+      "constant": "ILLUMINANT_DEVICE_DEFAULT",
+      "name": "DEVICE_DEFAULT",
+      "spec": {
+        "chapter": "§2.1.19 Illuminant",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "types.go",
+        "dc.go",
+        "records_play.go"
+      ],
+      "testFiles": [
+        "emf_state_test.go",
+        "records_play_test.go"
+      ],
+      "testNames": [
+        "TestSetColorAdjustmentFieldsAndRanges",
+        "TestSetColorAdjustmentCompatAndStream",
+        "TestPlayRecordParams"
+      ],
+      "notes": "对照 MS-EMF §2.1.19 Illuminant 核对枚举值：ILLUMINANT_DEVICE_DEFAULT=0，规范用途为输出设备的默认光源。源码登记常量并由 ColorAdjustment.IlluminantIndex 原样保存；不根据索引换算白点/色温或修改色度。定向测试验证设备默认、钨灯及荧光灯常量随 IlluminantIndex 解码保留，并验证未知/越界索引原样保留；其他已登记常量的数值由源码与清单对账。未实现光源自适应、颜色调整数学或 STRETCH_HALFTONE 位图集成；结构、语义及记录级测试状态尚未按证据晋级，保持未审计；"
+    },
+    {
+      "id": "MS-EMF:enumeration:Illuminant:ILLUMINANT_TUNGSTEN",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "Illuminant",
+      "value": 1,
+      "constant": "ILLUMINANT_TUNGSTEN",
+      "name": "TUNGSTEN",
+      "spec": {
+        "chapter": "§2.1.19 Illuminant",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "types.go",
+        "dc.go",
+        "records_play.go"
+      ],
+      "testFiles": [
+        "emf_state_test.go",
+        "records_play_test.go"
+      ],
+      "testNames": [
+        "TestSetColorAdjustmentFieldsAndRanges",
+        "TestSetColorAdjustmentCompatAndStream",
+        "TestPlayRecordParams"
+      ],
+      "notes": "对照 MS-EMF §2.1.19 Illuminant 核对枚举值：ILLUMINANT_TUNGSTEN=1，规范用途为钨灯（白炽灯）。源码登记常量并由 ColorAdjustment.IlluminantIndex 原样保存；不根据索引换算白点/色温或修改色度。定向测试验证设备默认、钨灯及荧光灯常量随 IlluminantIndex 解码保留，并验证未知/越界索引原样保留；其他已登记常量的数值由源码与清单对账。未实现光源自适应、颜色调整数学或 STRETCH_HALFTONE 位图集成；结构、语义及记录级测试状态尚未按证据晋级，保持未审计；"
+    },
+    {
+      "id": "MS-EMF:enumeration:Illuminant:ILLUMINANT_B",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "Illuminant",
+      "value": 2,
+      "constant": "ILLUMINANT_B",
+      "name": "B",
+      "spec": {
+        "chapter": "§2.1.19 Illuminant",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "types.go",
+        "dc.go",
+        "records_play.go"
+      ],
+      "testFiles": [
+        "emf_state_test.go",
+        "records_play_test.go"
+      ],
+      "testNames": [
+        "TestSetColorAdjustmentFieldsAndRanges",
+        "TestSetColorAdjustmentCompatAndStream",
+        "TestPlayRecordParams"
+      ],
+      "notes": "对照 MS-EMF §2.1.19 Illuminant 核对枚举值：ILLUMINANT_B=2，规范用途为正午阳光（B 光源）。源码登记常量并由 ColorAdjustment.IlluminantIndex 原样保存；不根据索引换算白点/色温或修改色度。定向测试验证设备默认、钨灯及荧光灯常量随 IlluminantIndex 解码保留，并验证未知/越界索引原样保留；其他已登记常量的数值由源码与清单对账。未实现光源自适应、颜色调整数学或 STRETCH_HALFTONE 位图集成；结构、语义及记录级测试状态尚未按证据晋级，保持未审计；"
+    },
+    {
+      "id": "MS-EMF:enumeration:Illuminant:ILLUMINANT_DAYLIGHT",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "Illuminant",
+      "value": 3,
+      "constant": "ILLUMINANT_DAYLIGHT",
+      "name": "DAYLIGHT",
+      "spec": {
+        "chapter": "§2.1.19 Illuminant",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "types.go",
+        "dc.go",
+        "records_play.go"
+      ],
+      "testFiles": [
+        "emf_state_test.go",
+        "records_play_test.go"
+      ],
+      "testNames": [
+        "TestSetColorAdjustmentFieldsAndRanges",
+        "TestSetColorAdjustmentCompatAndStream",
+        "TestPlayRecordParams"
+      ],
+      "notes": "对照 MS-EMF §2.1.19 Illuminant 核对枚举值：ILLUMINANT_DAYLIGHT=3，规范用途为日光。源码登记常量并由 ColorAdjustment.IlluminantIndex 原样保存；不根据索引换算白点/色温或修改色度。定向测试验证设备默认、钨灯及荧光灯常量随 IlluminantIndex 解码保留，并验证未知/越界索引原样保留；其他已登记常量的数值由源码与清单对账。未实现光源自适应、颜色调整数学或 STRETCH_HALFTONE 位图集成；结构、语义及记录级测试状态尚未按证据晋级，保持未审计；"
+    },
+    {
+      "id": "MS-EMF:enumeration:Illuminant:ILLUMINANT_D50",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "Illuminant",
+      "value": 4,
+      "constant": "ILLUMINANT_D50",
+      "name": "D50",
+      "spec": {
+        "chapter": "§2.1.19 Illuminant",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "types.go",
+        "dc.go",
+        "records_play.go"
+      ],
+      "testFiles": [
+        "emf_state_test.go",
+        "records_play_test.go"
+      ],
+      "testNames": [
+        "TestSetColorAdjustmentFieldsAndRanges",
+        "TestSetColorAdjustmentCompatAndStream",
+        "TestPlayRecordParams"
+      ],
+      "notes": "对照 MS-EMF §2.1.19 Illuminant 核对枚举值：ILLUMINANT_D50=4，规范用途为一般印刷/打印用途的光源。源码登记常量并由 ColorAdjustment.IlluminantIndex 原样保存；不根据索引换算白点/色温或修改色度。定向测试验证设备默认、钨灯及荧光灯常量随 IlluminantIndex 解码保留，并验证未知/越界索引原样保留；其他已登记常量的数值由源码与清单对账。未实现光源自适应、颜色调整数学或 STRETCH_HALFTONE 位图集成；结构、语义及记录级测试状态尚未按证据晋级，保持未审计；"
+    },
+    {
+      "id": "MS-EMF:enumeration:Illuminant:ILLUMINANT_D55",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "Illuminant",
+      "value": 5,
+      "constant": "ILLUMINANT_D55",
+      "name": "D55",
+      "spec": {
+        "chapter": "§2.1.19 Illuminant",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "types.go",
+        "dc.go",
+        "records_play.go"
+      ],
+      "testFiles": [
+        "emf_state_test.go",
+        "records_play_test.go"
+      ],
+      "testNames": [
+        "TestSetColorAdjustmentFieldsAndRanges",
+        "TestSetColorAdjustmentCompatAndStream",
+        "TestPlayRecordParams"
+      ],
+      "notes": "对照 MS-EMF §2.1.19 Illuminant 核对枚举值：ILLUMINANT_D55=5，规范用途为适用于证券纸等打印的光源。源码登记常量并由 ColorAdjustment.IlluminantIndex 原样保存；不根据索引换算白点/色温或修改色度。定向测试验证设备默认、钨灯及荧光灯常量随 IlluminantIndex 解码保留，并验证未知/越界索引原样保留；其他已登记常量的数值由源码与清单对账。未实现光源自适应、颜色调整数学或 STRETCH_HALFTONE 位图集成；结构、语义及记录级测试状态尚未按证据晋级，保持未审计；"
+    },
+    {
+      "id": "MS-EMF:enumeration:Illuminant:ILLUMINANT_D65",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "Illuminant",
+      "value": 6,
+      "constant": "ILLUMINANT_D65",
+      "name": "D65",
+      "spec": {
+        "chapter": "§2.1.19 Illuminant",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "types.go",
+        "dc.go",
+        "records_play.go"
+      ],
+      "testFiles": [
+        "emf_state_test.go",
+        "records_play_test.go"
+      ],
+      "testNames": [
+        "TestSetColorAdjustmentFieldsAndRanges",
+        "TestSetColorAdjustmentCompatAndStream",
+        "TestPlayRecordParams"
+      ],
+      "notes": "对照 MS-EMF §2.1.19 Illuminant 核对枚举值：ILLUMINANT_D65=6，规范用途为标准日光，CRT 与图像领域的常用标准光源。源码登记常量并由 ColorAdjustment.IlluminantIndex 原样保存；不根据索引换算白点/色温或修改色度。定向测试验证设备默认、钨灯及荧光灯常量随 IlluminantIndex 解码保留，并验证未知/越界索引原样保留；其他已登记常量的数值由源码与清单对账。未实现光源自适应、颜色调整数学或 STRETCH_HALFTONE 位图集成；结构、语义及记录级测试状态尚未按证据晋级，保持未审计；"
+    },
+    {
+      "id": "MS-EMF:enumeration:Illuminant:ILLUMINANT_D75",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "Illuminant",
+      "value": 7,
+      "constant": "ILLUMINANT_D75",
+      "name": "D75",
+      "spec": {
+        "chapter": "§2.1.19 Illuminant",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "types.go",
+        "dc.go",
+        "records_play.go"
+      ],
+      "testFiles": [
+        "emf_state_test.go",
+        "records_play_test.go"
+      ],
+      "testNames": [
+        "TestSetColorAdjustmentFieldsAndRanges",
+        "TestSetColorAdjustmentCompatAndStream",
+        "TestPlayRecordParams"
+      ],
+      "notes": "对照 MS-EMF §2.1.19 Illuminant 核对枚举值：ILLUMINANT_D75=7，规范用途为北向日光。源码登记常量并由 ColorAdjustment.IlluminantIndex 原样保存；不根据索引换算白点/色温或修改色度。定向测试验证设备默认、钨灯及荧光灯常量随 IlluminantIndex 解码保留，并验证未知/越界索引原样保留；其他已登记常量的数值由源码与清单对账。未实现光源自适应、颜色调整数学或 STRETCH_HALFTONE 位图集成；结构、语义及记录级测试状态尚未按证据晋级，保持未审计；"
+    },
+    {
+      "id": "MS-EMF:enumeration:Illuminant:ILLUMINANT_FLUORESCENT",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "Illuminant",
+      "value": 8,
+      "constant": "ILLUMINANT_FLUORESCENT",
+      "name": "FLUORESCENT",
+      "spec": {
+        "chapter": "§2.1.19 Illuminant",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "types.go",
+        "dc.go",
+        "records_play.go"
+      ],
+      "testFiles": [
+        "emf_state_test.go",
+        "records_play_test.go"
+      ],
+      "testNames": [
+        "TestSetColorAdjustmentFieldsAndRanges",
+        "TestSetColorAdjustmentCompatAndStream",
+        "TestPlayRecordParams"
+      ],
+      "notes": "对照 MS-EMF §2.1.19 Illuminant 核对枚举值：ILLUMINANT_FLUORESCENT=8，规范用途为冷白荧光灯。源码登记常量并由 ColorAdjustment.IlluminantIndex 原样保存；不根据索引换算白点/色温或修改色度。定向测试验证设备默认、钨灯、该常量随 IlluminantIndex 解码保留，并验证 CA_NEGATIVE|CA_LOG_FILTER 组合与未知/越界索引原样保留；其余常量的数值由源码与清单对账。未实现光源自适应、颜色调整数学或 STRETCH_HALFTONE 位图集成；结构、语义及记录级测试状态尚未按证据晋级，保持未审计；"
+    },
+    {
+      "id": "MS-EMF:enumeration:FloodFill:FLOODFILLBORDER",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "FloodFill",
+      "value": 0,
+      "constant": "FLOODFILLBORDER",
+      "name": "BORDER",
+      "spec": {
+        "chapter": "§2.1.13 FloodFill",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "records_play.go",
+        "raster.go"
+      ],
+      "testFiles": [
+        "floodfill_test.go",
+        "emf_state_test.go",
+        "records_play2_test.go"
+      ],
+      "testNames": [
+        "TestExtFloodFillRasterPlayback",
+        "TestExtFloodFillRasterPlaybackSurfaceUsesImageColor",
+        "TestFloodFillBorderAndSurfaceRegions",
+        "TestFloodFillClipMasksWritesAndDiscovery",
+        "TestFloodFillMatchesReferenceBFS",
+        "TestExtFloodFillRejectsMalformedAndUnsupportedBackends",
+        "TestExtFloodFillCompatValidation",
+        "TestPlayRecordDrawingDispatch"
+      ],
+      "notes": "对照 MS-EMF §2.1.13 FloodFill 核对枚举值：FLOODFILLBORDER=0，规范用途为填充由指定颜色边界包围的区域；Raster 将起始像素与（强制不透明的，透明存储按不透明 RGB 归一）边界色比较，凡不等于边界色的像素才属于区域。定向测试验证理想闭合边界、多色内部、未闭合泄漏、隐藏 clip 屏障及随机小网格与独立 BFS oracle 一致；回放校验记录至少含 24 字节字段布局且 FloodFillMode 仅 0/1；实现接受带额外尾随负载的记录（floodfill_test.go 的 extra payload bytes 用例在严格/兼容模式均成功），完整尾随/填充规则尚待规范复核。Raster 后端仅为四邻接、整数设备像素的近似实现（填充前快照发现区域、span 栈迭代、无递归），使用当前 brush/pattern（含 alpha）/ROP2/clip 并保持 DC 状态不变；非 Raster 后端不绘制，合法记录按 UnsupportedPolicy 可观测为忽略/诊断/错误。结构、语义及记录级测试状态尚未按证据晋级，保持未审计；"
+    },
+    {
+      "id": "MS-EMF:enumeration:FloodFill:FLOODFILLSURFACE",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "FloodFill",
+      "value": 1,
+      "constant": "FLOODFILLSURFACE",
+      "name": "SURFACE",
+      "spec": {
+        "chapter": "§2.1.13 FloodFill",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "records_play.go",
+        "raster.go"
+      ],
+      "testFiles": [
+        "floodfill_test.go",
+        "emf_state_test.go",
+        "records_play2_test.go"
+      ],
+      "testNames": [
+        "TestExtFloodFillRasterPlayback",
+        "TestExtFloodFillRasterPlaybackSurfaceUsesImageColor",
+        "TestFloodFillBorderAndSurfaceRegions",
+        "TestFloodFillClipMasksWritesAndDiscovery",
+        "TestFloodFillMatchesReferenceBFS",
+        "TestExtFloodFillRejectsMalformedAndUnsupportedBackends",
+        "TestExtFloodFillCompatValidation",
+        "TestPlayRecordDrawingDispatch"
+      ],
+      "notes": "对照 MS-EMF §2.1.13 FloodFill 核对枚举值：FLOODFILLSURFACE=1，规范用途为填充由指定颜色定义的区域，向各方向遇到该色继续，可用于多色边界内部。Raster 仅选择与规范化后的不透明指定色完全匹配的起始像素连通分量（半透明 RGBA 不视为匹配）；区域色只决定填充范围，实际写入来自当前画刷而非区域色。定向测试验证内部单色/多色封闭区域、白色区域配红色画刷及未闭合背景不泄漏；回放校验记录至少含 24 字节字段布局且 FloodFillMode 仅 0/1；实现接受带额外尾随负载的记录（floodfill_test.go 的 extra payload bytes 用例在严格/兼容模式均成功），完整尾随/填充规则尚待规范复核。Raster 后端仅为四邻接、整数设备像素的近似实现（填充前快照发现区域、span 栈迭代、无递归），使用当前 brush/pattern（含 alpha）/ROP2/clip 并保持 DC 状态不变；非 Raster 后端不绘制，合法记录按 UnsupportedPolicy 可观测为忽略/诊断/错误。结构、语义及记录级测试状态尚未按证据晋级，保持未审计；"
     }
   ]
 }

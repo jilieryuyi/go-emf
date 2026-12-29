@@ -512,6 +512,21 @@ func protocolConstantInfo(name string) (protocolConstantMetadata, bool) {
 			protocol: "MS-EMF", kind: "enumeration", domain: "ArcDirection",
 			prefix: "AD_", chapter: "§2.1.2 ArcDirection",
 		}, true
+	case strings.HasPrefix(name, "CA_"):
+		return protocolConstantMetadata{
+			protocol: "MS-EMF", kind: "flag", domain: "ColorAdjustment",
+			prefix: "CA_", chapter: "§2.1.5 ColorAdjustment",
+		}, true
+	case strings.HasPrefix(name, "ILLUMINANT_"):
+		return protocolConstantMetadata{
+			protocol: "MS-EMF", kind: "enumeration", domain: "Illuminant",
+			prefix: "ILLUMINANT_", chapter: "§2.1.19 Illuminant",
+		}, true
+	case strings.HasPrefix(name, "FLOODFILL"):
+		return protocolConstantMetadata{
+			protocol: "MS-EMF", kind: "enumeration", domain: "FloodFill",
+			prefix: "FLOODFILL", chapter: "§2.1.13 FloodFill",
+		}, true
 	case strings.HasPrefix(name, "ETO_"):
 		return emf("flag", "ExtTextOutOptions", "ETO_")
 	case strings.HasPrefix(name, "GM_"):

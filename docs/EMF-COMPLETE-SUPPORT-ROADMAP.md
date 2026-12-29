@@ -335,7 +335,7 @@
 - [ ] 生成独立统计：结构覆盖率、语义覆盖率、记录级测试覆盖率、对象/枚举约束覆盖率；总览只展示各分项，不用简单平均掩盖短板。
 - [ ] 状态只能由证据晋级：`未审计 → 结构完成 → 语义完成 → 测试完成`；规范 no-op 必须有章节依据和无副作用测试；Unsupported 必须在严格模式可观测。
 
-**已落地（N1-A 未完成）：** `docs/protocol-coverage.json` 已登记全部 119 项 EMR RecordType、58 项 EMF+ RecordType、10 项 EMF+ ObjectType、24 项 EMF+ 对象数据子类型，以及当前源码中识别的 197 项枚举/标志位（MS-EMF 83 项〔新增 ArcDirection 2 项〕、MS-EMFPLUS 114 项）；合计 408 条清单。`go test -run '^TestProtocolCoverageLedger$' -v` 输出按协议、类别、domain 分组的结构/语义/测试计数；测试会从 Go AST 解析源码常量（含 `iota`、别名和组合表达式）并与清单双向对账，按适用类别检查唯一值、规范基线、状态晋级规则及实现/测试文件和测试函数链接。现已有 20 条 MS-EMF 记录（POLYDRAW 两种、弧族六条、多几何族 14 条）凭结构校验、实现/测试链接和定向证据标记为“结构完成”；其语义/测试状态仍为“未审计”，其余记录及源常量保持“未审计”。枚举/标志位尚未逐域对照规范以证明清单完整（MS-EMF 的 GDI 值章节交叉引用也仍待确认），因此 `pendingKinds` 保留这两类、`inventoryComplete` 保持 `false`，不得计算或宣称协议总百分比。
+**已落地（N1-A 未完成）：** `docs/protocol-coverage.json` 已登记全部 119 项 EMR RecordType、58 项 EMF+ RecordType、10 项 EMF+ ObjectType、24 项 EMF+ 对象数据子类型，以及当前源码中识别的 210 项枚举/标志位（MS-EMF 96 项〔含本次依照 §2.1.5 ColorAdjustment、§2.1.19 Illuminant、§2.1.13 FloodFill 核对并登记的 CA_ 2 项、Illuminant 9 项、FloodFill 2 项〕、MS-EMFPLUS 114 项）；合计 421 条清单。`go test -run '^TestProtocolCoverageLedger$' -v` 输出按协议、类别、domain 分组的结构/语义/测试计数；测试会从 Go AST 解析源码常量（含 `iota`、别名和组合表达式）并与清单双向对账，按适用类别检查唯一值、规范基线、状态晋级规则及实现/测试文件和测试函数链接。现已有 20 条 MS-EMF 记录（POLYDRAW 两种、弧族六条、多几何族 14 条）凭结构校验、实现/测试链接和定向证据标记为“结构完成”；其语义/测试状态仍为“未审计”，其余记录及源常量保持“未审计”（包括本批新增的 CA_、Illuminant、FloodFill 目录计数 2/9/2，三域仍均为未审计）。枚举/标志位尚未逐域对照规范以证明清单完整（MS-EMF 的 GDI 值章节交叉引用仍待确认），因此 `pendingKinds` 保留这两类、`inventoryComplete` 保持 `false`，不得计算或宣称协议总百分比。
 
 **N1-B：完成 EMR 文件结构与记录流审计（P1 收口）**
 - [ ] 按 MS-EMF §2.3 的记录类别逐项核对全部记录的固定字段、可变字段、字段偏移、长度、对齐、保留字段、合法截断/尾随数据规则。
@@ -388,7 +388,7 @@
 | EMR_SETROP2 | 20 | 二元 ROP |
 | EMR_SETSTRETCHBLTMODE | 21 | 拉伸模式 |
 | EMR_SETTEXTALIGN | 22 | 文本对齐 |
-| EMR_SETCOLORADJUSTMENT | 23 | 颜色调整 |
+| EMR_SETCOLORADJUSTMENT | 23 | 颜色调整 DC 状态（ColorAdjustment 字段校验/保存恢复；不执行颜色数学或 STRETCH_HALFTONE 位图集成） |
 | EMR_SETTEXTCOLOR | 24 | 文本颜色 |
 | EMR_SETBKCOLOR | 25 | 背景颜色 |
 | EMR_SETMETARGN | 28 | Meta region |
@@ -478,8 +478,11 @@
 | EMR_POLYPOLYGON16 | 91 | 16-bit 多组多边形；结构校验/回放/后端证据已登记，语义/测试未审计 |
 | EMR_POLYDRAW16 | 92 | 16-bit 混合绘制（前批补齐执行语义） |
 | EMR_SETPIXELV | 15 | 单像素 |
+| EMR_EXTFLOODFILL | 53 | 洪泛填充（仅 Raster 四邻接近似；模式校验/Diag/Unsupported 可观测；其他后端未实现） |
 
 **多几何族本批证据与边界：** 上述 14 条记录（POLYBEZIER/POLYGON/POLYLINE、POLYBEZIERTO/POLYLINETO、POLYPOLYLINE/POLYPOLYGON 及对应 16-bit 变体）现已补齐固定头、Count/PolyCount 与数组边界、整数溢出及 MaxPoints 校验；严格模式失败返回带记录定位的 `ParseError` 且不产生绘制，兼容模式对畸形记录生成诊断并跳过。合法流支持 32/16-bit、相对/累计坐标与负的 16-bit 坐标、开放折线、多边形画刷填充/画笔闭合环、多组独立绘制和未引用尾点不绘制；Path 记录回放及 `RasterDevice` 的填充模式/像素近似已有定向测试。**边界：** 多组校验采用 GDI 每组至少两点的策略，与 MS-EMF 多组记录措辞的差异仍待逐章审计；32-bit `POLYBEZIERTO` 的非完整三控制点尾部按规范裁剪且不推进当前位置。Bezier 展平、像素舍入和抗锯齿属于实现近似，尚未与精确 GDI/亚像素行为做差分；本条目不把自测或 Go 语句覆盖率当作语义/测试完成的独立审计。
+
+**ColorAdjustment / EXTFLOODFILL 本批证据与边界：** `EMR_SETCOLORADJUSTMENT` 现有证据仅为固定 32 字节记录的严格/兼容校验、12 个字段原样解码（含 int16 符号）、非法尺寸/尾随字节不覆盖旧值，以及 `SaveDC`/`RestoreDC` 保存恢复；负片、对数、gamma、黑/白参考、对比度/亮度/色彩/色调数学，`STRETCH_HALFTONE` 下的 `EMR_STRETCHBLT`/`EMR_STRETCHDIBITS` 集成，以及 `EMR_DELETEOBJECT` 生命周期联动均未实现，不将枚举登记当作颜色处理完成。`EMR_EXTFLOODFILL` 已按 §2.3.5.6 字段布局实现最少 24 字节校验和 FloodFillMode 0/1 校验，严格/兼容模式对非法记录返回错误或诊断且不绘制，非 Raster 后端经 `UnsupportedPolicy` 可观测且不误调用 `drawPixel`。只有 Raster 后端提供基于填充前图像发现区域的四邻接近似填充：使用当前画刷/图案（含 alpha）、ROP2、映射与裁剪，保留 DC 状态；定向用例及随机 800 组小网格与测试内独立 BFS oracle 对照，不等同于 Windows GDI 精确行为、抗锯齿或完整规范审计。实际接受额外尾随字节，完整尾随/对齐规则仍待复核；三域及上述两条记录仍保守保留“未审计”。
 
 ### 5.4 画笔、画刷、字体、调色板对象
 
@@ -665,6 +668,7 @@ TextureBrush、LinearGradient 与 PathGradient 回放现已覆盖 Tile、TileFli
 
 | 2026-12-29 | P3：Arc 族（EMR_ARC/CHORD/PIE/ARCTO/ANGLEARC/SETARCDIRECTION） | 按 MS-EMF 18.0 §2.3.5.1/§2.3.5.2/§2.3.5.3/§2.3.5.4/§2.3.5.15/§2.3.11.9 与 Windows GDI 实测补齐：AD_COUNTERCLOCKWISE/AD_CLOCKWISE 枚举与 DC 默认、Save/Restore；SETARCDIRECTION 严格/兼容非法值与截断诊断；ARC/CHORD/PIE 严格长度与仅描边/填充语义；ARCTO 归一点、非路径 current 连线、路径内追加不破坏 figure、current 更新为实际终点；ANGLEARC uint32 半径/float32 角度、正负扫掠、>360° 多圈、零扫掠、路径内连线及极值饱和防 panic；Raster pie/chord 闭合描边与空笔刷/极端输入防护；RenderBackend 弧填充/描边遵循 PolyFillMode evenOdd。新增 arc_playback_test.go、arc_raster_test.go、arc_render_test.go；台账登记两枚 ArcDirection 枚举（408 条）并修正六条弧记录真实章节/实现/测试链接 | `go test ./... -count=1` PASS；`go test ./... -count=1 -cover` PASS（Go 语句覆盖率 99.9%，非协议覆盖率）；`go test ./... -race -count=1` PASS；`go vet ./...` PASS；`git diff --check` PASS；`go test ./... -run '^TestProtocolCoverageLedger$' -v` PASS（MS-EMF 记录结构 6/119，其余源常量均为 0，弧族记录语义/测试保守保留未审计） | 待提交 | 仍未完成：GraphicsMode 弧 MUST（EMR_SETGRAPHICSMODE 尚无记录常量）、SETARCDIRECTION 对 ELLIPSE/RECTANGLE/ROUNDRECT 的采样/填充接入、ERASE 等方向相关记录、精确 GDI/亚像素差分及真实文件回归；不得宣称协议 100% |
 | 2026-12-29 | P3：多几何族 14 条记录（POLYBEZIER/POLYGON/POLYLINE、POLYBEZIERTO/POLYLINETO、POLYPOLYLINE/POLYPOLYGON 及 16-bit 变体） | 新增 `poly.go` 结构验证并在扫描/解析/回放接入严格与兼容模式：校验固定头、声明计数、数组截断/越界、整数溢出及 `MaxPoints`，严格模式零绘制，兼容模式逐条诊断后继续；回放覆盖 32/16-bit 有符号点、Polygon 填充与闭合描边、开放折线与多组独立绘制、未引用尾点和空组 no-op；实现 16-bit 相对坐标和路径记录；32-bit `POLYBEZIERTO` 按规范裁剪不完整尾组且不推进当前位置；新增 `poly_structure_test.go`、`poly_playback_test.go`、`poly_render_test.go`、`poly_raster_test.go`，覆盖畸形流/兼容诊断/零副作用、合法回放、`RenderBackend` 路径请求、SVG、`RenderToImage` 和 `RasterDevice` 像素/填充模式/记录路径；台账更新 14 条真实章节、实现/测试链接及证据，仅将结构状态晋级“结构完成” | 定向 Poly 结构/回放/后端/光栅测试 PASS；`go test ./... -count=1` PASS；`go test ./... -count=1 -cover` PASS（Go 语句覆盖率 99.9%，非协议覆盖率）；`go test ./... -race -count=1` PASS；`go vet ./...` PASS；`git -c core.whitespace=cr-at-eol diff --check` PASS；`go test . -run '^TestProtocolCoverageLedger$' -v -count=1` PASS（MS-EMF 记录结构 20/119，语义 0/119，测试 0/119；其余源常量的结构/语义/测试均为 0） | 360efaa | 语义/测试仍保留“未审计”：多组记录采用 GDI 每组至少两点策略，与规范措辞的差异仍待审计；`POLYBEZIERTO` 尾部裁剪、Bezier 展平和扫描转换/像素舍入未做精确 GDI/抗锯齿或真实文件差分；其他记录/枚举域及 EMF+ 独立对象覆盖仍未完成，不得宣称协议 100% |
+| 2026-12-29 | P0/N1-A/P3：ColorAdjustment 目录及 EMR_SETCOLORADJUSTMENT/EMR_EXTFLOODFILL 洪泛批次 | 对账并登记 ColorAdjustment（CA_NEGATIVE/CA_LOG_FILTER）、Illuminant（9 项）与 FloodFill（2 项）共 13 个源常量；台账共 421 条，其中 MS-EMF/MS-EMFPLUS 枚举与标志位 210 条（96/114）。`EMR_SETCOLORADJUSTMENT` 解码保存完整 12 字段，校验记录/对象尺寸与截断并生成严格/兼容诊断，保留有符号范围及原状态，支持 SaveDC/RestoreDC；`EMR_EXTFLOODFILL` 校验布局与 FloodFillMode，非 Raster 后端可观测 Unsupported，Raster 按当前画刷/图案/ROP2/clip 进行迭代四邻接填充，并以独立 BFS 对照测试随机网格、稀疏大画布、裁剪、透明等行为。更新双语 README、覆盖矩阵和证据边界；新三域及两条记录保守保持“未审计”，原有 20 条结构完成项语义/测试仍未审计。 | 定向 CA/洪泛/分发测试与 `go test . -count=1 -run '^(TestProtocolCoverageLedger|TestSetColorAdjustment.*|TestExtFloodFill.*|TestFloodFill.*|TestPlayRecordParams|TestPlayRecordDrawingDispatch)$'` PASS（新三域结构/语义/测试均为 0，MS-EMF 记录结构 20/119、语义与测试 0/119）；`go test ./... -count=1` PASS；`go test ./... -count=1 -cover` PASS（Go 语句覆盖率 99.9%，非协议覆盖率）；`go test ./... -race -count=1` PASS；`go vet ./...` PASS；`git -c core.whitespace=cr-at-eol diff --check` PASS | 待提交 | ColorAdjustment 仅为 DC 状态，未实现颜色数学、STRETCH_HALFTONE 位图集成或 EMR_DELETEOBJECT 专门生命周期；洪泛仅 Raster 近似，不保证精确 GDI 或抗锯齿，其他后端仅报告 Unsupported，额外尾随负载规则未完成审计。清单 `pendingKinds` 保留、`inventoryComplete=false`，不得宣称协议 100% |
 后续批次必须更新本表，并同步更新第 5、6 节覆盖矩阵。不得仅因代码中出现 case 就把记录状态标为完成。
 
 ## 12. 参考规范

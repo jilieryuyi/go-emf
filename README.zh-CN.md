@@ -12,6 +12,8 @@
 - **混合折线/Bezier 回放**：支持 `EMR_POLYDRAW` 和 `EMR_POLYDRAW16` 的移动、直线、三次 Bezier、闭合图形及当前位置语义。
 - **折线/多边形/Bezier 多几何族部分回放**：支持 32 位和 16 位 `EMR_POLYLINE`/`EMR_POLYGON`/`EMR_POLYBEZIER`、`EMR_POLYBEZIERTO`/`EMR_POLYLINETO`、`EMR_POLYPOLYLINE`/`EMR_POLYPOLYGON` 回放，包含严格/兼容校验、畸形记录诊断且不绘制、路径记录及后端/SVG/Raster 定向测试。多组记录采用 GDI 每组至少两点的策略（规范措辞仍待复核）；不完整的 `POLYBEZIERTO` 尾组不绘制。几何展平和后端像素输出属于近似实现，不代表精确 GDI/亚像素行为；结构、语义和测试审计仍未全部完成。
 - **Arc 族部分回放**：支持 `EMR_ARC`、`EMR_ARCTO`、`EMR_ANGLEARC`、`EMR_CHORD`、`EMR_PIE` 和 `EMR_SETARCDIRECTION` 的方向感知采样、端点归一化、当前点更新、路径内连线、AngleArc 角度/扫掠语义、Raster 闭合描边及后端填充规则回放。GraphicsMode 弧 MUST、ArcDirection 对 `EMR_ELLIPSE`/`EMR_RECTANGLE`/`EMR_ROUNDRECT` 的影响、精确 GDI/亚像素差分与完整协议审计仍未完成。
+- **颜色调整状态部分支持**：`EMR_SETCOLORADJUSTMENT` 将 24 字节 `ColorAdjustment` 的各字段解码并保存到回放 DC 状态，支持严格/兼容尺寸校验、有符号字段原样保留、畸形记录诊断且不覆盖旧状态，以及 `SaveDC`/`RestoreDC` 恢复。当前仅保存状态，不执行颜色数学、`STRETCH_HALFTONE` 位图集成、`EMR_DELETEOBJECT` 生命周期联动及完整协议审计。
+- **Raster 洪泛部分支持**：`EMR_EXTFLOODFILL` 校验记录布局和 `FloodFillMode`，支持严格/兼容诊断及其他后端可观测的 Unsupported 策略。仅 Raster 后端使用当前画刷/图案/ROP/clip 近似四邻接填充，并以迭代方式发现区域。精确 GDI 行为、抗锯齿、其他后端、尾随字节规则及完整协议审计仍未完成。
 - **文本与字体**：支持 `EXTTEXTOUTA/W`、`POLYTEXTOUTA/W`、`SMALLTEXTOUT`、`EXTCREATEFONTINDIRECTW` 的解析与回放；对齐、`ETO_OPAQUE`/`ETO_CLIPPED`、dx/PDY、RTL 与当前点更新已实现。字体映射器、代码页转换、下划线/删除线和字体旋转等仍属部分支持。
 - **SVG 矢量输出**：支持将 EMF 回放为 SVG 字节或栅格图像。
 

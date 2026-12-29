@@ -1244,11 +1244,20 @@ func TestPlayRecordDrawingDispatch(t *testing.T) {
 	e := playHarness(ParseOptions{Strict: true, UnsupportedPolicy: UnsupportedIgnored})
 	dev := e.dev.(*recDevice)
 
-	// SetPixelV / ExtFloodFill.
+	// SetPixelV.
 	e.playRecord(EMR_SETPIXELV, rawRec(EMR_SETPIXELV, bCat(bI32(1), bI32(2), []byte{3, 4, 5, 0})))
-	e.playRecord(EMR_EXTFLOODFILL, rawRec(EMR_EXTFLOODFILL, bCat([]byte{3, 4, 5, 0}, bI32(0), bI32(1), bI32(2))))
-	if len(dev.pixels) != 2 {
+	if len(dev.pixels) != 1 {
 		t.Fatalf("pixels=%v", dev.pixels)
+	}
+	// ExtFloodFill validates its mode before requiring raster flood capability.
+	if err := e.playRecord(EMR_EXTFLOODFILL, rawRec(EMR_EXTFLOODFILL, bCat([]byte{3, 4, 5, 0}, bI32(0), bI32(1), bU32(2)))); !errors.Is(err, ErrInvalidEMF) {
+		t.Fatalf("invalid flood fill mode err=%v", err)
+	}
+	if err := e.playRecord(EMR_EXTFLOODFILL, rawRec(EMR_EXTFLOODFILL, bCat([]byte{3, 4, 5, 0}, bI32(0), bI32(1), bU32(FLOODFILLSURFACE)))); err != nil {
+		t.Fatalf("valid flood fill on non-raster Ignored policy: %v", err)
+	}
+	if len(dev.pixels) != 1 {
+		t.Fatalf("flood fill must not use drawPixel: %v", dev.pixels)
 	}
 
 	// Region ops.
