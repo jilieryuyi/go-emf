@@ -189,8 +189,12 @@ func TestCoverageFillRecordsPlay(t *testing.T) {
 
 	// PolyPolyL / PolyPoly16 reject point counts beyond MaxPoints.
 	e6 := playHarness(ParseOptions{Strict: true, Limits: Limits{MaxPoints: 2}})
-	e6.playPolyPolyL(rawRec(EMR_POLYPOLYGON, bCat(make([]byte, 16), bU32(3), bU32(0))), true)
-	e6.playPolyPoly16(rawRec(EMR_POLYPOLYGON16, bCat(make([]byte, 16), bU32(0), bU32(3))), true)
+	if err := e6.playPolyPolyL(rawRec(EMR_POLYPOLYGON, bCat(make([]byte, 16), bU32(3), bU32(0))), true); !errors.Is(err, ErrResourceLimit) {
+		t.Fatalf("PolyPolyL MaxPoints error = %v", err)
+	}
+	if err := e6.playPolyPoly16(rawRec(EMR_POLYPOLYGON16, bCat(make([]byte, 16), bU32(0), bU32(3))), true); !errors.Is(err, ErrResourceLimit) {
+		t.Fatalf("PolyPoly16 MaxPoints error = %v", err)
+	}
 	if fills := e6.dev.(*recDevice).fills; len(fills) != 0 {
 		t.Fatalf("limited polypoly filled: %v", fills)
 	}

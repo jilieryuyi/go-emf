@@ -249,8 +249,8 @@ func scanRecords(data []byte, opts ParseOptions, fn func(idx int, off int64, typ
 				return err
 			}
 		}
-		if msg := recordVariableDataError(typ, rec); msg != "" {
-			if err := fail(ErrInvalidEMF, off, idx, typ, msg); err != nil {
+		if kind, msg := recordVariableDataError(typ, rec, lim); msg != "" {
+			if err := fail(kind, off, idx, typ, msg); err != nil {
 				return err
 			}
 		}
@@ -292,7 +292,14 @@ func scanRecords(data []byte, opts ParseOptions, fn func(idx int, off int64, typ
 	return nil
 }
 
-func recordVariableDataError(typ uint32, rec []byte) string {
+func recordVariableDataError(typ uint32, rec []byte, lim Limits) (error, string) {
+	if kind, msg := polyRecordError(typ, rec, lim); msg != "" {
+		return kind, msg
+	}
+	return ErrInvalidEMF, dibRecordVariableDataError(typ, rec)
+}
+
+func dibRecordVariableDataError(typ uint32, rec []byte) string {
 	var offBmiAt, cbBmiAt, offBitsAt, cbBitsAt int
 	dataStart := uint64(0)
 	switch typ {

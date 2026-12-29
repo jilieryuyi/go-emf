@@ -70,24 +70,41 @@
       "constant": "EMR_POLYBEZIER",
       "name": "EMR_POLYBEZIER",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.5.16 EMR_POLYBEZIER",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "poly.go",
+        "emf.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "poly_structure_test.go",
+        "poly_playback_test.go",
+        "poly_render_test.go",
+        "poly_raster_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestPolyRecordErrorUnknownAndShort",
+        "TestPolySimpleRecordErrorFamilies",
+        "TestPolyPolyRecordErrorFamilies",
+        "TestPolyStreamStrictMalformedAllFamilies",
+        "TestPolyStreamShortRecords",
+        "TestPolyStreamTruncatedArrays",
+        "TestPolyStreamLimitsStrictAndCompat",
+        "TestPolyStreamCompatDiagnosticsAndContinue",
+        "TestPolyPlaybackMalformedHasNoSideEffects",
+        "TestPolyBezierAbsoluteRelativeAndPartialTail",
+        "TestPolyValidStreamAllFourteen",
+        "TestPolyRenderBackendBezier",
+        "TestPolyRasterPolylineAndBezier"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "结构：严格模式校验固定头、Count/PolyCount 声明与 N×Points 数组边界、整数溢出及 MaxPoints；兼容模式对损坏记录生成诊断且不绘制。绝对坐标三次 Bezier 曲线，32-bit 点数组；16-bit 点按有符号解析。仅完整三控制点曲线组构成可执行曲线。已实现并测试：数据点逐个传入后端，折线保持开放，多边形按有效画刷填充并创建画笔闭合环，多组彼此独立；PolyFillMode、16-bit 相对坐标、空对象和未引用点已有定向回放或渲染回归。TestPolyBezierAbsoluteRelativeAndPartialTail 及 RenderBackend/Raster 测试提供曲线回放和输出证据。语义/测试仍标未审计：GDI 精确舍入/抗锯齿、Bezier 展平及像素级差异、组合路径与真实文件回归尚未完成独立规范审计；本批仅晋级结构状态，不代表协议 100%。"
     },
     {
       "id": "MS-EMF:record:3",
@@ -97,24 +114,41 @@
       "constant": "EMR_POLYGON",
       "name": "EMR_POLYGON",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.5.22 EMR_POLYGON",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "poly.go",
+        "emf.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "poly_structure_test.go",
+        "poly_playback_test.go",
+        "poly_render_test.go",
+        "poly_raster_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestPolyRecordErrorUnknownAndShort",
+        "TestPolySimpleRecordErrorFamilies",
+        "TestPolyPolyRecordErrorFamilies",
+        "TestPolyStreamStrictMalformedAllFamilies",
+        "TestPolyStreamShortRecords",
+        "TestPolyStreamTruncatedArrays",
+        "TestPolyStreamLimitsStrictAndCompat",
+        "TestPolyStreamCompatDiagnosticsAndContinue",
+        "TestPolyPlaybackMalformedHasNoSideEffects",
+        "TestPolyPolygonPolylineGeometryAndNegative16",
+        "TestPolyRenderBackendPolygonAndPolyline",
+        "TestPolyRasterPolygonFillAndOutline",
+        "TestPolyRasterPolyFillMode"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "结构：严格模式校验固定头、Count/PolyCount 声明与 N×Points 数组边界、整数溢出及 MaxPoints；兼容模式对损坏记录生成诊断且不绘制。32-bit 多边形，支持画刷填充和画笔轮廓；16-bit 点按有符号解析。已实现并测试：数据点逐个传入后端，折线保持开放，多边形按有效画刷填充并创建画笔闭合环，多组彼此独立；PolyFillMode、16-bit 相对坐标、空对象和未引用点已有定向回放或渲染回归。相关测试提供合法回放、对象空值/笔刷/填充模式及后端输出证据。语义/测试仍标未审计：GDI 精确舍入/抗锯齿、Bezier 展平及像素级差异、组合路径与真实文件回归尚未完成独立规范审计；本批仅晋级结构状态，不代表协议 100%。"
     },
     {
       "id": "MS-EMF:record:4",
@@ -124,24 +158,41 @@
       "constant": "EMR_POLYLINE",
       "name": "EMR_POLYLINE",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.5.24 EMR_POLYLINE",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "poly.go",
+        "emf.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "poly_structure_test.go",
+        "poly_playback_test.go",
+        "poly_render_test.go",
+        "poly_raster_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestPolyRecordErrorUnknownAndShort",
+        "TestPolySimpleRecordErrorFamilies",
+        "TestPolyPolyRecordErrorFamilies",
+        "TestPolyStreamStrictMalformedAllFamilies",
+        "TestPolyStreamShortRecords",
+        "TestPolyStreamTruncatedArrays",
+        "TestPolyStreamLimitsStrictAndCompat",
+        "TestPolyStreamCompatDiagnosticsAndContinue",
+        "TestPolyPlaybackMalformedHasNoSideEffects",
+        "TestPolyPolygonPolylineGeometryAndNegative16",
+        "TestPolyValidStreamAllFourteen",
+        "TestPolyRenderBackendPolygonAndPolyline",
+        "TestPolyRasterPolylineAndBezier"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "结构：严格模式校验固定头、Count/PolyCount 声明与 N×Points 数组边界、整数溢出及 MaxPoints；兼容模式对损坏记录生成诊断且不绘制。32-bit 开放折线；16-bit 点按有符号解析。已实现并测试：数据点逐个传入后端，折线保持开放，多边形按有效画刷填充并创建画笔闭合环，多组彼此独立；PolyFillMode、16-bit 相对坐标、空对象和未引用点已有定向回放或渲染回归。相关测试提供合法回放、对象空值/笔刷/填充模式及后端输出证据。语义/测试仍标未审计：GDI 精确舍入/抗锯齿、Bezier 展平及像素级差异、组合路径与真实文件回归尚未完成独立规范审计；本批仅晋级结构状态，不代表协议 100%。"
     },
     {
       "id": "MS-EMF:record:5",
@@ -151,24 +202,41 @@
       "constant": "EMR_POLYBEZIERTO",
       "name": "EMR_POLYBEZIERTO",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.5.18 EMR_POLYBEZIERTO",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "poly.go",
+        "emf.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "poly_structure_test.go",
+        "poly_playback_test.go",
+        "poly_render_test.go",
+        "poly_raster_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestPolyRecordErrorUnknownAndShort",
+        "TestPolySimpleRecordErrorFamilies",
+        "TestPolyPolyRecordErrorFamilies",
+        "TestPolyStreamStrictMalformedAllFamilies",
+        "TestPolyStreamShortRecords",
+        "TestPolyStreamTruncatedArrays",
+        "TestPolyStreamLimitsStrictAndCompat",
+        "TestPolyStreamCompatDiagnosticsAndContinue",
+        "TestPolyPlaybackMalformedHasNoSideEffects",
+        "TestPolyBezierAbsoluteRelativeAndPartialTail",
+        "TestPolyLineToPlaybackAndPathRecording",
+        "TestPolyRenderBackendBezier",
+        "TestPolyRasterPolylineAndBezier"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "结构：严格模式校验固定头、Count/PolyCount 声明与 N×Points 数组边界、整数溢出及 MaxPoints；兼容模式对损坏记录生成诊断且不绘制。相对当前位置的延续 Bezier 曲线；16-bit 点按有符号解析。32-bit 延续曲线的非完整三控制点尾组按规范裁剪、不描边也不推进当前位置，本批测试与实现明确采用该策略。已实现并测试：数据点逐个传入后端，折线保持开放，多边形按有效画刷填充并创建画笔闭合环，多组彼此独立；PolyFillMode、16-bit 相对坐标、空对象和未引用点已有定向回放或渲染回归。TestPolyBezierAbsoluteRelativeAndPartialTail、TestPolyLineToPlaybackAndPathRecording 及 RenderBackend/Raster 测试提供回放、路径和绘制证据。语义/测试仍标未审计：GDI 精确舍入/抗锯齿、Bezier 展平及像素级差异、组合路径与真实文件回归尚未完成独立规范审计；本批仅晋级结构状态，不代表协议 100%。"
     },
     {
       "id": "MS-EMF:record:6",
@@ -178,24 +246,41 @@
       "constant": "EMR_POLYLINETO",
       "name": "EMR_POLYLINETO",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.5.26 EMR_POLYLINETO",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "poly.go",
+        "emf.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "poly_structure_test.go",
+        "poly_playback_test.go",
+        "poly_render_test.go",
+        "poly_raster_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestPolyRecordErrorUnknownAndShort",
+        "TestPolySimpleRecordErrorFamilies",
+        "TestPolyPolyRecordErrorFamilies",
+        "TestPolyStreamStrictMalformedAllFamilies",
+        "TestPolyStreamShortRecords",
+        "TestPolyStreamTruncatedArrays",
+        "TestPolyStreamLimitsStrictAndCompat",
+        "TestPolyStreamCompatDiagnosticsAndContinue",
+        "TestPolyPlaybackMalformedHasNoSideEffects",
+        "TestPolyLineToPlaybackAndPathRecording",
+        "TestPolyValidStreamAllFourteen",
+        "TestPolyRenderBackendPolyLineTo",
+        "TestPolyRasterRecordedPaths"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "结构：严格模式校验固定头、Count/PolyCount 声明与 N×Points 数组边界、整数溢出及 MaxPoints；兼容模式对损坏记录生成诊断且不绘制。相对当前位置的延续折线；16-bit 点按有符号解析。已实现并测试：数据点逐个传入后端，折线保持开放，多边形按有效画刷填充并创建画笔闭合环，多组彼此独立；PolyFillMode、16-bit 相对坐标、空对象和未引用点已有定向回放或渲染回归。TestPolyLineToPlaybackAndPathRecording、TestPolyRenderBackendPolyLineTo 及 Raster 记录路径测试提供回放和路径输出证据。语义/测试仍标未审计：GDI 精确舍入/抗锯齿、Bezier 展平及像素级差异、组合路径与真实文件回归尚未完成独立规范审计；本批仅晋级结构状态，不代表协议 100%。"
     },
     {
       "id": "MS-EMF:record:7",
@@ -205,24 +290,41 @@
       "constant": "EMR_POLYPOLYLINE",
       "name": "EMR_POLYPOLYLINE",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.5.30 EMR_POLYPOLYLINE",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "poly.go",
+        "emf.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "poly_structure_test.go",
+        "poly_playback_test.go",
+        "poly_render_test.go",
+        "poly_raster_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestPolyRecordErrorUnknownAndShort",
+        "TestPolySimpleRecordErrorFamilies",
+        "TestPolyPolyRecordErrorFamilies",
+        "TestPolyStreamStrictMalformedAllFamilies",
+        "TestPolyStreamShortRecords",
+        "TestPolyStreamTruncatedArrays",
+        "TestPolyStreamLimitsStrictAndCompat",
+        "TestPolyStreamCompatDiagnosticsAndContinue",
+        "TestPolyPlaybackMalformedHasNoSideEffects",
+        "TestPolyPolyGroupsTailAndEmpty",
+        "TestPolyValidStreamAllFourteen",
+        "TestPolyRenderBackendPolyPolyGroups",
+        "TestPolyRasterPolylineAndBezier"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "结构：严格模式校验固定头、Count/PolyCount 声明与 N×Points 数组边界、整数溢出及 MaxPoints；兼容模式对损坏记录生成诊断且不绘制。32-bit 多组开放折线；16-bit 点按有符号解析。严格模式逐组校验计数至少为 2（采用 GDI 每组至少两点策略，与规范措辞的差异仍待审计），并先验证全部计数再绘制，忽略未引用尾点；空组不绘制。已实现并测试：数据点逐个传入后端，折线保持开放，多边形按有效画刷填充并创建画笔闭合环，多组彼此独立；PolyFillMode、16-bit 相对坐标、空对象和未引用点已有定向回放或渲染回归。TestPolyPolyGroupsTailAndEmpty、TestPolyEmitPolyPolygonsDefensive 及 RenderBackend/Raster 测试提供对应回放与后端证据。语义/测试仍标未审计：GDI 精确舍入/抗锯齿、Bezier 展平及像素级差异、组合路径与真实文件回归尚未完成独立规范审计；本批仅晋级结构状态，不代表协议 100%。"
     },
     {
       "id": "MS-EMF:record:8",
@@ -232,24 +334,41 @@
       "constant": "EMR_POLYPOLYGON",
       "name": "EMR_POLYPOLYGON",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.5.28 EMR_POLYPOLYGON",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "poly.go",
+        "emf.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "poly_structure_test.go",
+        "poly_playback_test.go",
+        "poly_render_test.go",
+        "poly_raster_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestPolyRecordErrorUnknownAndShort",
+        "TestPolySimpleRecordErrorFamilies",
+        "TestPolyPolyRecordErrorFamilies",
+        "TestPolyStreamStrictMalformedAllFamilies",
+        "TestPolyStreamShortRecords",
+        "TestPolyStreamTruncatedArrays",
+        "TestPolyStreamLimitsStrictAndCompat",
+        "TestPolyStreamCompatDiagnosticsAndContinue",
+        "TestPolyPlaybackMalformedHasNoSideEffects",
+        "TestPolyPolyGroupsTailAndEmpty",
+        "TestPolyEmitPolyPolygonsDefensive",
+        "TestPolyRenderBackendPolyPolyGroups",
+        "TestPolyRasterPolyPolyGroupsAndTail"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "结构：严格模式校验固定头、Count/PolyCount 声明与 N×Points 数组边界、整数溢出及 MaxPoints；兼容模式对损坏记录生成诊断且不绘制。32-bit 多组多边形；16-bit 点按有符号解析。严格模式逐组校验计数至少为 2（采用 GDI 每组至少两点策略，与规范措辞的差异仍待审计），并先验证全部计数再绘制，忽略未引用尾点；空组不绘制。已实现并测试：数据点逐个传入后端，折线保持开放，多边形按有效画刷填充并创建画笔闭合环，多组彼此独立；PolyFillMode、16-bit 相对坐标、空对象和未引用点已有定向回放或渲染回归。TestPolyPolyGroupsTailAndEmpty、TestPolyEmitPolyPolygonsDefensive 及 RenderBackend/Raster 测试提供对应回放与后端证据。语义/测试仍标未审计：GDI 精确舍入/抗锯齿、Bezier 展平及像素级差异、组合路径与真实文件回归尚未完成独立规范审计；本批仅晋级结构状态，不代表协议 100%。"
     },
     {
       "id": "MS-EMF:record:9",
@@ -2360,24 +2479,41 @@
       "constant": "EMR_POLYBEZIER16",
       "name": "EMR_POLYBEZIER16",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.5.17 EMR_POLYBEZIER16",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "poly.go",
+        "emf.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "poly_structure_test.go",
+        "poly_playback_test.go",
+        "poly_render_test.go",
+        "poly_raster_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestPolyRecordErrorUnknownAndShort",
+        "TestPolySimpleRecordErrorFamilies",
+        "TestPolyPolyRecordErrorFamilies",
+        "TestPolyStreamStrictMalformedAllFamilies",
+        "TestPolyStreamShortRecords",
+        "TestPolyStreamTruncatedArrays",
+        "TestPolyStreamLimitsStrictAndCompat",
+        "TestPolyStreamCompatDiagnosticsAndContinue",
+        "TestPolyPlaybackMalformedHasNoSideEffects",
+        "TestPolyPolygonPolylineGeometryAndNegative16",
+        "TestPolyBezierAbsoluteRelativeAndPartialTail",
+        "TestPolyRenderBackendBezier",
+        "TestPolyRasterPolylineAndBezier"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "结构：严格模式校验固定头、Count/PolyCount 声明与 N×Points 数组边界、整数溢出及 MaxPoints；兼容模式对损坏记录生成诊断且不绘制。带符号 16-bit 点的绝对坐标 Bezier 曲线；16-bit 点按有符号解析。仅完整三控制点曲线组构成可执行曲线。已实现并测试：数据点逐个传入后端，折线保持开放，多边形按有效画刷填充并创建画笔闭合环，多组彼此独立；PolyFillMode、16-bit 相对坐标、空对象和未引用点已有定向回放或渲染回归。TestPolyBezierAbsoluteRelativeAndPartialTail 及 RenderBackend/Raster 测试提供曲线回放和输出证据。语义/测试仍标未审计：GDI 精确舍入/抗锯齿、Bezier 展平及像素级差异、组合路径与真实文件回归尚未完成独立规范审计；本批仅晋级结构状态，不代表协议 100%。"
     },
     {
       "id": "MS-EMF:record:86",
@@ -2387,24 +2523,40 @@
       "constant": "EMR_POLYGON16",
       "name": "EMR_POLYGON16",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.5.23 EMR_POLYGON16",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "poly.go",
+        "emf.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "poly_structure_test.go",
+        "poly_playback_test.go",
+        "poly_render_test.go",
+        "poly_raster_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestPolyRecordErrorUnknownAndShort",
+        "TestPolySimpleRecordErrorFamilies",
+        "TestPolyPolyRecordErrorFamilies",
+        "TestPolyStreamStrictMalformedAllFamilies",
+        "TestPolyStreamShortRecords",
+        "TestPolyStreamTruncatedArrays",
+        "TestPolyStreamLimitsStrictAndCompat",
+        "TestPolyStreamCompatDiagnosticsAndContinue",
+        "TestPolyPlaybackMalformedHasNoSideEffects",
+        "TestPolyPolygonPolylineGeometryAndNegative16",
+        "TestPolyRenderBackendPolygonAndPolyline",
+        "TestPolyRasterPolyPolyGroupsAndTail"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "结构：严格模式校验固定头、Count/PolyCount 声明与 N×Points 数组边界、整数溢出及 MaxPoints；兼容模式对损坏记录生成诊断且不绘制。带符号 16-bit 点的多边形；16-bit 点按有符号解析。已实现并测试：数据点逐个传入后端，折线保持开放，多边形按有效画刷填充并创建画笔闭合环，多组彼此独立；PolyFillMode、16-bit 相对坐标、空对象和未引用点已有定向回放或渲染回归。相关测试提供合法回放、对象空值/笔刷/填充模式及后端输出证据。语义/测试仍标未审计：GDI 精确舍入/抗锯齿、Bezier 展平及像素级差异、组合路径与真实文件回归尚未完成独立规范审计；本批仅晋级结构状态，不代表协议 100%。"
     },
     {
       "id": "MS-EMF:record:87",
@@ -2414,24 +2566,41 @@
       "constant": "EMR_POLYLINE16",
       "name": "EMR_POLYLINE16",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.5.25 EMR_POLYLINE16",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "poly.go",
+        "emf.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "poly_structure_test.go",
+        "poly_playback_test.go",
+        "poly_render_test.go",
+        "poly_raster_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestPolyRecordErrorUnknownAndShort",
+        "TestPolySimpleRecordErrorFamilies",
+        "TestPolyPolyRecordErrorFamilies",
+        "TestPolyStreamStrictMalformedAllFamilies",
+        "TestPolyStreamShortRecords",
+        "TestPolyStreamTruncatedArrays",
+        "TestPolyStreamLimitsStrictAndCompat",
+        "TestPolyStreamCompatDiagnosticsAndContinue",
+        "TestPolyPlaybackMalformedHasNoSideEffects",
+        "TestPolyPolygonPolylineGeometryAndNegative16",
+        "TestPolyValidStreamAllFourteen",
+        "TestPolyRenderBackendPolygonAndPolyline",
+        "TestPolyRasterPolylineAndBezier"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "结构：严格模式校验固定头、Count/PolyCount 声明与 N×Points 数组边界、整数溢出及 MaxPoints；兼容模式对损坏记录生成诊断且不绘制。带符号 16-bit 点的开放折线；16-bit 点按有符号解析。已实现并测试：数据点逐个传入后端，折线保持开放，多边形按有效画刷填充并创建画笔闭合环，多组彼此独立；PolyFillMode、16-bit 相对坐标、空对象和未引用点已有定向回放或渲染回归。相关测试提供合法回放、对象空值/笔刷/填充模式及后端输出证据。语义/测试仍标未审计：GDI 精确舍入/抗锯齿、Bezier 展平及像素级差异、组合路径与真实文件回归尚未完成独立规范审计；本批仅晋级结构状态，不代表协议 100%。"
     },
     {
       "id": "MS-EMF:record:88",
@@ -2441,24 +2610,40 @@
       "constant": "EMR_POLYBEZIERTO16",
       "name": "EMR_POLYBEZIERTO16",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.5.19 EMR_POLYBEZIERTO16",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "poly.go",
+        "emf.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "poly_structure_test.go",
+        "poly_playback_test.go",
+        "poly_render_test.go",
+        "poly_raster_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestPolyRecordErrorUnknownAndShort",
+        "TestPolySimpleRecordErrorFamilies",
+        "TestPolyPolyRecordErrorFamilies",
+        "TestPolyStreamStrictMalformedAllFamilies",
+        "TestPolyStreamShortRecords",
+        "TestPolyStreamTruncatedArrays",
+        "TestPolyStreamLimitsStrictAndCompat",
+        "TestPolyStreamCompatDiagnosticsAndContinue",
+        "TestPolyPlaybackMalformedHasNoSideEffects",
+        "TestPolyBezierAbsoluteRelativeAndPartialTail",
+        "TestPolyRenderBackendBezier",
+        "TestPolyRasterPolylineAndBezier"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "结构：严格模式校验固定头、Count/PolyCount 声明与 N×Points 数组边界、整数溢出及 MaxPoints；兼容模式对损坏记录生成诊断且不绘制。带符号 16-bit 点的相对延续 Bezier 曲线；16-bit 点按有符号解析。已实现并测试：数据点逐个传入后端，折线保持开放，多边形按有效画刷填充并创建画笔闭合环，多组彼此独立；PolyFillMode、16-bit 相对坐标、空对象和未引用点已有定向回放或渲染回归。相关测试提供合法回放、对象空值/笔刷/填充模式及后端输出证据。语义/测试仍标未审计：GDI 精确舍入/抗锯齿、Bezier 展平及像素级差异、组合路径与真实文件回归尚未完成独立规范审计；本批仅晋级结构状态，不代表协议 100%。"
     },
     {
       "id": "MS-EMF:record:89",
@@ -2468,24 +2653,41 @@
       "constant": "EMR_POLYLINETO16",
       "name": "EMR_POLYLINETO16",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.5.27 EMR_POLYLINETO16",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "poly.go",
+        "emf.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "poly_structure_test.go",
+        "poly_playback_test.go",
+        "poly_render_test.go",
+        "poly_raster_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestPolyRecordErrorUnknownAndShort",
+        "TestPolySimpleRecordErrorFamilies",
+        "TestPolyPolyRecordErrorFamilies",
+        "TestPolyStreamStrictMalformedAllFamilies",
+        "TestPolyStreamShortRecords",
+        "TestPolyStreamTruncatedArrays",
+        "TestPolyStreamLimitsStrictAndCompat",
+        "TestPolyStreamCompatDiagnosticsAndContinue",
+        "TestPolyPlaybackMalformedHasNoSideEffects",
+        "TestPolyLineToPlaybackAndPathRecording",
+        "TestPolyValidStreamAllFourteen",
+        "TestPolyRenderBackendPolyLineTo",
+        "TestPolyRasterRecordedPaths"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "结构：严格模式校验固定头、Count/PolyCount 声明与 N×Points 数组边界、整数溢出及 MaxPoints；兼容模式对损坏记录生成诊断且不绘制。带符号 16-bit 点的相对延续折线；16-bit 点按有符号解析。已实现并测试：数据点逐个传入后端，折线保持开放，多边形按有效画刷填充并创建画笔闭合环，多组彼此独立；PolyFillMode、16-bit 相对坐标、空对象和未引用点已有定向回放或渲染回归。TestPolyLineToPlaybackAndPathRecording、TestPolyRenderBackendPolyLineTo 及 Raster 记录路径测试提供回放和路径输出证据。语义/测试仍标未审计：GDI 精确舍入/抗锯齿、Bezier 展平及像素级差异、组合路径与真实文件回归尚未完成独立规范审计；本批仅晋级结构状态，不代表协议 100%。"
     },
     {
       "id": "MS-EMF:record:90",
@@ -2495,24 +2697,40 @@
       "constant": "EMR_POLYPOLYLINE16",
       "name": "EMR_POLYPOLYLINE16",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.5.31 EMR_POLYPOLYLINE16",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "poly.go",
+        "emf.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "poly_structure_test.go",
+        "poly_playback_test.go",
+        "poly_render_test.go",
+        "poly_raster_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestPolyRecordErrorUnknownAndShort",
+        "TestPolySimpleRecordErrorFamilies",
+        "TestPolyPolyRecordErrorFamilies",
+        "TestPolyStreamStrictMalformedAllFamilies",
+        "TestPolyStreamShortRecords",
+        "TestPolyStreamTruncatedArrays",
+        "TestPolyStreamLimitsStrictAndCompat",
+        "TestPolyStreamCompatDiagnosticsAndContinue",
+        "TestPolyPlaybackMalformedHasNoSideEffects",
+        "TestPolyPolyGroupsTailAndEmpty",
+        "TestPolyValidStreamAllFourteen",
+        "TestPolyRenderBackendPolyPolyGroups"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "结构：严格模式校验固定头、Count/PolyCount 声明与 N×Points 数组边界、整数溢出及 MaxPoints；兼容模式对损坏记录生成诊断且不绘制。带符号 16-bit 点的多组开放折线；16-bit 点按有符号解析。严格模式逐组校验计数至少为 2（采用 GDI 每组至少两点策略，与规范措辞的差异仍待审计），并先验证全部计数再绘制，忽略未引用尾点；空组不绘制。已实现并测试：数据点逐个传入后端，折线保持开放，多边形按有效画刷填充并创建画笔闭合环，多组彼此独立；PolyFillMode、16-bit 相对坐标、空对象和未引用点已有定向回放或渲染回归。TestPolyPolyGroupsTailAndEmpty、TestPolyEmitPolyPolygonsDefensive 及 RenderBackend/Raster 测试提供对应回放与后端证据。语义/测试仍标未审计：GDI 精确舍入/抗锯齿、Bezier 展平及像素级差异、组合路径与真实文件回归尚未完成独立规范审计；本批仅晋级结构状态，不代表协议 100%。"
     },
     {
       "id": "MS-EMF:record:91",
@@ -2522,24 +2740,41 @@
       "constant": "EMR_POLYPOLYGON16",
       "name": "EMR_POLYPOLYGON16",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.5.29 EMR_POLYPOLYGON16",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "poly.go",
+        "emf.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "poly_structure_test.go",
+        "poly_playback_test.go",
+        "poly_render_test.go",
+        "poly_raster_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestPolyRecordErrorUnknownAndShort",
+        "TestPolySimpleRecordErrorFamilies",
+        "TestPolyPolyRecordErrorFamilies",
+        "TestPolyStreamStrictMalformedAllFamilies",
+        "TestPolyStreamShortRecords",
+        "TestPolyStreamTruncatedArrays",
+        "TestPolyStreamLimitsStrictAndCompat",
+        "TestPolyStreamCompatDiagnosticsAndContinue",
+        "TestPolyPlaybackMalformedHasNoSideEffects",
+        "TestPolyPolyGroupsTailAndEmpty",
+        "TestPolyEmitPolyPolygonsDefensive",
+        "TestPolyRenderBackendPolyPolyGroups",
+        "TestPolyRasterPolyPolyGroupsAndTail"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "结构：严格模式校验固定头、Count/PolyCount 声明与 N×Points 数组边界、整数溢出及 MaxPoints；兼容模式对损坏记录生成诊断且不绘制。带符号 16-bit 点的多组多边形；16-bit 点按有符号解析。严格模式逐组校验计数至少为 2（采用 GDI 每组至少两点策略，与规范措辞的差异仍待审计），并先验证全部计数再绘制，忽略未引用尾点；空组不绘制。已实现并测试：数据点逐个传入后端，折线保持开放，多边形按有效画刷填充并创建画笔闭合环，多组彼此独立；PolyFillMode、16-bit 相对坐标、空对象和未引用点已有定向回放或渲染回归。TestPolyPolyGroupsTailAndEmpty、TestPolyEmitPolyPolygonsDefensive 及 RenderBackend/Raster 测试提供对应回放与后端证据。语义/测试仍标未审计：GDI 精确舍入/抗锯齿、Bezier 展平及像素级差异、组合路径与真实文件回归尚未完成独立规范审计；本批仅晋级结构状态，不代表协议 100%。"
     },
     {
       "id": "MS-EMF:record:92",

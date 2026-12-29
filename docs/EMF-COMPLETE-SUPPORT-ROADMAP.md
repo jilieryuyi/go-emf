@@ -335,7 +335,7 @@
 - [ ] 生成独立统计：结构覆盖率、语义覆盖率、记录级测试覆盖率、对象/枚举约束覆盖率；总览只展示各分项，不用简单平均掩盖短板。
 - [ ] 状态只能由证据晋级：`未审计 → 结构完成 → 语义完成 → 测试完成`；规范 no-op 必须有章节依据和无副作用测试；Unsupported 必须在严格模式可观测。
 
-**已落地（N1-A 未完成）：** `docs/protocol-coverage.json` 已登记全部 119 项 EMR RecordType、58 项 EMF+ RecordType、10 项 EMF+ ObjectType、24 项 EMF+ 对象数据子类型，以及当前源码中识别的 197 项枚举/标志位（MS-EMF 83 项〔新增 ArcDirection 2 项〕、MS-EMFPLUS 114 项）；合计 408 条清单。`go test -run '^TestProtocolCoverageLedger$' -v` 输出按协议、类别、domain 分组的结构/语义/测试计数；测试会从 Go AST 解析源码常量（含 `iota`、别名和组合表达式）并与清单双向对账，按适用类别检查唯一值、规范基线、状态晋级规则及实现/测试文件和测试函数链接。新增各项仍标记为“未审计”；枚举/标志位尚未逐域对照规范以证明清单完整（MS-EMF 的 GDI 值章节交叉引用也仍待确认），因此 `pendingKinds` 保留这两类、`inventoryComplete` 保持 `false`，不得计算或宣称协议总百分比。
+**已落地（N1-A 未完成）：** `docs/protocol-coverage.json` 已登记全部 119 项 EMR RecordType、58 项 EMF+ RecordType、10 项 EMF+ ObjectType、24 项 EMF+ 对象数据子类型，以及当前源码中识别的 197 项枚举/标志位（MS-EMF 83 项〔新增 ArcDirection 2 项〕、MS-EMFPLUS 114 项）；合计 408 条清单。`go test -run '^TestProtocolCoverageLedger$' -v` 输出按协议、类别、domain 分组的结构/语义/测试计数；测试会从 Go AST 解析源码常量（含 `iota`、别名和组合表达式）并与清单双向对账，按适用类别检查唯一值、规范基线、状态晋级规则及实现/测试文件和测试函数链接。现已有 20 条 MS-EMF 记录（POLYDRAW 两种、弧族六条、多几何族 14 条）凭结构校验、实现/测试链接和定向证据标记为“结构完成”；其语义/测试状态仍为“未审计”，其余记录及源常量保持“未审计”。枚举/标志位尚未逐域对照规范以证明清单完整（MS-EMF 的 GDI 值章节交叉引用也仍待确认），因此 `pendingKinds` 保留这两类、`inventoryComplete` 保持 `false`，不得计算或宣称协议总百分比。
 
 **N1-B：完成 EMR 文件结构与记录流审计（P1 收口）**
 - [ ] 按 MS-EMF §2.3 的记录类别逐项核对全部记录的固定字段、可变字段、字段偏移、长度、对齐、保留字段、合法截断/尾随数据规则。
@@ -363,7 +363,7 @@
 
 ## 5. EMR 记录覆盖矩阵
 
-本矩阵先按规范记录类别列出当前代码常量对应的已知记录。它是审计工作表；P0 阶段必须逐条对照选定版本的 MS-EMF 枚举，补齐章节、字段长度、语义和测试链接。全局状态在机器可核验清单建立前仍为“待逐项审计”，不得推断为已支持；POLYDRAW 两种变体及本批六条弧记录已补齐执行语义和台账结构证据，但语义/测试状态仍按保守口径保留“未审计”（见第 11 节日志与台账 notes），不代表完整规范审计完成。EMF+ 对象/绘制语义由第 6 节单独维护。
+本矩阵先按规范记录类别列出当前代码常量对应的已知记录。它是审计工作表；P0 阶段必须逐条对照选定版本的 MS-EMF 枚举，补齐章节、字段长度、语义和测试链接。全局状态在机器可核验清单建立前仍为“待逐项审计”，不得推断为已支持；POLYDRAW 两种变体、弧族六条记录及多几何族 14 条记录已补齐执行语义和台账结构证据，但语义/测试状态仍按保守口径保留“未审计”（见第 11 节日志与台账 notes），不代表完整规范审计完成。EMF+ 对象/绘制语义由第 6 节单独维护。
 
 状态定义：
 - `未审计`：尚未基于规范与代码/测试完成逐项核验。
@@ -461,23 +461,25 @@
 
 | 记录 | 类型 | 主要工作 |
 |---|---:|---|
-| EMR_POLYBEZIER | 2 | Bezier |
-| EMR_POLYGON | 3 | 多边形 |
-| EMR_POLYLINE | 4 | 折线 |
-| EMR_POLYBEZIERTO | 5 | 延续 Bezier |
-| EMR_POLYLINETO | 6 | 延续折线 |
-| EMR_POLYPOLYLINE | 7 | 多组折线 |
-| EMR_POLYPOLYGON | 8 | 多组多边形 |
-| EMR_POLYDRAW | 56 | 点类型混合绘制（MOVETO/LINETO/BEZIERTO/CLOSEFIGURE；本批补齐执行语义） |
-| EMR_POLYBEZIER16 | 85 | 16-bit Bezier |
-| EMR_POLYGON16 | 86 | 16-bit 多边形 |
-| EMR_POLYLINE16 | 87 | 16-bit 折线 |
-| EMR_POLYBEZIERTO16 | 88 | 16-bit 延续 Bezier |
-| EMR_POLYLINETO16 | 89 | 16-bit 延续折线 |
-| EMR_POLYPOLYLINE16 | 90 | 16-bit 多组折线 |
-| EMR_POLYPOLYGON16 | 91 | 16-bit 多组多边形 |
-| EMR_POLYDRAW16 | 92 | 16-bit 混合绘制 |
+| EMR_POLYBEZIER | 2 | Bezier；结构校验/回放/后端证据已登记，语义/测试未审计 |
+| EMR_POLYGON | 3 | 多边形；结构校验/回放/后端证据已登记，语义/测试未审计 |
+| EMR_POLYLINE | 4 | 折线；结构校验/回放/后端证据已登记，语义/测试未审计 |
+| EMR_POLYBEZIERTO | 5 | 延续 Bezier；结构校验/回放/后端证据已登记，语义/测试未审计 |
+| EMR_POLYLINETO | 6 | 延续折线；结构校验/回放/后端证据已登记，语义/测试未审计 |
+| EMR_POLYPOLYLINE | 7 | 多组折线；结构校验/回放/后端证据已登记，语义/测试未审计 |
+| EMR_POLYPOLYGON | 8 | 多组多边形；结构校验/回放/后端证据已登记，语义/测试未审计 |
+| EMR_POLYDRAW | 56 | 点类型混合绘制（MOVETO/LINETO/BEZIERTO/CLOSEFIGURE；前批补齐执行语义） |
+| EMR_POLYBEZIER16 | 85 | 16-bit Bezier；结构校验/回放/后端证据已登记，语义/测试未审计 |
+| EMR_POLYGON16 | 86 | 16-bit 多边形；结构校验/回放/后端证据已登记，语义/测试未审计 |
+| EMR_POLYLINE16 | 87 | 16-bit 折线；结构校验/回放/后端证据已登记，语义/测试未审计 |
+| EMR_POLYBEZIERTO16 | 88 | 16-bit 延续 Bezier；结构校验/回放/后端证据已登记，语义/测试未审计 |
+| EMR_POLYLINETO16 | 89 | 16-bit 延续折线；结构校验/回放/后端证据已登记，语义/测试未审计 |
+| EMR_POLYPOLYLINE16 | 90 | 16-bit 多组折线；结构校验/回放/后端证据已登记，语义/测试未审计 |
+| EMR_POLYPOLYGON16 | 91 | 16-bit 多组多边形；结构校验/回放/后端证据已登记，语义/测试未审计 |
+| EMR_POLYDRAW16 | 92 | 16-bit 混合绘制（前批补齐执行语义） |
 | EMR_SETPIXELV | 15 | 单像素 |
+
+**多几何族本批证据与边界：** 上述 14 条记录（POLYBEZIER/POLYGON/POLYLINE、POLYBEZIERTO/POLYLINETO、POLYPOLYLINE/POLYPOLYGON 及对应 16-bit 变体）现已补齐固定头、Count/PolyCount 与数组边界、整数溢出及 MaxPoints 校验；严格模式失败返回带记录定位的 `ParseError` 且不产生绘制，兼容模式对畸形记录生成诊断并跳过。合法流支持 32/16-bit、相对/累计坐标与负的 16-bit 坐标、开放折线、多边形画刷填充/画笔闭合环、多组独立绘制和未引用尾点不绘制；Path 记录回放及 `RasterDevice` 的填充模式/像素近似已有定向测试。**边界：** 多组校验采用 GDI 每组至少两点的策略，与 MS-EMF 多组记录措辞的差异仍待逐章审计；32-bit `POLYBEZIERTO` 的非完整三控制点尾部按规范裁剪且不推进当前位置。Bezier 展平、像素舍入和抗锯齿属于实现近似，尚未与精确 GDI/亚像素行为做差分；本条目不把自测或 Go 语句覆盖率当作语义/测试完成的独立审计。
 
 ### 5.4 画笔、画刷、字体、调色板对象
 
@@ -662,6 +664,7 @@ TextureBrush、LinearGradient 与 PathGradient 回放现已覆盖 Tile、TileFli
 | 2026-12-29 | P0/N1-A：登记源码枚举与标志位 | 新增 195 项 EMF/EMF+ 枚举与标志位，按 domain 独立登记；常量校验支持 `iota`、别名、位运算及组合掩码；允许枚举别名和跨 domain 重复值，并新增表达式计算/清单完成态测试；所有新增条目仍为“未审计” | 定向清单与表达式测试 PASS；各 domain 结构/语义/测试均为 0；`go test ./... -count=1 -cover` PASS（99.9% Go 语句覆盖率）；race、vet、`git diff --check` PASS | 待提交 | 仅纳入当前源码中识别的常量域，尚未按 MS-EMF/MS-EMFPLUS 逐域核对规范完整性；`pendingKinds` 保留 `enumeration`、`flag`，不报告协议百分比 |
 
 | 2026-12-29 | P3：Arc 族（EMR_ARC/CHORD/PIE/ARCTO/ANGLEARC/SETARCDIRECTION） | 按 MS-EMF 18.0 §2.3.5.1/§2.3.5.2/§2.3.5.3/§2.3.5.4/§2.3.5.15/§2.3.11.9 与 Windows GDI 实测补齐：AD_COUNTERCLOCKWISE/AD_CLOCKWISE 枚举与 DC 默认、Save/Restore；SETARCDIRECTION 严格/兼容非法值与截断诊断；ARC/CHORD/PIE 严格长度与仅描边/填充语义；ARCTO 归一点、非路径 current 连线、路径内追加不破坏 figure、current 更新为实际终点；ANGLEARC uint32 半径/float32 角度、正负扫掠、>360° 多圈、零扫掠、路径内连线及极值饱和防 panic；Raster pie/chord 闭合描边与空笔刷/极端输入防护；RenderBackend 弧填充/描边遵循 PolyFillMode evenOdd。新增 arc_playback_test.go、arc_raster_test.go、arc_render_test.go；台账登记两枚 ArcDirection 枚举（408 条）并修正六条弧记录真实章节/实现/测试链接 | `go test ./... -count=1` PASS；`go test ./... -count=1 -cover` PASS（Go 语句覆盖率 99.9%，非协议覆盖率）；`go test ./... -race -count=1` PASS；`go vet ./...` PASS；`git diff --check` PASS；`go test ./... -run '^TestProtocolCoverageLedger$' -v` PASS（MS-EMF 记录结构 6/119，其余源常量均为 0，弧族记录语义/测试保守保留未审计） | 待提交 | 仍未完成：GraphicsMode 弧 MUST（EMR_SETGRAPHICSMODE 尚无记录常量）、SETARCDIRECTION 对 ELLIPSE/RECTANGLE/ROUNDRECT 的采样/填充接入、ERASE 等方向相关记录、精确 GDI/亚像素差分及真实文件回归；不得宣称协议 100% |
+| 2026-12-29 | P3：多几何族 14 条记录（POLYBEZIER/POLYGON/POLYLINE、POLYBEZIERTO/POLYLINETO、POLYPOLYLINE/POLYPOLYGON 及 16-bit 变体） | 新增 `poly.go` 结构验证并在扫描/解析/回放接入严格与兼容模式：校验固定头、声明计数、数组截断/越界、整数溢出及 `MaxPoints`，严格模式零绘制，兼容模式逐条诊断后继续；回放覆盖 32/16-bit 有符号点、Polygon 填充与闭合描边、开放折线与多组独立绘制、未引用尾点和空组 no-op；实现 16-bit 相对坐标和路径记录；32-bit `POLYBEZIERTO` 按规范裁剪不完整尾组且不推进当前位置；新增 `poly_structure_test.go`、`poly_playback_test.go`、`poly_render_test.go`、`poly_raster_test.go`，覆盖畸形流/兼容诊断/零副作用、合法回放、`RenderBackend` 路径请求、SVG、`RenderToImage` 和 `RasterDevice` 像素/填充模式/记录路径；台账更新 14 条真实章节、实现/测试链接及证据，仅将结构状态晋级“结构完成” | 定向 Poly 结构/回放/后端/光栅测试 PASS；`go test ./... -count=1` PASS；`go test ./... -count=1 -cover` PASS（Go 语句覆盖率 99.9%，非协议覆盖率）；`go test ./... -race -count=1` PASS；`go vet ./...` PASS；`git -c core.whitespace=cr-at-eol diff --check` PASS；`go test . -run '^TestProtocolCoverageLedger$' -v -count=1` PASS（MS-EMF 记录结构 20/119，语义 0/119，测试 0/119；其余源常量的结构/语义/测试均为 0） | 待提交 | 语义/测试仍保留“未审计”：多组记录采用 GDI 每组至少两点策略，与规范措辞的差异仍待审计；`POLYBEZIERTO` 尾部裁剪、Bezier 展平和扫描转换/像素舍入未做精确 GDI/抗锯齿或真实文件差分；其他记录/枚举域及 EMF+ 独立对象覆盖仍未完成，不得宣称协议 100% |
 后续批次必须更新本表，并同步更新第 5、6 节覆盖矩阵。不得仅因代码中出现 case 就把记录状态标为完成。
 
 ## 12. 参考规范

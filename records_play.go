@@ -298,23 +298,23 @@ func (e *EMF) playRecord(typ uint32, rec []byte) error {
 	case EMR_ANGLEARC:
 		return e.playAngleArc(rec)
 	case EMR_POLYGON:
-		e.playPolyL(rec, true)
+		return e.playPolyL(rec, true)
 	case EMR_POLYLINE:
-		e.playPolyL(rec, false)
+		return e.playPolyL(rec, false)
 	case EMR_POLYBEZIER:
-		e.playPolyBezierL(rec, false)
+		return e.playPolyBezierL(rec, false)
 	case EMR_POLYBEZIERTO:
-		e.playPolyBezierL(rec, true)
+		return e.playPolyBezierL(rec, true)
 	case EMR_POLYLINETO:
-		e.playPolyLineToL(rec)
+		return e.playPolyLineToL(rec)
 	case EMR_POLYPOLYGON:
-		e.playPolyPolyL(rec, true)
+		return e.playPolyPolyL(rec, true)
 	case EMR_POLYPOLYLINE:
-		e.playPolyPolyL(rec, false)
+		return e.playPolyPolyL(rec, false)
 	case EMR_POLYGON16, EMR_POLYLINE16, EMR_POLYBEZIER16, EMR_POLYBEZIERTO16, EMR_POLYLINETO16:
-		e.playPoly16(rec, typ)
+		return e.playPoly16(rec, typ)
 	case EMR_POLYPOLYGON16, EMR_POLYPOLYLINE16:
-		e.playPolyPoly16(rec, typ == EMR_POLYPOLYGON16)
+		return e.playPolyPoly16(rec, typ == EMR_POLYPOLYGON16)
 	case EMR_POLYDRAW:
 		return e.playPolyDraw(rec, false)
 	case EMR_POLYDRAW16:
@@ -942,29 +942,31 @@ func sampleAngleArc(c PointL, radius uint32, startDeg, sweepDeg float64) []Point
 	return out
 }
 
-func (e *EMF) playPolyBezierL(rec []byte, relative bool) {
-	if len(rec) < 28 {
-		return
+func (e *EMF) playPolyBezierL(rec []byte, relative bool) error {
+	typ := uint32(EMR_POLYBEZIER)
+	if relative {
+		typ = EMR_POLYBEZIERTO
+	}
+	if ok, err := e.checkPolyRecord(typ, rec); !ok {
+		return err
 	}
 	n := uint64(binary.LittleEndian.Uint32(rec[24:28]))
-	const base = uint64(28)
-	if n < 4 || n > uint64(e.opts.Limits.normalized().MaxPoints) || base+n*8 > uint64(len(rec)) {
-		return
+	if relative {
+		// MS-EMF ignores trailing points on EMR_POLYBEZIERTO. Drop any partial
+		// group so that it neither changes the endpoint nor reaches the device.
+		n -= (n - 3) % 3
 	}
-	pts := readPointsL(rec, int(base), int(n))
+	pts := readPointsL(rec, 28, int(n))
 	e.playBezierPts(pts, relative)
+	return nil
 }
 
-func (e *EMF) playPolyLineToL(rec []byte) {
-	if len(rec) < 28 {
-		return
+func (e *EMF) playPolyLineToL(rec []byte) error {
+	if ok, err := e.checkPolyRecord(EMR_POLYLINETO, rec); !ok {
+		return err
 	}
 	n := uint64(binary.LittleEndian.Uint32(rec[24:28]))
-	const base = uint64(28)
-	if n < 1 || n > uint64(e.opts.Limits.normalized().MaxPoints) || base+n*8 > uint64(len(rec)) {
-		return
-	}
-	pts := readPointsL(rec, int(base), int(n))
+	pts := readPointsL(rec, 28, int(n))
 	if e.dc.inPath {
 		for _, p := range pts {
 			e.dc.path.lineTo(p)
@@ -976,19 +978,21 @@ func (e *EMF) playPolyLineToL(rec []byte) {
 		e.dev.strokePolyline(line)
 	}
 	e.dc.current = pts[len(pts)-1]
+	return nil
 }
 
-func (e *EMF) playPolyL(rec []byte, fill bool) {
-	if len(rec) < 28 {
-		return
+func (e *EMF) playPolyL(rec []byte, fill bool) error {
+	typ := uint32(EMR_POLYLINE)
+	if fill {
+		typ = EMR_POLYGON
+	}
+	if ok, err := e.checkPolyRecord(typ, rec); !ok {
+		return err
 	}
 	n := uint64(binary.LittleEndian.Uint32(rec[24:28]))
-	const base = uint64(28)
-	if n > uint64(e.opts.Limits.normalized().MaxPoints) || base+n*8 > uint64(len(rec)) {
-		return
-	}
-	pts := readPointsL(rec, int(base), int(n))
+	pts := readPointsL(rec, 28, int(n))
 	e.emitPolygon(pts, fill)
+	return nil
 }
 
 func (e *EMF) emitPolygon(pts []PointL, fill bool) {
@@ -1005,50 +1009,50 @@ func (e *EMF) emitPolygon(pts []PointL, fill bool) {
 	}
 }
 
-func (e *EMF) playPolyPolyL(rec []byte, fill bool) {
-	if len(rec) < 32 {
-		return
+func (e *EMF) playPolyPolyL(rec []byte, fill bool) error {
+	typ := uint32(EMR_POLYPOLYLINE)
+	if fill {
+		typ = EMR_POLYPOLYGON
 	}
-	lim := uint64(e.opts.Limits.normalized().MaxPoints)
-	nPolys := uint64(binary.LittleEndian.Uint32(rec[24:28]))
+	if ok, err := e.checkPolyRecord(typ, rec); !ok {
+		return err
+	}
+	nGroups := uint64(binary.LittleEndian.Uint32(rec[24:28]))
 	nPts := uint64(binary.LittleEndian.Uint32(rec[28:32]))
-	if nPolys > lim || nPts > lim {
-		return
-	}
-	off := 32 + nPolys*4
-	if off < 32 || off+nPts*8 < off || off+nPts*8 > uint64(len(rec)) {
-		return
-	}
-	counts := make([]int, int(nPolys))
-	for i := uint64(0); i < nPolys; i++ {
-		counts[int(i)] = int(binary.LittleEndian.Uint32(rec[32+i*4:]))
+	off := 32 + nGroups*4
+	counts := make([]int, int(nGroups))
+	for i := range counts {
+		counts[i] = int(binary.LittleEndian.Uint32(rec[32+i*4:]))
 	}
 	all := readPointsL(rec, int(off), int(nPts))
 	e.emitPolyPolygons(counts, all, fill)
+	return nil
 }
 
+// emitPolyPolygons draws only after checking every group, so malformed counts
+// cannot leave a partially drawn prefix on the device.
 func (e *EMF) emitPolyPolygons(counts []int, all []PointL, fill bool) {
 	idx := uint64(0)
 	total := uint64(len(all))
 	for _, c := range counts {
-		if c < 0 || uint64(c) > total-idx {
-			break
+		if c < 2 || uint64(c) > total-idx {
+			return
 		}
+		idx += uint64(c)
+	}
+	idx = 0
+	for _, c := range counts {
 		e.emitPolygon(all[idx:idx+uint64(c)], fill)
 		idx += uint64(c)
 	}
 }
 
-func (e *EMF) playPoly16(rec []byte, typ uint32) {
-	if len(rec) < 28 {
-		return
+func (e *EMF) playPoly16(rec []byte, typ uint32) error {
+	if ok, err := e.checkPolyRecord(typ, rec); !ok {
+		return err
 	}
 	n := uint64(binary.LittleEndian.Uint32(rec[24:28]))
-	const base = uint64(28)
-	if n > uint64(e.opts.Limits.normalized().MaxPoints) || base+n*4 > uint64(len(rec)) {
-		return
-	}
-	pts := readPoints16(rec, int(base), int(n))
+	pts := readPoints16(rec, 28, int(n))
 	switch typ {
 	case EMR_POLYBEZIERTO16:
 		e.playBezierPts(pts, true)
@@ -1059,18 +1063,17 @@ func (e *EMF) playPoly16(rec []byte, typ uint32) {
 			for _, p := range pts {
 				e.dc.path.lineTo(p)
 			}
-		} else if len(pts) > 0 {
+		} else {
 			line := append([]PointL{e.dc.current}, pts...)
 			e.dev.strokePolyline(line)
 		}
-		if len(pts) > 0 {
-			e.dc.current = pts[len(pts)-1]
-		}
+		e.dc.current = pts[len(pts)-1]
 	case EMR_POLYGON16:
 		e.emitPolygon(pts, true)
 	default:
 		e.dev.strokePolyline(pts)
 	}
+	return nil
 }
 
 func (e *EMF) playBezierPts(pts []PointL, relative bool) {
@@ -1097,26 +1100,24 @@ func (e *EMF) playBezierPts(pts []PointL, relative bool) {
 	e.dc.current = pts[len(pts)-1]
 }
 
-func (e *EMF) playPolyPoly16(rec []byte, fill bool) {
-	if len(rec) < 32 {
-		return
+func (e *EMF) playPolyPoly16(rec []byte, fill bool) error {
+	typ := uint32(EMR_POLYPOLYLINE16)
+	if fill {
+		typ = EMR_POLYPOLYGON16
 	}
-	lim := uint64(e.opts.Limits.normalized().MaxPoints)
-	nPolys := uint64(binary.LittleEndian.Uint32(rec[24:28]))
+	if ok, err := e.checkPolyRecord(typ, rec); !ok {
+		return err
+	}
+	nGroups := uint64(binary.LittleEndian.Uint32(rec[24:28]))
 	nPts := uint64(binary.LittleEndian.Uint32(rec[28:32]))
-	if nPolys > lim || nPts > lim {
-		return
-	}
-	off := 32 + nPolys*4
-	if off < 32 || off+nPts*4 < off || off+nPts*4 > uint64(len(rec)) {
-		return
-	}
-	counts := make([]int, int(nPolys))
-	for i := uint64(0); i < nPolys; i++ {
-		counts[int(i)] = int(binary.LittleEndian.Uint32(rec[32+i*4:]))
+	off := 32 + nGroups*4
+	counts := make([]int, int(nGroups))
+	for i := range counts {
+		counts[i] = int(binary.LittleEndian.Uint32(rec[32+i*4:]))
 	}
 	all := readPoints16(rec, int(off), int(nPts))
 	e.emitPolyPolygons(counts, all, fill)
+	return nil
 }
 
 func (e *EMF) playPolyDraw(rec []byte, short bool) error {

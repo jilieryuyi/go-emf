@@ -31,6 +31,19 @@ func newPosHarness() (*EMF, *posDevice) {
 	return e, pd
 }
 
+// polyErrs collects playback validation errors for fixtures with deliberately
+// short or malformed records; valid-record regressions still assert nil below.
+type polyErrs []error
+
+func (p *polyErrs) add(err error) { *p = append(*p, err) }
+
+func (p polyErrs) want(t *testing.T, n int) {
+	t.Helper()
+	if len(p) != n {
+		t.Fatalf("got %d rejected poly records, want %d: %v", len(p), n, p)
+	}
+}
+
 // ---------- record builders ----------
 
 // polyRec builds a POLY* record: 16-byte fixed part, count at body[16:20], points after.
@@ -100,34 +113,37 @@ func dibBitmapRec(prefixLen int) []byte {
 
 func TestPlayPolyBezierL(t *testing.T) {
 	e := playHarness(ParseOptions{Strict: true})
+	var bad polyErrs
 
-	// Too short.
-	e.playPolyBezierL(nil, false)
-	// Count below 4 must be rejected.
-	e.playPolyBezierL(polyRec(EMR_POLYBEZIER, PointL{0, 0}, PointL{1, 1}, PointL{2, 2}), false)
-	if len(e.dev.(*recDevice).beziers) != 0 {
-		t.Fatal("short bezier stroked")
-	}
+	// Too short and a count below the first complete curve.
+	bad.add(e.playPolyBezierL(nil, false))
+	bad.add(e.playPolyBezierL(polyRec(EMR_POLYBEZIER, PointL{0, 0}, PointL{1, 1}, PointL{2, 2}), false))
 	// Count exceeding payload is rejected.
 	rec := rawRec(EMR_POLYBEZIER, bCat(make([]byte, 16), bU32(50), ptsL(PointL{0, 0}, PointL{1, 1}, PointL{2, 2}, PointL{3, 3})))
-	e.playPolyBezierL(rec, false)
+	bad.add(e.playPolyBezierL(rec, false))
+	bad.want(t, 3)
 	if len(e.dev.(*recDevice).beziers) != 0 {
-		t.Fatal("oversized count stroked")
+		t.Fatal("invalid bezier stroked")
 	}
 
 	dev := e.dev.(*recDevice)
 	pts := []PointL{{0, 0}, {10, 10}, {20, 10}, {30, 0}}
-	e.playPolyBezierL(polyRec(EMR_POLYBEZIER, pts...), false)
+	if err := e.playPolyBezierL(polyRec(EMR_POLYBEZIER, pts...), false); err != nil {
+		t.Fatalf("absolute bezier: %v", err)
+	}
 	if len(dev.beziers) != 1 || len(dev.beziers[0]) != 4 {
 		t.Fatalf("beziers=%v", dev.beziers)
 	}
 	if e.dc.current != pts[len(pts)-1] {
 		t.Fatalf("current=%v", e.dc.current)
 	}
-	// Relative variant prepends the current point (5 points total for a 4-point list).
+	// Relative variant prepends the current point (four points total for one
+	// complete three-point EMR_POLYBEZIERTO curve).
 	e.dc.current = PointL{5, 5}
-	e.playPolyBezierL(polyRec(EMR_POLYBEZIERTO, pts...), true)
-	if len(dev.beziers) != 2 || len(dev.beziers[1]) != 5 {
+	if err := e.playPolyBezierL(polyRec(EMR_POLYBEZIERTO, pts[1:]...), true); err != nil {
+		t.Fatalf("relative beziers=%v", dev.beziers)
+	}
+	if len(dev.beziers) != 2 || len(dev.beziers[1]) != 4 || dev.beziers[1][0] != (PointL{5, 5}) {
 		t.Fatalf("relative beziers=%v", dev.beziers)
 	}
 }
@@ -187,18 +203,22 @@ func TestPlayBezierPtsBranches(t *testing.T) {
 func TestPlayPolyLineToL(t *testing.T) {
 	e := playHarness(ParseOptions{Strict: true})
 	dev := e.dev.(*recDevice)
+	var bad polyErrs
 
-	e.playPolyLineToL(nil)
+	bad.add(e.playPolyLineToL(nil))
 	// Count 0 rejected.
-	e.playPolyLineToL(rawRec(EMR_POLYLINETO, bCat(make([]byte, 16), bU32(0))))
+	bad.add(e.playPolyLineToL(rawRec(EMR_POLYLINETO, bCat(make([]byte, 16), bU32(0)))))
 	// Oversized count rejected.
-	e.playPolyLineToL(rawRec(EMR_POLYLINETO, bCat(make([]byte, 16), bU32(99), ptsL(PointL{1, 1}))))
+	bad.add(e.playPolyLineToL(rawRec(EMR_POLYLINETO, bCat(make([]byte, 16), bU32(99), ptsL(PointL{1, 1})))))
+	bad.want(t, 3)
 	if len(dev.strokes) != 0 {
 		t.Fatalf("invalid polylineto stroked: %v", dev.strokes)
 	}
 
 	e.dc.current = PointL{0, 0}
-	e.playPolyLineToL(polyRec(EMR_POLYLINETO, PointL{10, 0}, PointL{10, 10}))
+	if err := e.playPolyLineToL(polyRec(EMR_POLYLINETO, PointL{10, 0}, PointL{10, 10})); err != nil {
+		t.Fatalf("polylineto: %v", err)
+	}
 	if len(dev.strokes) != 1 || len(dev.strokes[0]) != 3 {
 		t.Fatalf("polylineto strokes=%v", dev.strokes)
 	}
@@ -209,7 +229,9 @@ func TestPlayPolyLineToL(t *testing.T) {
 	// In-path appends to the path and does not stroke.
 	e.dc.inPath = true
 	e.dc.path.reset()
-	e.playPolyLineToL(polyRec(EMR_POLYLINETO, PointL{20, 20}, PointL{30, 30}))
+	if err := e.playPolyLineToL(polyRec(EMR_POLYLINETO, PointL{20, 20}, PointL{30, 30})); err != nil {
+		t.Fatalf("in-path polylineto: %v", err)
+	}
 	if len(dev.strokes) != 1 {
 		t.Fatal("in-path polylineto stroked")
 	}
@@ -224,17 +246,23 @@ func TestPlayPolyLineToL(t *testing.T) {
 func TestPlayPolyLFillsAndStrokes(t *testing.T) {
 	e := playHarness(ParseOptions{Strict: true})
 	dev := e.dev.(*recDevice)
+	var bad polyErrs
 
-	e.playPolyL(nil, true)
+	bad.add(e.playPolyL(nil, true))
 	// Oversized count rejected.
-	e.playPolyL(rawRec(EMR_POLYGON, bCat(make([]byte, 16), bU32(99), ptsL(PointL{1, 1}))), true)
+	bad.add(e.playPolyL(rawRec(EMR_POLYGON, bCat(make([]byte, 16), bU32(99), ptsL(PointL{1, 1}))), true))
+	// A polygon needs at least two vertices.
+	bad.add(e.playPolyL(polyRec(EMR_POLYGON, PointL{1, 1}), true))
+	bad.want(t, 3)
 	if len(dev.fills) != 0 || len(dev.strokes) != 0 {
 		t.Fatal("invalid polyL emitted output")
 	}
 
 	pts := []PointL{{0, 0}, {10, 0}, {10, 10}}
 	// Filled polygon with brush and pen: both fill and closed stroke.
-	e.playPolyL(polyRec(EMR_POLYGON, pts...), true)
+	if err := e.playPolyL(polyRec(EMR_POLYGON, pts...), true); err != nil {
+		t.Fatalf("filled polygon: %v", err)
+	}
 	if len(dev.fills) != 1 || len(dev.strokes) != 1 {
 		t.Fatalf("fill=%d stroke=%d", len(dev.fills), len(dev.strokes))
 	}
@@ -243,7 +271,9 @@ func TestPlayPolyLFillsAndStrokes(t *testing.T) {
 	}
 
 	// Polyline never fills.
-	e.playPolyL(polyRec(EMR_POLYLINE, pts...), false)
+	if err := e.playPolyL(polyRec(EMR_POLYLINE, pts...), false); err != nil {
+		t.Fatalf("polyline: %v", err)
+	}
 	if len(dev.fills) != 1 || len(dev.strokes) != 2 {
 		t.Fatalf("polyline fill=%d stroke=%d", len(dev.fills), len(dev.strokes))
 	}
@@ -251,77 +281,112 @@ func TestPlayPolyLFillsAndStrokes(t *testing.T) {
 	// Null brush / null pen suppression.
 	e.dc.brush = stockBrush(5)
 	e.dc.pen = stockPen(8)
-	e.playPolyL(polyRec(EMR_POLYGON, pts...), true)
+	if err := e.playPolyL(polyRec(EMR_POLYGON, pts...), true); err != nil {
+		t.Fatalf("polygon with null objects: %v", err)
+	}
 	if len(dev.fills) != 1 || len(dev.strokes) != 2 {
 		t.Fatalf("null objects still drew: fill=%d stroke=%d", len(dev.fills), len(dev.strokes))
 	}
 
-	// Fill with pen but a single point must not produce a stroke ring.
+	// The recorder logs the fill request for a valid two-vertex polygon, and
+	// closes its stroke ring. This is dispatch evidence, not a real fill: the
+	// RenderBackend only fills polygons with at least three vertices.
 	e.dc.brush = stockBrush(0)
 	e.dc.pen = stockPen(7)
-	e.playPolyL(polyRec(EMR_POLYGON, PointL{1, 1}), true)
-	if len(dev.fills) != 2 || len(dev.strokes) != 2 {
-		t.Fatalf("single point fill=%d stroke=%d", len(dev.fills), len(dev.strokes))
+	if err := e.playPolyL(polyRec(EMR_POLYGON, PointL{1, 1}, PointL{5, 5}), true); err != nil {
+		t.Fatalf("two-vertex polygon: %v", err)
+	}
+	if len(dev.fills) != 2 || len(dev.strokes) != 3 {
+		t.Fatalf("two-vertex fill=%d stroke=%d", len(dev.fills), len(dev.strokes))
+	}
+	if got := dev.strokes[2]; len(got) != 3 || got[0] != (PointL{1, 1}) || got[1] != (PointL{5, 5}) || got[2] != got[0] {
+		t.Fatalf("two-vertex closed ring=%v", got)
 	}
 }
 
 func TestPlayPolyPolyL(t *testing.T) {
 	e := playHarness(ParseOptions{Strict: true})
 	dev := e.dev.(*recDevice)
+	var bad polyErrs
 
-	e.playPolyPolyL(nil, true)
+	bad.add(e.playPolyPolyL(nil, true))
 	// Offsets out of range.
-	e.playPolyPolyL(rawRec(EMR_POLYPOLYGON, bCat(make([]byte, 16), bU32(1), bU32(99), bU32(3), ptsL(PointL{1, 1}))), true)
+	bad.add(e.playPolyPolyL(rawRec(EMR_POLYPOLYGON, bCat(make([]byte, 16), bU32(1), bU32(99), bU32(3), ptsL(PointL{1, 1}))), true))
+	bad.want(t, 2)
 	if len(dev.fills) != 0 {
 		t.Fatal("invalid polypoly emitted")
 	}
 
 	tri := []PointL{{0, 0}, {10, 0}, {10, 10}}
 	pts := append(append([]PointL(nil), tri...), tri...)
-	e.playPolyPolyL(polyPolyRec(EMR_POLYPOLYGON, []int{3, 3}, false, pts...), true)
+	if err := e.playPolyPolyL(polyPolyRec(EMR_POLYPOLYGON, []int{3, 3}, false, pts...), true); err != nil {
+		t.Fatalf("polypolygon: %v", err)
+	}
 	if len(dev.fills) != 2 {
 		t.Fatalf("fills=%v", dev.fills)
 	}
-	// Second count overflows the point list: loop breaks after the first polygon.
+	// The second count overflows the point list. All members are validated
+	// first, so neither strict rejection nor compatibility skipping draws the
+	// otherwise valid first polygon.
+	badRec := polyPolyRec(EMR_POLYPOLYLINE, []int{3, 9}, false, pts...)
 	strokesBefore := len(dev.strokes)
-	e.playPolyPolyL(polyPolyRec(EMR_POLYPOLYLINE, []int{3, 9}, false, pts...), false)
-	if len(dev.strokes) != strokesBefore+1 {
-		t.Fatalf("strokes=%v", dev.strokes)
+	bad.add(e.playPolyPolyL(badRec, false))
+	bad.want(t, 3)
+	if len(dev.strokes) != strokesBefore {
+		t.Fatalf("rejected polypolyline emitted a prefix: strokes=%v", dev.strokes)
+	}
+	lax := playHarness(ParseOptions{Strict: false})
+	if err := lax.playRecord(EMR_POLYPOLYLINE, badRec); err != nil {
+		t.Fatalf("compat polypolyline: %v", err)
+	}
+	if len(lax.dev.(*recDevice).strokes) != 0 || len(lax.Diagnostics()) != 1 ||
+		lax.Diagnostics()[0].RecordType != EMR_POLYPOLYLINE || lax.Diagnostics()[0].Message != "EMR_POLYPOLYLINE group point counts exceed Count" {
+		t.Fatalf("compat polypolyline: strokes=%v diagnostics=%+v", lax.dev.(*recDevice).strokes, lax.Diagnostics())
 	}
 }
 
 func TestPlayPoly16Variants(t *testing.T) {
 	e := playHarness(ParseOptions{Strict: true})
 	dev := e.dev.(*recDevice)
+	var bad polyErrs
 
-	e.playPoly16(nil, EMR_POLYLINE16)
+	bad.add(e.playPoly16(nil, EMR_POLYLINE16))
 	// Out-of-range point array.
-	e.playPoly16(rawRec(EMR_POLYLINE16, bCat(make([]byte, 16), bU32(99), pts16(PointL{1, 1}))), EMR_POLYLINE16)
+	bad.add(e.playPoly16(rawRec(EMR_POLYLINE16, bCat(make([]byte, 16), bU32(99), pts16(PointL{1, 1}))), EMR_POLYLINE16))
+	bad.want(t, 2)
 	if len(dev.strokes) != 0 {
 		t.Fatal("invalid poly16 stroked")
 	}
 
 	curve := []PointL{{0, 0}, {10, 10}, {20, 10}, {30, 0}}
-	e.playPoly16(polyRec16(EMR_POLYBEZIER16, curve...), EMR_POLYBEZIER16)
+	if err := e.playPoly16(polyRec16(EMR_POLYBEZIER16, curve...), EMR_POLYBEZIER16); err != nil {
+		t.Fatalf("bezier16: %v", err)
+	}
 	if len(dev.beziers) != 1 {
 		t.Fatalf("bezier16=%v", dev.beziers)
 	}
-	// Relative bezier16.
+	// Relative bezier16 carries one complete three-point curve.
 	e.dc.current = PointL{2, 2}
-	e.playPoly16(polyRec16(EMR_POLYBEZIERTO16, curve...), EMR_POLYBEZIERTO16)
-	if len(dev.beziers) != 2 {
+	if err := e.playPoly16(polyRec16(EMR_POLYBEZIERTO16, curve[1:]...), EMR_POLYBEZIERTO16); err != nil {
+		t.Fatalf("bezierto16: %v", err)
+	}
+	if len(dev.beziers) != 2 || len(dev.beziers[1]) != 4 {
 		t.Fatalf("bezierto16=%v", dev.beziers)
 	}
 
 	// POLYGON16 fills (and also strokes the closed ring).
-	e.playPoly16(polyRec16(EMR_POLYGON16, curve[:3]...), EMR_POLYGON16)
+	if err := e.playPoly16(polyRec16(EMR_POLYGON16, curve[:3]...), EMR_POLYGON16); err != nil {
+		t.Fatalf("polygon16: %v", err)
+	}
 	if len(dev.fills) != 1 {
 		t.Fatalf("polygon16 fills=%v", dev.fills)
 	}
 
 	// POLYLINE16 default branch strokes.
 	strokesBefore := len(dev.strokes)
-	e.playPoly16(polyRec16(EMR_POLYLINE16, curve[:3]...), EMR_POLYLINE16)
+	if err := e.playPoly16(polyRec16(EMR_POLYLINE16, curve[:3]...), EMR_POLYLINE16); err != nil {
+		t.Fatalf("polyline16: %v", err)
+	}
 	if len(dev.strokes) != strokesBefore+1 {
 		t.Fatalf("polyline16 strokes=%v", dev.strokes)
 	}
@@ -329,25 +394,29 @@ func TestPlayPoly16Variants(t *testing.T) {
 	// POLYLINETO16 non-path strokes from the current point.
 	e.dc.current = PointL{1, 1}
 	strokesBefore = len(dev.strokes)
-	e.playPoly16(polyRec16(EMR_POLYLINETO16, PointL{5, 5}, PointL{9, 9}), EMR_POLYLINETO16)
+	if err := e.playPoly16(polyRec16(EMR_POLYLINETO16, PointL{5, 5}, PointL{9, 9}), EMR_POLYLINETO16); err != nil {
+		t.Fatalf("polylineto16: %v", err)
+	}
 	if len(dev.strokes) != strokesBefore+1 {
 		t.Fatalf("polylineto16 strokes=%v", dev.strokes)
 	}
 	if e.dc.current != (PointL{9, 9}) {
 		t.Fatalf("polylineto16 current=%v", e.dc.current)
 	}
-	// Empty POLYLINETO16 leaves current untouched.
-	e.dc.current = PointL{3, 3}
-	e.playPoly16(polyRec16(EMR_POLYLINETO16), EMR_POLYLINETO16)
-	if e.dc.current != (PointL{3, 3}) {
-		t.Fatalf("empty polylineto16 current=%v", e.dc.current)
+	// An empty POLYLINETO16 does not describe the required "one or more lines".
+	bad.add(e.playPoly16(polyRec16(EMR_POLYLINETO16), EMR_POLYLINETO16))
+	bad.want(t, 3)
+	if e.dc.current != (PointL{9, 9}) {
+		t.Fatalf("empty polylineto16 changed current=%v", e.dc.current)
 	}
 
 	// POLYLINETO16 in path mode.
 	e.dc.inPath = true
 	e.dc.path.reset()
 	strokesBefore = len(dev.strokes)
-	e.playPoly16(polyRec16(EMR_POLYLINETO16, PointL{7, 7}), EMR_POLYLINETO16)
+	if err := e.playPoly16(polyRec16(EMR_POLYLINETO16, PointL{7, 7}), EMR_POLYLINETO16); err != nil {
+		t.Fatalf("in-path polylineto16: %v", err)
+	}
 	if len(e.dc.path.pts) != 1 || len(dev.strokes) != strokesBefore {
 		t.Fatalf("in-path polylineto16 path=%d strokes=%d", len(e.dc.path.pts), len(dev.strokes))
 	}
@@ -356,21 +425,27 @@ func TestPlayPoly16Variants(t *testing.T) {
 func TestPlayPolyPoly16(t *testing.T) {
 	e := playHarness(ParseOptions{Strict: true})
 	dev := e.dev.(*recDevice)
+	var bad polyErrs
 
-	e.playPolyPoly16(nil, true)
-	e.playPolyPoly16(rawRec(EMR_POLYPOLYGON16, bCat(make([]byte, 16), bU32(1), bU32(99), bU32(3), pts16(PointL{1, 1}))), true)
+	bad.add(e.playPolyPoly16(nil, true))
+	bad.add(e.playPolyPoly16(rawRec(EMR_POLYPOLYGON16, bCat(make([]byte, 16), bU32(1), bU32(99), bU32(3), pts16(PointL{1, 1}))), true))
+	bad.want(t, 2)
 	if len(dev.fills) != 0 {
 		t.Fatal("invalid polypoly16 emitted")
 	}
 
 	tri := []PointL{{0, 0}, {10, 0}, {10, 10}}
 	pts := append(append([]PointL(nil), tri...), tri...)
-	e.playPolyPoly16(polyPolyRec(EMR_POLYPOLYGON16, []int{3, 3}, true, pts...), true)
+	if err := e.playPolyPoly16(polyPolyRec(EMR_POLYPOLYGON16, []int{3, 3}, true, pts...), true); err != nil {
+		t.Fatalf("polypolygon16: %v", err)
+	}
 	if len(dev.fills) != 2 {
 		t.Fatalf("fills=%v", dev.fills)
 	}
 	strokesBefore := len(dev.strokes)
-	e.playPolyPoly16(polyPolyRec(EMR_POLYPOLYLINE16, []int{3, 3}, true, pts...), false)
+	if err := e.playPolyPoly16(polyPolyRec(EMR_POLYPOLYLINE16, []int{3, 3}, true, pts...), false); err != nil {
+		t.Fatalf("polypolyline16: %v", err)
+	}
 	if len(dev.strokes) != strokesBefore+2 {
 		t.Fatalf("strokes=%v", dev.strokes)
 	}
@@ -1141,14 +1216,14 @@ func TestPlayRecordPolyDispatch(t *testing.T) {
 		{EMR_POLYGON, bCat(make([]byte, 16), bU32(3), ptsL(tri...))},
 		{EMR_POLYLINE, bCat(make([]byte, 16), bU32(3), ptsL(tri...))},
 		{EMR_POLYBEZIER, bCat(make([]byte, 16), bU32(4), ptsL(curve...))},
-		{EMR_POLYBEZIERTO, bCat(make([]byte, 16), bU32(4), ptsL(curve...))},
+		{EMR_POLYBEZIERTO, bCat(make([]byte, 16), bU32(3), ptsL(curve[1:]...))},
 		{EMR_POLYLINETO, bCat(make([]byte, 16), bU32(2), ptsL(PointL{1, 2}, PointL{3, 4}))},
 		{EMR_POLYPOLYGON, bCat(make([]byte, 16), bU32(1), bU32(3), bU32(3), ptsL(tri...))},
 		{EMR_POLYPOLYLINE, bCat(make([]byte, 16), bU32(1), bU32(3), bU32(3), ptsL(tri...))},
 		{EMR_POLYGON16, bCat(make([]byte, 16), bU32(3), pts16(tri...))},
 		{EMR_POLYLINE16, bCat(make([]byte, 16), bU32(3), pts16(tri...))},
 		{EMR_POLYBEZIER16, bCat(make([]byte, 16), bU32(4), pts16(curve...))},
-		{EMR_POLYBEZIERTO16, bCat(make([]byte, 16), bU32(4), pts16(curve...))},
+		{EMR_POLYBEZIERTO16, bCat(make([]byte, 16), bU32(3), pts16(curve[1:]...))},
 		{EMR_POLYLINETO16, bCat(make([]byte, 16), bU32(2), pts16(PointL{1, 2}, PointL{3, 4}))},
 		{EMR_POLYPOLYGON16, bCat(make([]byte, 16), bU32(1), bU32(3), bU32(3), pts16(tri...))},
 		{EMR_POLYPOLYLINE16, bCat(make([]byte, 16), bU32(1), bU32(3), bU32(3), pts16(tri...))},
