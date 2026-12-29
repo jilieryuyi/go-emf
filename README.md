@@ -9,6 +9,7 @@
 - **Native Go implementation**: EMF headers, record parsing, device context, and drawing-record processing are implemented in Go.
 - **No cgo**: It does not call C/C++ code or platform-native shared libraries.
 - **Record parsing and playback**: Parses EMF records and replays drawing operations through a device interface.
+- **Mixed polyline/Bezier playback**: Supports `EMR_POLYDRAW` and `EMR_POLYDRAW16` move, line, cubic Bezier, closed-figure, and current-position semantics.
 - **Text and fonts**: Parses and replays `EXTTEXTOUTA/W`, `POLYTEXTOUTA/W`, `SMALLTEXTOUT`, and `EXTCREATEFONTINDIRECTW`, including alignment, `ETO_OPAQUE`/`ETO_CLIPPED`, dx/PDY, RTL, and current-position updates. Font mapping, code-page conversion, underline/strikeout, and rotated fonts remain partially supported.
 - **SVG vector output**: Replays an EMF into SVG bytes or a raster image.
 

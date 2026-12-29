@@ -392,29 +392,83 @@ func TestPlayPolyDraw(t *testing.T) {
 		t.Fatal("truncated polydraw stroked")
 	}
 
-	// Non-path: MOVETO, LINETO, BEZIERTO and an unknown type.
-	pts := []PointL{{1, 1}, {5, 5}, {9, 9}, {12, 12}}
-	rec := polyDrawRec(EMR_POLYDRAW, false, pts, []byte{0x06, 0x02, 0x04, 0x00})
+	// Non-path: MOVETO, LINETO and a complete three-point BEZIERTO.
+	pts := []PointL{{1, 1}, {5, 5}, {7, 8}, {9, 8}, {12, 12}}
+	rec := polyDrawRec(EMR_POLYDRAW, false, pts, []byte{0x06, 0x02, 0x04, 0x04, 0x04})
 	e.dc.current = PointL{0, 0}
-	e.playPolyDraw(rec, false)
-	// LINETO and BEZIERTO stroke; the unknown type only moves the current point.
-	if len(dev.strokes) != 2 {
-		t.Fatalf("non-path polydraw strokes=%v", dev.strokes)
+	if err := e.playPolyDraw(rec, false); err != nil {
+		t.Fatal(err)
+	}
+	if dev.paths != 1 || len(dev.pathData) != 1 || len(dev.strokes) != 0 || len(dev.beziers) != 0 {
+		t.Fatalf("non-path polydraw paths=%d data=%v strokes=%v beziers=%v", dev.paths, dev.pathData, dev.strokes, dev.beziers)
+	}
+	if got := dev.pathData[0]; len(got) != 3 || !got[0].Move ||
+		!got[2].Curve || got[2].C1 != pts[2] || got[2].C2 != pts[3] || got[2].P != pts[4] {
+		t.Fatalf("non-path polydraw path = %+v", got)
+	}
+
+	// A leading LINETO begins at the current position.
+	leading := playHarness(ParseOptions{Strict: true})
+	leadingDev := leading.dev.(*recDevice)
+	leading.dc.current = PointL{3, 4}
+	if err := leading.playPolyDraw(polyDrawRec(EMR_POLYDRAW, false,
+		[]PointL{{8, 9}}, []byte{0x02}), false); err != nil {
+		t.Fatal(err)
+	}
+	if len(leadingDev.pathData) != 1 || len(leadingDev.pathData[0]) != 2 ||
+		leadingDev.pathData[0][0].P != (PointL{3, 4}) || !leadingDev.pathData[0][0].Move ||
+		leadingDev.pathData[0][1].P != (PointL{8, 9}) {
+		t.Fatalf("leading LINETO path = %+v", leadingDev.pathData)
 	}
 	if e.dc.current != (PointL{12, 12}) {
 		t.Fatalf("polydraw current=%v", e.dc.current)
 	}
 
 	// 16-bit variant.
-	e.playPolyDraw(polyDrawRec(EMR_POLYDRAW16, true, []PointL{{2, 2}, {6, 6}}, []byte{0x06, 0x02}), true)
-	if len(dev.strokes) != 3 {
-		t.Fatalf("polydraw16 strokes=%d", len(dev.strokes))
+	if err := e.playPolyDraw(polyDrawRec(EMR_POLYDRAW16, true, []PointL{{2, 2}, {6, 6}}, []byte{0x06, 0x02 | 0x01}), true); err != nil {
+		t.Fatal(err)
+	}
+	if dev.paths != 2 || len(dev.pathData) != 2 {
+		t.Fatalf("polydraw16 paths=%d", dev.paths)
+	}
+	if got := dev.pathData[1]; len(got) != 3 || !got[0].Move || !got[2].Close {
+		t.Fatalf("closed polydraw16 path = %+v", got)
+	}
+
+	// A new line after PT_CLOSEFIGURE continues from the figure's start point.
+	closed := playHarness(ParseOptions{Strict: true})
+	closedDev := closed.dev.(*recDevice)
+	closedRec := polyDrawRec(EMR_POLYDRAW, false,
+		[]PointL{{2, 2}, {6, 6}, {9, 9}}, []byte{0x06, 0x02 | 0x01, 0x02})
+	if err := closed.playPolyDraw(closedRec, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(closedDev.pathData) != 1 || len(closedDev.pathData[0]) != 4 ||
+		!closedDev.pathData[0][2].Close || closedDev.pathData[0][3].P != (PointL{9, 9}) ||
+		closed.dc.current != (PointL{9, 9}) {
+		t.Fatalf("continuation after close path=%v current=%v", closedDev.pathData, closed.dc.current)
+	}
+
+	// Closing a Bezier figure draws the closing edge after the cubic segment.
+	curved := playHarness(ParseOptions{Strict: true})
+	curvedDev := curved.dev.(*recDevice)
+	curveRec := polyDrawRec(EMR_POLYDRAW, false,
+		[]PointL{{1, 1}, {3, 1}, {5, 1}, {7, 1}}, []byte{0x06, 0x04, 0x04, 0x04 | 0x01})
+	if err := curved.playPolyDraw(curveRec, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(curvedDev.pathData) != 1 || len(curvedDev.pathData[0]) != 3 ||
+		!curvedDev.pathData[0][1].Curve || !curvedDev.pathData[0][2].Close ||
+		curved.dc.current != (PointL{1, 1}) {
+		t.Fatalf("closed Bezier path=%v current=%v", curvedDev.pathData, curved.dc.current)
 	}
 
 	// In-path: move/line/close figure.
 	e.dc.inPath = true
 	e.dc.path.reset()
-	e.playPolyDraw(polyDrawRec(EMR_POLYDRAW, false, pts, []byte{0x06, 0x02, 0x04, 0x04|0x01}), false)
+	if err := e.playPolyDraw(polyDrawRec(EMR_POLYDRAW, false, pts[:3], []byte{0x06, 0x02, 0x02 | 0x01}), false); err != nil {
+		t.Fatal(err)
+	}
 	if len(e.dc.path.pts) == 0 {
 		t.Fatal("in-path polydraw empty path")
 	}
@@ -427,11 +481,46 @@ func TestPlayPolyDraw(t *testing.T) {
 	if !foundClose {
 		t.Fatalf("expected close figure in path: %v", e.dc.path.pts)
 	}
-	// In-path unknown type still appends a line.
+	// In-path bezier segments retain their controls and close at the endpoint.
 	e.dc.path.reset()
-	e.playPolyDraw(polyDrawRec(EMR_POLYDRAW, false, []PointL{{1, 1}}, []byte{0x00}), false)
-	if len(e.dc.path.pts) != 1 {
-		t.Fatalf("in-path unknown type path=%v", e.dc.path.pts)
+	if err := e.playPolyDraw(polyDrawRec(EMR_POLYDRAW, false, pts, []byte{0x06, 0x02, 0x04, 0x04, 0x04 | 0x01}), false); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.dc.path.pts) != 4 || !e.dc.path.pts[2].Curve || e.dc.path.pts[2].C1 != pts[2] ||
+		e.dc.path.pts[2].C2 != pts[3] || e.dc.path.pts[2].P != pts[4] || !e.dc.path.pts[3].Close {
+		t.Fatalf("in-path bezier polydraw = %+v", e.dc.path.pts)
+	}
+
+	// Invalid types and incomplete Bezier groups are rejected before drawing.
+	pathsBefore, strokesBefore, beziersBefore := dev.paths, len(dev.strokes), len(dev.beziers)
+	currentBefore := e.dc.current
+	if err := e.playPolyDraw(polyDrawRec(EMR_POLYDRAW, false, []PointL{{1, 1}}, []byte{0x00}), false); err == nil {
+		t.Fatal("invalid point type accepted")
+	}
+	if err := e.playPolyDraw(polyDrawRec(EMR_POLYDRAW, false, []PointL{{1, 1}}, []byte{0x04}), false); err == nil {
+		t.Fatal("incomplete Bezier accepted")
+	}
+	if err := e.playPolyDraw(polyDrawRec(EMR_POLYDRAW, false, []PointL{{1, 1}}, []byte{0x06 | 0x01}), false); err == nil {
+		t.Fatal("closed MOVETO accepted")
+	}
+	if dev.paths != pathsBefore || len(dev.strokes) != strokesBefore ||
+		len(dev.beziers) != beziersBefore || e.dc.current != currentBefore {
+		t.Fatal("invalid polydraw partially changed output or current position")
+	}
+
+	limited := playHarness(ParseOptions{Strict: true, Limits: Limits{MaxPoints: 1}})
+	if err := limited.playPolyDraw(polyDrawRec(EMR_POLYDRAW, false,
+		[]PointL{{1, 1}, {2, 2}}, []byte{0x06, 0x02}), false); !errors.Is(err, ErrResourceLimit) {
+		t.Fatalf("point-limit error = %v", err)
+	}
+
+	// Compatibility playback reports malformed types without changing state.
+	compat := playHarness(ParseOptions{})
+	if err := compat.playPolyDraw(polyDrawRec(EMR_POLYDRAW, false, []PointL{{1, 1}}, []byte{0x00}), false); err != nil {
+		t.Fatal(err)
+	}
+	if len(compat.Diagnostics()) != 1 || compat.dc.current != (PointL{}) {
+		t.Fatalf("compat invalid type diagnostics=%v current=%v", compat.Diagnostics(), compat.dc.current)
 	}
 }
 

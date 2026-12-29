@@ -303,9 +303,9 @@ func (e *EMF) playRecord(typ uint32, rec []byte) error {
 	case EMR_POLYPOLYGON16, EMR_POLYPOLYLINE16:
 		e.playPolyPoly16(rec, typ == EMR_POLYPOLYGON16)
 	case EMR_POLYDRAW:
-		e.playPolyDraw(rec, false)
+		return e.playPolyDraw(rec, false)
 	case EMR_POLYDRAW16:
-		e.playPolyDraw(rec, true)
+		return e.playPolyDraw(rec, true)
 	case EMR_STRETCHDIBITS, EMR_SETDIBITSTODEVICE, EMR_STRETCHBLT, EMR_BITBLT,
 		EMR_MASKBLT, EMR_ALPHABLEND, EMR_TRANSPARENTBLT:
 		e.playBitmapRecord(typ, rec)
@@ -1039,21 +1039,59 @@ func (e *EMF) playPolyPoly16(rec []byte, fill bool) {
 	e.emitPolyPolygons(counts, all, fill)
 }
 
-func (e *EMF) playPolyDraw(rec []byte, short bool) {
+func (e *EMF) playPolyDraw(rec []byte, short bool) error {
+	typ := uint32(EMR_POLYDRAW)
+	if short {
+		typ = EMR_POLYDRAW16
+	}
+	fail := func(kind error, msg string) error {
+		if !e.opts.Strict {
+			e.addDiagnostic(typ, msg)
+			return nil
+		}
+		return malformed(kind, e.off, e.idx, typ, msg)
+	}
 	if len(rec) < 28 {
-		return
+		return fail(ErrTruncated, "POLYDRAW header truncated")
 	}
 	ptSize := 8
 	if short {
 		ptSize = 4
 	}
 	n := uint64(binary.LittleEndian.Uint32(rec[24:28]))
-	if n == 0 || n > uint64(e.opts.Limits.normalized().MaxPoints) {
-		return
+	if n == 0 {
+		return nil
+	}
+	if n > uint64(e.opts.Limits.normalized().MaxPoints) {
+		return fail(ErrResourceLimit, "POLYDRAW point count exceeds MaxPoints")
 	}
 	abTypes := 28 + n*uint64(ptSize)
-	if abTypes < 28 || abTypes+n > uint64(len(rec)) {
-		return
+	if abTypes+n > uint64(len(rec)) {
+		return fail(ErrTruncated, "POLYDRAW point/type arrays truncated")
+	}
+	typeOffset := int(abTypes)
+	typeEnd := typeOffset + int(n)
+	types := rec[typeOffset:typeEnd]
+	for i := 0; i < len(types); {
+		t := types[i]
+		base := t & 0x06
+		if t&^byte(0x07) != 0 || (base != 0x02 && base != 0x04 && base != 0x06) {
+			return fail(ErrInvalidEMF, "POLYDRAW contains an invalid point type")
+		}
+		if base == 0x06 && t&0x01 != 0 {
+			return fail(ErrInvalidEMF, "POLYDRAW PT_MOVETO cannot close a figure")
+		}
+		if base == 0x04 {
+			if t&0x01 != 0 || i+2 >= len(types) ||
+				types[i+1]&0x06 != 0x04 || types[i+1]&0x01 != 0 ||
+				types[i+1]&^byte(0x07) != 0 ||
+				types[i+2]&0x06 != 0x04 || types[i+2]&^byte(0x07) != 0 {
+				return fail(ErrInvalidEMF, "POLYDRAW BEZIERTO must contain three consecutive points")
+			}
+			i += 3
+			continue
+		}
+		i++
 	}
 	var pts []PointL
 	if short {
@@ -1061,31 +1099,54 @@ func (e *EMF) playPolyDraw(rec []byte, short bool) {
 	} else {
 		pts = readPointsL(rec, 28, int(n))
 	}
-	types := rec[abTypes : abTypes+n]
-	for i, t := range types {
+	drawDC := e.dc
+	drawPath := &e.dc.path
+	if !e.dc.inPath {
+		drawDC.path = pathBuffer{limit: e.opts.Limits.normalized().MaxPathPoints}
+		drawPath = &drawDC.path
+	}
+	hasDrawOps := false
+	figureStart := e.dc.current
+	for i := 0; i < len(types); {
+		t := types[i]
+		pt := pts[i]
 		switch t & 0x06 {
-		case 0x06: // PT_MOVETO
-			if e.dc.inPath {
-				e.dc.path.moveTo(pts[i])
+		case 0x06:
+			figureStart = pt
+			drawPath.moveTo(pt)
+			e.dc.current = pt
+			i++
+		case 0x02:
+			if len(drawPath.pts) == 0 {
+				drawPath.moveTo(e.dc.current)
 			}
-			e.dc.current = pts[i]
-		case 0x02, 0x04: // PT_LINETO / PT_BEZIERTO
-			if e.dc.inPath {
-				e.dc.path.lineTo(pts[i])
-			} else {
-				e.dev.strokePolyline([]PointL{e.dc.current, pts[i]})
+			drawPath.lineTo(pt)
+			hasDrawOps = true
+			e.dc.current = pt
+			i++
+			if t&0x01 != 0 {
+				drawPath.closeFigure()
+				e.dc.current = figureStart
 			}
-			e.dc.current = pts[i]
-		default:
-			if e.dc.inPath {
-				e.dc.path.lineTo(pts[i])
+		case 0x04:
+			if len(drawPath.pts) == 0 {
+				drawPath.moveTo(e.dc.current)
 			}
-			e.dc.current = pts[i]
-		}
-		if t&0x01 != 0 {
-			e.dc.path.closeFigure()
+			end := pts[i+2]
+			drawPath.curveTo(pts[i], pts[i+1], end)
+			hasDrawOps = true
+			e.dc.current = end
+			i += 3
+			if types[i-1]&0x01 != 0 {
+				drawPath.closeFigure()
+				e.dc.current = figureStart
+			}
 		}
 	}
+	if !e.dc.inPath && hasDrawOps {
+		e.dev.strokePath(&drawDC)
+	}
+	return nil
 }
 
 func (e *EMF) playBitmapRecord(typ uint32, rec []byte) {

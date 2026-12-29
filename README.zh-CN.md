@@ -9,6 +9,7 @@
 - **Go 原生实现**：EMF 文件头、记录解析、设备上下文和图形记录处理由 Go 实现。
 - **无需 cgo**：不调用 C/C++ 代码或平台原生动态库。
 - **记录解析与回放**：支持读取 EMF 记录，并通过绘制设备进行图形回放。
+- **混合折线/Bezier 回放**：支持 `EMR_POLYDRAW` 和 `EMR_POLYDRAW16` 的移动、直线、三次 Bezier、闭合图形及当前位置语义。
 - **文本与字体**：支持 `EXTTEXTOUTA/W`、`POLYTEXTOUTA/W`、`SMALLTEXTOUT`、`EXTCREATEFONTINDIRECTW` 的解析与回放；对齐、`ETO_OPAQUE`/`ETO_CLIPPED`、dx/PDY、RTL 与当前点更新已实现。字体映射器、代码页转换、下划线/删除线和字体旋转等仍属部分支持。
 - **SVG 矢量输出**：支持将 EMF 回放为 SVG 字节或栅格图像。
 

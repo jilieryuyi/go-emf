@@ -106,14 +106,19 @@ func (p *pathBuffer) lineSegments() [][2]PointL {
 		return nil
 	}
 	var segs [][2]PointL
-	var cur PointL
+	var cur, start PointL
 	started := false
 	for _, pt := range p.pts {
 		if pt.Close {
+			if started && cur != start {
+				segs = append(segs, [2]PointL{cur, start})
+			}
+			cur = start
 			continue
 		}
 		if pt.Move || !started {
 			cur = pt.P
+			start = pt.P
 			started = true
 			continue
 		}

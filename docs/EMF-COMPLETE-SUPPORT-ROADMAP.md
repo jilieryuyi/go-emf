@@ -159,7 +159,7 @@
 
 任务：
 - [ ] 覆盖所有 32-bit/16-bit PolyBezier、Polygon、Polyline、To、PolyPoly 变体。
-- [ ] 实现 EMR_POLYDRAW/EMR_POLYDRAW16 的点类型与起始/结束标志语义。
+- [x] 实现 EMR_POLYDRAW/EMR_POLYDRAW16 的 MOVETO/LINETO/三点 BEZIERTO、PT_CLOSEFIGURE 和当前位置语义；严格模式拒绝非法点类型/不完整曲线组，兼容模式生成诊断。
 - [ ] 完整实现 Arc、ArcTo、AngleArc、Chord、Pie、方向、当前点更新和路径内行为。
 - [ ] 完整实现 Begin/End/Abort/Close、FlattenPath、WidenPath、FillPath、StrokePath、StrokeAndFillPath、SelectClipPath。
 - [ ] 统一 Path 数据模型，支持曲线、闭合子路径、填充规则、变换、裁剪和路径边界。
@@ -335,6 +335,8 @@
 - [ ] 生成独立统计：结构覆盖率、语义覆盖率、记录级测试覆盖率、对象/枚举约束覆盖率；总览只展示各分项，不用简单平均掩盖短板。
 - [ ] 状态只能由证据晋级：`未审计 → 结构完成 → 语义完成 → 测试完成`；规范 no-op 必须有章节依据和无副作用测试；Unsupported 必须在严格模式可观测。
 
+**已落地（N1-A 未完成）：** `docs/protocol-coverage.json` 已登记全部 119 项 EMR RecordType、58 项 EMF+ RecordType、10 项 EMF+ ObjectType、24 项 EMF+ 对象数据子类型，以及当前源码中识别的 195 项枚举/标志位（MS-EMF 81 项、MS-EMFPLUS 114 项）。`go test -run '^TestProtocolCoverageLedger$' -v` 输出按协议、类别、domain 分组的结构/语义/测试计数；测试会从 Go AST 解析源码常量（含 `iota`、别名和组合表达式）并与清单双向对账，按适用类别检查唯一值、规范基线、状态晋级规则及实现/测试文件和测试函数链接。新增各项仍标记为“未审计”；枚举/标志位尚未逐域对照规范以证明清单完整（MS-EMF 的 GDI 值章节交叉引用也仍待确认），因此 `pendingKinds` 保留这两类、`inventoryComplete` 保持 `false`，不得计算或宣称协议总百分比。
+
 **N1-B：完成 EMR 文件结构与记录流审计（P1 收口）**
 - [ ] 按 MS-EMF §2.3 的记录类别逐项核对全部记录的固定字段、可变字段、字段偏移、长度、对齐、保留字段、合法截断/尾随数据规则。
 - [ ] 优先补齐 Header 的 Bounds/Frame/Device/Millimeters/Micrometers 一致性，以及 nBytes/nRecords/nHandles、EOF 位置/计数的严格与兼容模式边界。
@@ -361,7 +363,7 @@
 
 ## 5. EMR 记录覆盖矩阵
 
-本矩阵先按规范记录类别列出当前代码常量对应的已知记录。它是审计工作表；P0 阶段必须逐条对照选定版本的 MS-EMF 枚举，补齐章节、字段长度、语义和测试链接。当前状态统一为“待逐项审计”，不得推断为已支持。EMF+ 对象/绘制语义由第 6 节单独维护；本批仅改动 EMF+ PathGradient，不改变本节 EMR 记录状态。
+本矩阵先按规范记录类别列出当前代码常量对应的已知记录。它是审计工作表；P0 阶段必须逐条对照选定版本的 MS-EMF 枚举，补齐章节、字段长度、语义和测试链接。全局状态在机器可核验清单建立前仍为“待逐项审计”，不得推断为已支持；本批只补齐 POLYDRAW 两种变体的执行语义，不代表该记录的结构、测试台账或其他记录已经完成审计。EMF+ 对象/绘制语义由第 6 节单独维护。
 
 状态定义：
 - `未审计`：尚未基于规范与代码/测试完成逐项核验。
@@ -466,7 +468,7 @@
 | EMR_POLYLINETO | 6 | 延续折线 |
 | EMR_POLYPOLYLINE | 7 | 多组折线 |
 | EMR_POLYPOLYGON | 8 | 多组多边形 |
-| EMR_POLYDRAW | 56 | 点类型混合绘制 |
+| EMR_POLYDRAW | 56 | 点类型混合绘制（MOVETO/LINETO/BEZIERTO/CLOSEFIGURE；本批补齐执行语义） |
 | EMR_POLYBEZIER16 | 85 | 16-bit Bezier |
 | EMR_POLYGON16 | 86 | 16-bit 多边形 |
 | EMR_POLYLINE16 | 87 | 16-bit 折线 |
@@ -654,6 +656,10 @@ TextureBrush、LinearGradient 与 PathGradient 回放现已覆盖 Tile、TileFli
 | 2026-12-29 | P7：TextureBrush WrapMode 回放 | 对照 [WrapMode Enumeration](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/79d01e4a-6a59-4464-bd8c-2d3fe26df5bc)，实现纹理平铺、水平/垂直/双向翻转平铺和边界夹取；校验负坐标 tile parity 和 tile 边界像素 | `go test ./... -run '^TestPlusBrushColorAtKinds$' -count=1` PASS；`go test ./... -count=1 -cover` 100.0%；`go vet ./...` PASS；`git diff --check` PASS | 本次提交 | 渐变画刷的几何采样、FocusScale/Gamma 与规范样例对照仍待完成 |
 | 2026-12-29 | P7：LinearGradient WrapMode 回放 | 按矩形坐标分别处理 Tile、TileFlipX、TileFlipY、TileFlipXY、Clamp，计算平铺/镜像后的对角渐变采样位置；增加水平、垂直、双轴和负坐标回归 | `go test ./... -run '^(TestPlusLinearGradientAt|TestPlusLinearGradientWrapModes)$' -count=1` PASS；`go test ./... -count=1 -cover` 100.0%；`go vet ./...` PASS；`git diff --check` PASS | 本次提交 | PathGradient 几何采样与规范样例对照仍待完成 |
 | 2026-12-29 | P7：PathGradient 边界采样与 WrapMode | 对照 [PathGradientBrushData](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/cfe9439a-f2b6-4663-9032-67ce8feea5aa)、[PathGradientBrushOptionalData](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/0008fc6a-b678-41a6-ab99-9be99fc14092) 和 [WrapMode](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/79d01e4a-6a59-4464-bd8c-2d3fe26df5bc)：应用画刷矩阵逆变换，以中心点到边界的射线求采样比例，按周界位置插值 SurroundingColor，支持 PresetColors/BlendFactors alpha 混合，并覆盖 Tile、四向翻转和 Clamp 的边界/外部采样 | 定向路径渐变测试 PASS；`go test ./... -count=1 -cover` 99.9%；`go vet ./...` PASS；`git diff --check` PASS | FocusScale/GammaCorrected 的渲染语义及复杂/非凸路径与规范实现对照仍待审计；本批不代表路径渐变全部语义完成 |
+| 2026-12-29 | P3：EMR_POLYDRAW/EMR_POLYDRAW16 | 实现 MOVETO/LINETO 和三点 BEZIERTO 分组；组合为单次临时路径描边；处理 PT_CLOSEFIGURE、当前位置及 16-bit/32-bit 记录；严格模式拒绝非法点类型/不完整 Bezier 组，兼容模式生成诊断；栅格路径补齐闭合边 | `go test ./... -run '^(TestPlayPolyDraw|TestPathBuffer|TestRenderBackendPaths)$' -count=1` PASS；`go test ./... -count=1 -cover` PASS（语句覆盖率 99.9%，非协议覆盖率）；`go vet ./...` PASS | 待提交 | 其他几何、路径、裁剪及笔刷语义仍需逐族审计；机器清单只覆盖首批三类，不能报告协议百分比 |
+| 2026-12-29 | P0/N1-A：协议覆盖清单首批与常量对账门禁 | 新增 JSON 清单，登记 119 项 EMR、58 项 EMF+ 记录和 10 项 EMF+ 对象类型，所有结构/语义/测试状态明确标为“未审计”；Go AST 校验源码常量与清单双向一致、数值唯一，验证规范基线、状态晋级、链接文件及测试函数；`go test -run '^TestProtocolCoverageLedger$' -v` 输出分项计数 | `go test ./... -count=1 -cover` PASS（语句覆盖率 99.9%）；`go test ./... -race -count=1` PASS；`go vet ./...` PASS；定向清单测试 PASS，三类统计分别为 0/119、0/58、0/10 已审计 | 待提交 | N1-A 仍未完成：EMF+ 对象数据子类型、枚举/标志位未登记，清单 `inventoryComplete=false`，当前不报告协议百分比 |
+| 2026-12-29 | P0/N1-A：登记 EMF+ 对象数据子类型 | 清单新增 24 项 BrushType、BitmapDataType、ImageDataType、MetafileDataType、RegionNodeDataType；扩展 AST 双向对账和按 domain 区分的标识，允许不同子类型域使用相同数值；所有新增状态保持“未审计” | 定向清单测试及 `go test ./... -count=1 -cover` PASS（99.9% Go 语句覆盖率）；`go test ./... -race -count=1`、`go vet ./...`、`git diff --check` PASS；子类型结构/语义/测试均为 0/24 | 待提交 | N1-A 仍未完成：枚举/标志位尚未纳入，整个清单仍不完整，不报告协议百分比 |
+| 2026-12-29 | P0/N1-A：登记源码枚举与标志位 | 新增 195 项 EMF/EMF+ 枚举与标志位，按 domain 独立登记；常量校验支持 `iota`、别名、位运算及组合掩码；允许枚举别名和跨 domain 重复值，并新增表达式计算/清单完成态测试；所有新增条目仍为“未审计” | 定向清单与表达式测试 PASS；各 domain 结构/语义/测试均为 0；`go test ./... -count=1 -cover` PASS（99.9% Go 语句覆盖率）；race、vet、`git diff --check` PASS | 待提交 | 仅纳入当前源码中识别的常量域，尚未按 MS-EMF/MS-EMFPLUS 逐域核对规范完整性；`pendingKinds` 保留 `enumeration`、`flag`，不报告协议百分比 |
 
 后续批次必须更新本表，并同步更新第 5、6 节覆盖矩阵。不得仅因代码中出现 case 就把记录状态标为完成。
 

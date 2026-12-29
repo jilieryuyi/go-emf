@@ -417,7 +417,6 @@ func (b *RenderBackend) emitPath(dc *deviceContext) {
 			if started {
 				b.dev.ClosePath()
 			}
-			started = false
 			continue
 		}
 		if pt.Move || !started {

@@ -372,11 +372,14 @@ func TestPathBuffer(t *testing.T) {
 	pb.lineTo(PointL{10, 10})
 	pb.curveTo(PointL{10, 20}, PointL{0, 20}, PointL{0, 10})
 	segs := pb.lineSegments()
-	if len(segs) != 2+8 {
-		t.Fatalf("lineSegments = %d, want 10", len(segs))
+	if len(segs) != 3+8 {
+		t.Fatalf("lineSegments = %d, want 11", len(segs))
 	}
 	if segs[0] != [2]PointL{{0, 0}, {10, 0}} {
 		t.Fatalf("first seg = %#v", segs[0])
+	}
+	if segs[1] != [2]PointL{{10, 0}, {0, 0}} {
+		t.Fatalf("closing seg = %#v", segs[1])
 	}
 	// A MoveTo mid-stream restarts the pen position.
 	pb.reset()

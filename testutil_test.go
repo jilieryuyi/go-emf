@@ -147,6 +147,7 @@ type recDevice struct {
 	texts        []string
 	pixels       []ColorRef
 	paths        int
+	pathData     [][]pathPoint
 	arcs         []int
 	dibs         []image.Image
 	inverts      int
@@ -189,7 +190,10 @@ func (d *recDevice) fillRoundRect(r RectL, _ SizeL)             { d.rects = appe
 func (d *recDevice) strokeRoundRect(r RectL, _ SizeL)           { d.rects = append(d.rects, r) }
 func (d *recDevice) drawArc(r RectL, _, _ PointL, kind int)     { d.arcs = append(d.arcs, kind) }
 func (d *recDevice) fillPath(_ *deviceContext)                  { d.paths++ }
-func (d *recDevice) strokePath(_ *deviceContext)                { d.paths++ }
+func (d *recDevice) strokePath(dc *deviceContext) {
+	d.paths++
+	d.pathData = append(d.pathData, append([]pathPoint(nil), dc.path.pts...))
+}
 func (d *recDevice) drawDIB(_ PointL, _ SizeL, img image.Image) { d.dibs = append(d.dibs, img) }
 func (d *recDevice) drawText(_ float64, _ float64, s string, _ *deviceContext) {
 	d.texts = append(d.texts, s)

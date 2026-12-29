@@ -496,7 +496,7 @@ func TestRenderBackendPaths(t *testing.T) {
 	p.pathOps, p.fills, p.strokes = nil, nil, 0
 	b.fillPath(dc)
 	want := []string{
-		"M 2,2", "L 3,3", "C 5,5 6,6 4,4", "Z", "M 7,7", "L 8,8",
+		"M 2,2", "L 3,3", "C 5,5 6,6 4,4", "Z", "L 7,7", "L 8,8",
 	}
 	if len(p.pathOps) != len(want) {
 		t.Fatalf("emitPath ops = %v", p.pathOps)
