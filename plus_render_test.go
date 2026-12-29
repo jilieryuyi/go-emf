@@ -355,6 +355,107 @@ func TestPlusPathGradientAt(t *testing.T) {
 	}
 }
 
+func TestPlusPathGradientBoundaryColorsAndWrap(t *testing.T) {
+	br := &plusBrush{
+		kind:      plusBrushPathGradient,
+		centerCol: color.RGBA{A: 255},
+		centerPt:  plusPt{5, 5},
+		surround: []color.RGBA{
+			{R: 10, A: 255},
+			{R: 110, A: 255},
+			{R: 210, A: 255},
+			{R: 250, A: 255},
+		},
+		boundaryPts: []plusPt{{0, 0}, {10, 0}, {10, 10}, {0, 10}},
+	}
+	if got := plusPathGradientAt(nil, br, 10, 5); got.R != 160 {
+		t.Fatalf("interpolated boundary color: %#v, want R=160", got)
+	}
+
+	for _, tc := range []struct {
+		mode int
+		x, y float64
+		want uint8
+	}{
+		{plusWrapModeTile, 15, 5, 0},
+		{plusWrapModeTile, 12, 5, 78},
+		{plusWrapModeTile, -2, 5, 96},
+		{plusWrapModeTile, 5, -2, 138},
+		{plusWrapModeTileFlipX, 12, 5, 96},
+		{plusWrapModeTileFlipY, 5, 12, 138},
+		{plusWrapModeTileFlipXY, 12, 12, 126},
+		{plusWrapModeClamp, 12, 5, 160},
+	} {
+		wrapped := *br
+		wrapped.wrapMode = tc.mode
+		if got := plusPathGradientAt(nil, &wrapped, tc.x, tc.y); got.R != tc.want {
+			t.Errorf("wrap mode %d at (%v,%v): %#v, want R=%d", tc.mode, tc.x, tc.y, got, tc.want)
+		}
+	}
+}
+
+func TestPlusPathGradientTransformAndBlend(t *testing.T) {
+	br := &plusBrush{
+		kind:      plusBrushPathGradient,
+		centerCol: color.RGBA{A: 255},
+		centerPt:  plusPt{5, 5},
+		surround:  []color.RGBA{{R: 100, A: 255}},
+		boundaryPts: []plusPt{
+			{0, 0}, {10, 0}, {10, 10}, {0, 10},
+		},
+		hasMatrix: true,
+		matrix:    plusScale(2, 2),
+	}
+	if got := plusPathGradientAt(nil, br, 10, 10); got.R != 0 {
+		t.Fatalf("transformed center: %#v, want center color", got)
+	}
+
+	blended := *br
+	blended.hasMatrix = false
+	blended.presetCols = []color.RGBA{{R: 20, A: 255}, {R: 220, A: 255}}
+	blended.blendPos = []float64{0, 1}
+	if got := plusPathGradientAt(nil, &blended, 7.5, 5); got.R != 120 {
+		t.Fatalf("preset blend at half radius: %#v, want R=120", got)
+	}
+
+	factors := *br
+	factors.blendPos = []float64{0, 1}
+	factors.blendFac = []float64{0, 1}
+	if got := plusPathGradientAt(nil, &factors, 7.5, 5); got.A != 128 {
+		t.Fatalf("blend factor at half radius: %#v, want A=128", got)
+	}
+
+	noSurround := *br
+	noSurround.surround = nil
+	if got := plusPathGradientAt(nil, &noSurround, 10, 5); got.A != 255 {
+		t.Fatalf("boundary with default surround: %#v, want opaque white", got)
+	}
+
+	repeatedDegenerate := &plusBrush{
+		kind:        plusBrushPathGradient,
+		wrapMode:    plusWrapModeTile,
+		centerCol:   color.RGBA{A: 255},
+		centerPt:    plusPt{5, 5},
+		surround:    []color.RGBA{{R: 200, A: 255}},
+		boundaryPts: []plusPt{{6, 5}},
+	}
+	if got := plusPathGradientAt(nil, repeatedDegenerate, 7, 5); got.R != 0 {
+		t.Fatalf("repeated degenerate gradient: %#v, want center color", got)
+	}
+
+	centerOutside := &plusBrush{
+		kind:        plusBrushPathGradient,
+		wrapMode:    plusWrapModeClamp,
+		centerCol:   color.RGBA{A: 255},
+		centerPt:    plusPt{20, 5},
+		surround:    []color.RGBA{{R: 200, A: 255}},
+		boundaryPts: []plusPt{{0, 0}, {10, 0}, {10, 10}, {0, 10}},
+	}
+	if got := plusPathGradientAt(nil, centerOutside, 30, 5); got.R != 97 {
+		t.Fatalf("center outside boundary fallback: %#v, want R=97", got)
+	}
+}
+
 func TestPlusBrushRepresentativeColor(t *testing.T) {
 	if got := plusBrushRepresentativeColor(nil); got != (color.RGBA{}) {
 		t.Fatalf("nil: %#v", got)

@@ -57,7 +57,7 @@
 | 位图 | 已有部分 DIB、StretchDIBits、BitBlt/PatBlt | 完整 DIB 变体、全部相关 blit、ROP3/ROP4、Alpha/透明、掩码与渐变 |
 | 文本 | 有 ExtTextOutA/W 基础实现 | 字符集、字体映射、对齐、间距、dx/PDY、裁剪/不透明矩形、布局和转义完整 |
 | 色彩管理/调色板 | 未见完整处理链 | ICM、颜色空间、配置文件、调色板生命周期及相关记录 |
-| EMF+ | 已实现纯 Go 独立解析器、对象表、状态、绘图、图像、文本、路径、变换及 dual 模式 | 独立完整解析器、对象表、状态、绘图、图像、文本、路径、变换及 dual 模式 |
+| EMF+ | 已实现纯 Go 独立解析器、对象表、状态、绘图、图像、文本、路径、变换及 dual 模式；PathGradient 已增加边界采样/颜色插值/WrapMode 的部分回放 | 独立完整解析器、对象表、状态、绘图、图像、文本、路径、变换及 dual 模式 |
 | 渲染 API | 渲染后端为纯 Go 独立实现（SVG/栅格），无宿主私有包依赖 | 公开 renderer-neutral API 和独立 SVG/栅格后端 |
 | 测试 | 语句覆盖率 100%，含 29 个基准与 4 个 fuzz 目标回归语料 | 规范矩阵测试、畸形输入、模糊测试、跨平台和真实文件回归 |
 
@@ -325,7 +325,7 @@
 
 ## 5. EMR 记录覆盖矩阵
 
-本矩阵先按规范记录类别列出当前代码常量对应的已知记录。它是审计工作表；P0 阶段必须逐条对照选定版本的 MS-EMF 枚举，补齐章节、字段长度、语义和测试链接。当前状态统一为“待逐项审计”，不得推断为已支持。
+本矩阵先按规范记录类别列出当前代码常量对应的已知记录。它是审计工作表；P0 阶段必须逐条对照选定版本的 MS-EMF 枚举，补齐章节、字段长度、语义和测试链接。当前状态统一为“待逐项审计”，不得推断为已支持。EMF+ 对象/绘制语义由第 6 节单独维护；本批仅改动 EMF+ PathGradient，不改变本节 EMR 记录状态。
 
 状态定义：
 - `未审计`：尚未基于规范与代码/测试完成逐项核验。
@@ -504,7 +504,7 @@ EMF+ 记录承载于 EMR_COMMENT，但它们不是 EMR RecordType 的同一枚�
 
 渐变 Brush 的 PresetColors 位置已校验在 [0,1]；BlendFactors 必须至少含两个位置、首值为 0、末值为 1，位置与因子均限制在 [0,1]。规范对位置递增使用“generally”而非 MUST，因此不强加严格单调约束。
 
-TextureBrush 与 LinearGradient 回放现已区分 Tile、TileFlipX、TileFlipY、TileFlipXY 和 Clamp，并覆盖 tile 边界及负坐标；PathGradient 的 WrapMode 绘制语义仍需实现和验证。
+TextureBrush、LinearGradient 与 PathGradient 回放现已覆盖 Tile、TileFlipX、TileFlipY、TileFlipXY 和 Clamp 的采样；PathGradient 依据边界包围范围平铺/翻转，并沿中心到边界的射线插值多色 SurroundingColor。FocusScale、GammaCorrected、复杂/非凸边界及规范实现差分仍未完成，不能据此认定渐变画刷语义完整。
 
 具体 RecordType 名称和编号必须以锁定的 MS-EMFPLUS 版本导出的正式枚举为准；不得把上面分类清单当作完整枚举。
 
@@ -615,8 +615,9 @@ TextureBrush 与 LinearGradient 回放现已区分 Tile、TileFlipX、TileFlipY�
 | 2026-12-29 | P0/P7：EMF+ Pen 可选枚举字段约束 | 对照 [LineCapType](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/1b87da0b-bfd6-458a-805e-d99d6eb3b16b)、[LineJoinType](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/2ac2f9f4-56e4-4cfb-96dd-169229bc4517)、[LineStyle](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/3435a9d6-b0ba-4c73-bfd2-e7dbe6e7e9de)、[DashedLineCapType](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/411e7bbe-5513-40d1-b167-c8e08ab4d946)、[PenAlignment](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/22cd03cb-3602-4f0c-b5ef-777348a7ddf6) 与 [EmfPlusPenOptionalData](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/5ef071f3-f503-4f16-b027-7c4bcf2d1d81)：对每个已设置的可选字段验证数值属于规范枚举，并覆盖各枚举合法值及无效邻接值 | `go test ./... -run '^TestParsePlusPenFull$' -count=1` PASS；`go test ./... -count=1 -cover` 100.0%；`go vet ./...` PASS；`git diff --check` PASS | 本次提交 | MiterLimit、DashOffset、dash/compound 数组数值约束和 Pen 绘制语义尚待审计 |
 | 2026-12-29 | P0/P7：EMF+ CompoundLineData 数值约束 | 对照 [EmfPlusCompoundLineData](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/9b1387ba-6008-435b-9d13-878323083130)：拒绝非递增、重复、超出 [0,1] 及非有限值；修正公共测试夹具为合法规范值。Dash/Miter 数值未发现明确 MUST 限制，不凭经验加拒绝条件 | `go test ./... -run '^TestParsePlusPenFull$' -count=1` PASS；`go test ./... -count=1 -cover` 100.0%；`go vet ./...` PASS；`git diff --check` PASS | 本次提交 | MiterLimit、DashOffset 与 dashed line 长度的行为/绘制语义仍待测试 |
 | 2026-12-29 | P0/P7：EMF+ 渐变 Brush 混合数组约束 | 对照 [BlendColors](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/bab3d8e7-cc3c-44a4-a6be-2b4b88ab389c)、[BlendFactors](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/c8a8d3db-09ed-4b79-b7b4-f2c502df1869)、[LinearGradientBrushData](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/55bba6b0-bb57-4545-93f1-4c64f02b0a80) 与 [PathGradientBrushData](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/cfe9439a-f2b6-4663-9032-67ce8feea5aa)：拒绝范围外/非有限位置与因子、BlendFactors 少于两个位置或缺失 0/1 端点；不把“generally increasing”过度收紧为必须单调 | 定向渐变对象测试 PASS；`go test ./... -count=1 -cover` 100.0%；`go vet ./...` PASS；`git diff --check` PASS | 本次提交 | Gamma 标志的输入/输出语义与渐变绘制算法仍需验证 |
-| 2026-12-29 | P7：TextureBrush WrapMode 回放 | 对照 [WrapMode Enumeration](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/79d01e4a-6a59-4464-bd8c-2d3fe26df5bc)，实现纹理平铺、水平/垂直/双向翻转平铺和边界夹取；校验负坐标 tile parity 和 tile 边界像素 | `go test ./... -run '^TestPlusBrushColorAtKinds$' -count=1` PASS；`go test ./... -count=1 -cover` 100.0%；`go vet ./...` PASS；`git diff --check` PASS | 本次提交 | 线性/路径渐变 WrapMode 的重复/翻转语义仍未实现 |
-| 2026-12-29 | P7：LinearGradient WrapMode 回放 | 按矩形坐标分别处理 Tile、TileFlipX、TileFlipY、TileFlipXY、Clamp，计算平铺/镜像后的对角渐变采样位置；增加水平、垂直、双轴和负坐标回归 | `go test ./... -run '^(TestPlusLinearGradientAt|TestPlusLinearGradientWrapModes)$' -count=1` PASS；`go test ./... -count=1 -cover` 100.0%；`go vet ./...` PASS；`git diff --check` PASS | 本次提交 | PathGradient WrapMode、渐变绘制算法与规范样例对照仍待完成 |
+| 2026-12-29 | P7：TextureBrush WrapMode 回放 | 对照 [WrapMode Enumeration](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/79d01e4a-6a59-4464-bd8c-2d3fe26df5bc)，实现纹理平铺、水平/垂直/双向翻转平铺和边界夹取；校验负坐标 tile parity 和 tile 边界像素 | `go test ./... -run '^TestPlusBrushColorAtKinds$' -count=1` PASS；`go test ./... -count=1 -cover` 100.0%；`go vet ./...` PASS；`git diff --check` PASS | 本次提交 | 渐变画刷的几何采样、FocusScale/Gamma 与规范样例对照仍待完成 |
+| 2026-12-29 | P7：LinearGradient WrapMode 回放 | 按矩形坐标分别处理 Tile、TileFlipX、TileFlipY、TileFlipXY、Clamp，计算平铺/镜像后的对角渐变采样位置；增加水平、垂直、双轴和负坐标回归 | `go test ./... -run '^(TestPlusLinearGradientAt|TestPlusLinearGradientWrapModes)$' -count=1` PASS；`go test ./... -count=1 -cover` 100.0%；`go vet ./...` PASS；`git diff --check` PASS | 本次提交 | PathGradient 几何采样与规范样例对照仍待完成 |
+| 2026-12-29 | P7：PathGradient 边界采样与 WrapMode | 对照 [PathGradientBrushData](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/cfe9439a-f2b6-4663-9032-67ce8feea5aa)、[PathGradientBrushOptionalData](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/0008fc6a-b678-41a6-ab99-9be99fc14092) 和 [WrapMode](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/79d01e4a-6a59-4464-bd8c-2d3fe26df5bc)：应用画刷矩阵逆变换，以中心点到边界的射线求采样比例，按周界位置插值 SurroundingColor，支持 PresetColors/BlendFactors alpha 混合，并覆盖 Tile、四向翻转和 Clamp 的边界/外部采样 | 定向路径渐变测试 PASS；`go test ./... -count=1 -cover` 99.9%；`go vet ./...` PASS；`git diff --check` PASS | FocusScale/GammaCorrected 的渲染语义及复杂/非凸路径与规范实现对照仍待审计；本批不代表路径渐变全部语义完成 |
 
 后续批次必须更新本表，并同步更新第 5、6 节覆盖矩阵。不得仅因代码中出现 case 就把记录状态标为完成。
 

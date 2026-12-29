@@ -189,54 +189,150 @@ func plusLinearGradientAt(e *EMF, br *plusBrush, x, y float64) color.RGBA {
 
 func plusPathGradientAt(e *EMF, br *plusBrush, x, y float64) color.RGBA {
 	q := plusLogicalPoint(e, x, y)
-	sur := color.RGBA{A: 255}
-	if len(br.surround) > 0 {
-		sur = br.surround[0]
+	if br.hasMatrix {
+		if inv, ok := br.matrix.inv(); ok {
+			q = inv.apply(q)
+		}
 	}
-	// 以边界包围盒中心到边界的最大距离作为衰减半径。
-	center := br.centerPt
-	radius := 0.0
+
+	var polys [][]plusPt
+	if len(br.boundaryPts) > 0 {
+		polys = [][]plusPt{br.boundaryPts}
+	} else if br.boundaryPath != nil {
+		polys = pathPolys(br.boundaryPath)
+	}
+	if len(polys) == 0 {
+		return br.centerCol
+	}
+
 	minX, minY := math.Inf(1), math.Inf(1)
 	maxX, maxY := math.Inf(-1), math.Inf(-1)
-	extend := func(p plusPt) {
-		if p.X < minX {
-			minX = p.X
-		}
-		if p.X > maxX {
-			maxX = p.X
-		}
-		if p.Y < minY {
-			minY = p.Y
-		}
-		if p.Y > maxY {
-			maxY = p.Y
+	pointCount := 0
+	for _, poly := range polys {
+		pointCount += len(poly)
+		for _, p := range poly {
+			minX = math.Min(minX, p.X)
+			minY = math.Min(minY, p.Y)
+			maxX = math.Max(maxX, p.X)
+			maxY = math.Max(maxY, p.Y)
 		}
 	}
-	for _, p := range br.boundaryPts {
-		extend(p)
+	if br.wrapMode != plusWrapModeClamp && maxX > minX && maxY > minY {
+		u := (q.X - minX) / (maxX - minX)
+		v := (q.Y - minY) / (maxY - minY)
+		flipX := br.wrapMode == plusWrapModeTileFlipX || br.wrapMode == plusWrapModeTileFlipXY
+		flipY := br.wrapMode == plusWrapModeTileFlipY || br.wrapMode == plusWrapModeTileFlipXY
+		if u < 0 || u > 1 {
+			u = wrapPlusGradientCoordinate(u, br.wrapMode, flipX)
+		}
+		if v < 0 || v > 1 {
+			v = wrapPlusGradientCoordinate(v, br.wrapMode, flipY)
+		}
+		q = plusPt{minX + u*(maxX-minX), minY + v*(maxY-minY)}
 	}
-	if br.boundaryPath != nil {
-		for _, poly := range pathPolys(br.boundaryPath) {
+
+	t, boundaryColor, ok := plusPathGradientBoundaryColor(polys, br.surround, pointCount, br.centerPt, q)
+	if !ok {
+		if len(br.surround) > 0 {
+			boundaryColor = br.surround[0]
+		} else {
+			boundaryColor = color.RGBA{A: 255}
+		}
+		radius := 0.0
+		for _, poly := range polys {
 			for _, p := range poly {
-				extend(p)
+				radius = math.Max(radius, math.Hypot(p.X-br.centerPt.X, p.Y-br.centerPt.Y))
 			}
 		}
-	}
-	if !math.IsInf(minX, 0) {
-		cx, cy := (minX+maxX)/2, (minY+maxY)/2
-		radius = math.Max(maxX-minX, maxY-minY) / 2
-		if radius <= 0 {
+		if radius == 0 {
 			radius = 1
 		}
-		_ = cx
-		_ = cy
+		distance := math.Hypot(q.X-br.centerPt.X, q.Y-br.centerPt.Y)
+		t = distance / radius
 	}
-	d := math.Hypot(q.X-center.X, q.Y-center.Y)
-	t := 0.0
-	if radius > 0 {
-		t = clampFloat(d/radius, 0, 1)
+
+	if br.wrapMode == plusWrapModeClamp {
+		t = clampFloat(t, 0, 1)
+	} else if t < 0 || t > 1 {
+		flip := br.wrapMode == plusWrapModeTileFlipX ||
+			br.wrapMode == plusWrapModeTileFlipY ||
+			br.wrapMode == plusWrapModeTileFlipXY
+		t = wrapPlusGradientCoordinate(t, br.wrapMode, flip)
 	}
-	return plusLerpColor(br.centerCol, sur, t)
+
+	if len(br.presetCols) > 0 {
+		return plusStopsColor(br.presetCols, br.blendPos, t)
+	}
+	c := plusLerpColor(br.centerCol, boundaryColor, t)
+	if len(br.blendFac) > 0 {
+		factor := br.blendFac[len(br.blendFac)-1]
+		if len(br.blendPos) == len(br.blendFac) {
+			factor = br.blendFac[0]
+			for i := 1; i < len(br.blendPos); i++ {
+				if t <= br.blendPos[i] {
+					d := br.blendPos[i] - br.blendPos[i-1]
+					if d > 0 {
+						k := (t - br.blendPos[i-1]) / d
+						factor = br.blendFac[i-1] + (br.blendFac[i]-br.blendFac[i-1])*k
+					}
+					break
+				}
+			}
+		}
+		c.A = uint8(float64(c.A)*clampFloat(factor, 0, 1) + 0.5)
+	}
+	return c
+}
+
+func plusPathGradientBoundaryColor(polys [][]plusPt, colors []color.RGBA, pointCount int, center, q plusPt) (float64, color.RGBA, bool) {
+	dx, dy := q.X-center.X, q.Y-center.Y
+	distance := math.Hypot(dx, dy)
+	if distance == 0 || pointCount == 0 {
+		return 0, color.RGBA{}, false
+	}
+	dx, dy = dx/distance, dy/distance
+	best := math.Inf(1)
+	var bestColor color.RGBA
+	offset := 0
+	for _, poly := range polys {
+		if len(poly) < 2 {
+			offset += len(poly)
+			continue
+		}
+		for i, a := range poly {
+			b := poly[(i+1)%len(poly)]
+			edgeX, edgeY := b.X-a.X, b.Y-a.Y
+			denom := dx*edgeY - dy*edgeX
+			if math.Abs(denom) < 1e-12 {
+				continue
+			}
+			fromX, fromY := a.X-center.X, a.Y-center.Y
+			rayDistance := (fromX*edgeY - fromY*edgeX) / denom
+			edgePos := (fromX*dy - fromY*dx) / denom
+			if rayDistance <= 1e-9 || edgePos < -1e-9 || edgePos > 1+1e-9 || rayDistance >= best {
+				continue
+			}
+			best = rayDistance
+			if len(colors) > 0 {
+				position := (float64(offset+i) + clampFloat(edgePos, 0, 1)) * float64(len(colors)) / float64(pointCount)
+				position = math.Mod(position, float64(len(colors)))
+				if position < 0 {
+					position += float64(len(colors))
+				}
+				colorIndex := int(math.Floor(position))
+				nextIndex := (colorIndex + 1) % len(colors)
+				bestColor = plusLerpColor(colors[colorIndex], colors[nextIndex], position-float64(colorIndex))
+			}
+		}
+		offset += len(poly)
+	}
+	if math.IsInf(best, 1) {
+		return 0, color.RGBA{}, false
+	}
+	if len(colors) == 0 {
+		return distance / best, color.RGBA{A: 255}, true
+	}
+	return distance / best, bestColor, true
 }
 
 // plusBrushRepresentativeColor 返回矢量后端可用的单色近似。
