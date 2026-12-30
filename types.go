@@ -143,7 +143,8 @@ type paletteObj struct {
 func (paletteObj) gdiObject() {}
 
 type regionObj struct {
-	rects []RectL
+	rects     []RectL
+	canonical bool // rects are sorted, disjoint horizontal bands
 }
 
 func (regionObj) gdiObject() {}
@@ -152,7 +153,7 @@ func (r *regionObj) clone() *regionObj {
 	if r == nil {
 		return nil
 	}
-	return &regionObj{rects: append([]RectL(nil), r.rects...)}
+	return &regionObj{rects: append([]RectL(nil), r.rects...), canonical: r.canonical}
 }
 
 // bounds returns the bounding rectangle of the region's rectangles.

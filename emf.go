@@ -296,6 +296,9 @@ func recordVariableDataError(typ uint32, rec []byte, lim Limits) (error, string)
 	if kind, msg := polyRecordError(typ, rec, lim); msg != "" {
 		return kind, msg
 	}
+	if kind, msg := regionRecordError(typ, rec, lim); msg != "" {
+		return kind, msg
+	}
 	return ErrInvalidEMF, dibRecordVariableDataError(typ, rec)
 }
 

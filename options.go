@@ -15,17 +15,18 @@ const (
 // Limits bounds resource usage during parsing and playback. Zero values pick
 // the corresponding DefaultLimits value.
 type Limits struct {
-	MaxRecords         int
-	MaxRecordBytes     int
-	MaxObjects         int
-	MaxPoints          int
-	MaxPathPoints      int
-	MaxImagePixels     int64
-	MaxImageBytes      int
-	MaxStringLen       int
-	MaxDescriptionLen  int
-	MaxEMFPlusRecords  int
-	MaxEMFPlusObjects  int
+	MaxRecords        int
+	MaxRecordBytes    int
+	MaxObjects        int
+	MaxPoints         int
+	MaxPathPoints     int
+	MaxRegionRects    int
+	MaxImagePixels    int64
+	MaxImageBytes     int
+	MaxStringLen      int
+	MaxDescriptionLen int
+	MaxEMFPlusRecords int
+	MaxEMFPlusObjects int
 }
 
 // DefaultLimits returns conservative safety limits for untrusted input.
@@ -36,6 +37,7 @@ func DefaultLimits() Limits {
 		MaxObjects:        1 << 16,
 		MaxPoints:         1 << 20,
 		MaxPathPoints:     1 << 20,
+		MaxRegionRects:    1 << 16,
 		MaxImagePixels:    64 << 20,
 		MaxImageBytes:     64 << 20,
 		MaxStringLen:      1 << 20,
@@ -61,6 +63,9 @@ func (l Limits) normalized() Limits {
 	}
 	if l.MaxPathPoints <= 0 {
 		l.MaxPathPoints = d.MaxPathPoints
+	}
+	if l.MaxRegionRects <= 0 {
+		l.MaxRegionRects = d.MaxRegionRects
 	}
 	if l.MaxImagePixels <= 0 {
 		l.MaxImagePixels = d.MaxImagePixels

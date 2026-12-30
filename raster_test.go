@@ -165,12 +165,28 @@ func TestRasterClipBounds(t *testing.T) {
 	if b := dev2.clipBounds(); !b.Empty() {
 		t.Fatalf("empty clip bounds = %v", b)
 	}
-	// Fractional mapping uses floor/ceil.
+	// Centre-sampling maps the fractional bounds {10/3,40/3} to integer
+	// pixels {3,...,12}. clipBounds is the tight enclosure of inClip's mask.
 	e.dc.windowExt = SizeL{CX: 3, CY: 3}
 	e.dc.viewExt = SizeL{CX: 10, CY: 10}
 	e.dc.clip = &regionObj{rects: []RectL{{1, 1, 4, 4}}}
-	if b := dev2.clipBounds(); b != image.Rect(3, 3, 14, 14) {
-		t.Fatalf("fractional clip bounds = %v", b)
+	if got := dev2.clipBounds(); got != image.Rect(3, 3, 13, 13) {
+		t.Fatalf("fractional clip bounds = %v", got)
+	}
+	// Device coverage is centre-sampled, and clipBounds must agree with inClip.
+	e.dc.viewExt = SizeL{CX: 20, CY: 20}
+	e.dc.clip = &regionObj{rects: []RectL{{1, 1, 4, 4}}}
+	want := image.Rect(7, 7, 27, 27).Intersect(dev2.img.Bounds())
+	if got := dev2.clipBounds(); got != want {
+		t.Fatalf("fractional clip bounds = %v, want %v", got, want)
+	}
+	for y := 0; y < 20; y++ {
+		for x := 0; x < 20; x++ {
+			wantIn := image.Pt(x, y).In(want)
+			if got := dev2.inClip(x, y); got != wantIn {
+				t.Fatalf("fractional inClip(%d,%d) = %v, bounds membership = %v", x, y, got, wantIn)
+			}
+		}
 	}
 	// Multiple rects union, then intersect with image bounds.
 	e.dc.windowExt = SizeL{CX: 1, CY: 1}

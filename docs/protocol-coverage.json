@@ -125,13 +125,15 @@
         "names.go",
         "records_play.go",
         "poly.go",
-        "emf.go"
+        "emf.go",
+        "raster.go"
       ],
       "testFiles": [
         "poly_structure_test.go",
         "poly_playback_test.go",
         "poly_render_test.go",
-        "poly_raster_test.go"
+        "poly_raster_test.go",
+        "clip_raster_wire_geometry_test.go"
       ],
       "testNames": [
         "TestPolyRecordErrorUnknownAndShort",
@@ -146,9 +148,10 @@
         "TestPolyPolygonPolylineGeometryAndNegative16",
         "TestPolyRenderBackendPolygonAndPolyline",
         "TestPolyRasterPolygonFillAndOutline",
-        "TestPolyRasterPolyFillMode"
+        "TestPolyRasterPolyFillMode",
+        "TestClipRasterDIRECTWirePolygonFill"
       ],
-      "notes": "结构：严格模式校验固定头、Count/PolyCount 声明与 N×Points 数组边界、整数溢出及 MaxPoints；兼容模式对损坏记录生成诊断且不绘制。32-bit 多边形，支持画刷填充和画笔轮廓；16-bit 点按有符号解析。已实现并测试：数据点逐个传入后端，折线保持开放，多边形按有效画刷填充并创建画笔闭合环，多组彼此独立；PolyFillMode、16-bit 相对坐标、空对象和未引用点已有定向回放或渲染回归。相关测试提供合法回放、对象空值/笔刷/填充模式及后端输出证据。语义/测试仍标未审计：GDI 精确舍入/抗锯齿、Bezier 展平及像素级差异、组合路径与真实文件回归尚未完成独立规范审计；本批仅晋级结构状态，不代表协议 100%。"
+      "notes": "结构：严格模式校验固定头、Count/PolyCount 声明与 N×Points 数组边界、整数溢出及 MaxPoints；兼容模式对损坏记录生成诊断且不绘制。32-bit 多边形，支持画刷填充和画笔轮廓；16-bit 点按有符号解析。已实现并测试：数据点逐个传入后端，折线保持开放，多边形按有效画刷填充并创建画笔闭合环，多组彼此独立；PolyFillMode、16-bit 相对坐标、空对象和未引用点已有定向回放或渲染回归。相关测试提供合法回放、对象空值/笔刷/填充模式及后端输出证据。语义/测试仍标未审计：GDI 精确舍入/抗锯齿、Bezier 展平及像素级差异、组合路径与真实文件回归尚未完成独立规范审计；本批仅晋级结构状态，不代表协议 100%。 本轮新增纯 Go Raster 真实 wire 与独立像素 oracle 回归（TestClipRasterDIRECTWirePolygonFill）：alternate/winding 自交星形、实色 MASKPENNOT、pattern + 负 brushOrg + INTERSECTCLIPRECT + XORPEN、BS_NULL 不填充但宽 2 实色笔仍描边。仅 identity 整数直线近似，不改变结构/语义/测试审计状态。"
     },
     {
       "id": "MS-EMF:record:4",
@@ -854,15 +857,21 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "clip_region.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "clip_region_test.go",
+        "clip_records_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestRegionBudgetsAtomicAndExtremeCoordinates",
+        "TestClipRecordsOffset",
+        "TestClipRecordsFullStream"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "本地实现登记：校验固定 16 字节 [dx,dy] 有符号参数；无界默认偏移后仍为无界，显式空集保持独立有限空集，有限区域产生不共享存储的新快照。偏移以 int64 计算并检查 int32 范围与区域预算，零偏移也返回独立副本，失败不提交、不改原区域。定向测试覆盖负位移、零偏移独立性、跨 int32 极值、四类坐标溢出、矩形预算失败、短记录及额外对齐/未对齐字节、严格/兼容诊断与状态原子性；真实全流测试覆盖偏移与矩形裁剪、元区域和保存恢复的组合。仍为本地矩形集合近似，未宣称完整规范/精确 GDI 审计。本轮新增的完整裁剪流种子参与 FuzzIsEMFAndValidate 的 25s、parallel=1 有界运行（该 target 实际 307269 次执行，PASS），新增 1 条单记录体种子参与 FuzzRecordStream 的 25s、parallel=1 有界运行（该 target 实际 80982 次执行，PASS）；未观察到 crash/hang，仅为健壮性证据，非完整语义审计或长期/全矩阵 fuzz。结构、语义、测试状态保守保持“未审计”。"
     },
     {
       "id": "MS-EMF:record:27",
@@ -908,15 +917,24 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "clip_region.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "clip_region_test.go",
+        "clip_records_test.go",
+        "records_play_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestCanonicalAndCombineRandomOracle",
+        "TestRegionBudgetsAtomicAndExtremeCoordinates",
+        "TestClipRecordsSetMetaRegion",
+        "TestClipRecordsFullStream",
+        "TestPlayRecordSetMetargnNoOpFixture"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "本地实现登记：记录须恰为 8 字节头且无参数；首次调用把当前裁剪保存为元区域并把当前裁剪设为无界默认，此后将元区域与当前裁剪作为独立可空状态求交。有限元区域与有限裁剪按 AND 组合，无界一方不缩小另一方，显式空集与无界严格区分；成功后当前裁剪清为无界，失败不改任一方且不绘制。定向测试覆盖首次/重复调用、无界/显式空/有限组合、交空、预算失败与操作数不可变、畸形长度和严格/兼容策略；已有整流测试确认多次 SETMETARGN 在偏移、排除、保存恢复序列中的结果。元区域是本项目回放的内部 DC 状态模型，不据此宣称 MS-EMF Regions 已完整审计。本轮新增的完整裁剪流种子参与 FuzzIsEMFAndValidate 的 25s、parallel=1 有界运行（该 target 实际 307269 次执行，PASS），新增 1 条单记录体种子参与 FuzzRecordStream 的 25s、parallel=1 有界运行（该 target 实际 80982 次执行，PASS）；未观察到 crash/hang，仅为健壮性证据，非完整语义审计或长期/全矩阵 fuzz。结构、语义、测试状态保守保持“未审计”。"
     },
     {
       "id": "MS-EMF:record:29",
@@ -935,15 +953,22 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "clip_region.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "clip_region_test.go",
+        "clip_records_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestCanonicalAndCombineRandomOracle",
+        "TestRegionBudgetsAtomicAndExtremeCoordinates",
+        "TestClipRecordsRectModes",
+        "TestClipRecordsFullStream"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "本地实现登记：校验固定 24 字节参数，拒绝空或倒置矩形；在有限裁剪上按 RGN_DIFF 减去半开矩形 [left,right) × [top,bottom)，可产生孔洞、矩形带或显式空集。从无界默认裁剪排除有限矩形不可表示，按 UnsupportedPolicy 报告且不修改 clip/meta。畸形或超预算在严格模式报错、兼容模式诊断且旧裁剪/元区域不变；定向测试覆盖挖洞、不相交、全部排除、显式空、无界拒绝策略、预算增长失败与无绘制副作用，并验证其在含保存恢复的真实记录流中的交互。半开边界是本地实现选择，不宣称精确 GDI 或规范措辞已完成审计。本轮新增的完整裁剪流种子参与 FuzzIsEMFAndValidate 的 25s、parallel=1 有界运行（该 target 实际 307269 次执行，PASS），新增 1 条单记录体种子参与 FuzzRecordStream 的 25s、parallel=1 有界运行（该 target 实际 80982 次执行，PASS）；未观察到 crash/hang，仅为健壮性证据，非完整语义审计或长期/全矩阵 fuzz。结构、语义、测试状态保守保持“未审计”。"
     },
     {
       "id": "MS-EMF:record:30",
@@ -962,15 +987,30 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "clip_region.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "clip_region_test.go",
+        "clip_records_test.go",
+        "clip_raster_dib_test.go",
+        "clip_raster_wire_ops_test.go",
+        "clip_raster_wire_geometry_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestCanonicalAndCombineRandomOracle",
+        "TestRegionBudgetsAtomicAndExtremeCoordinates",
+        "TestClipRecordsRectModes",
+        "TestClipRecordsFullStream",
+        "TestClipRasterDIRECTWirePATBLT",
+        "TestClipRasterDIRECTWire24Bit",
+        "TestClipRasterDIRECTWireROPAndBrushes",
+        "TestClipRasterDIRECTWirePolygonFill",
+        "TestClipRasterDIRECTWirePathFillAndStroke"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "本地实现登记：校验固定 24 字节参数，拒绝空或倒置矩形；以半开 [left,right) × [top,bottom) 模型与当前裁剪求交。无界默认与有限矩形相交收紧为有限，已有有限裁剪按 AND 规范化，结果可为显式空集；不改元区域。畸形、超预算按严格/兼容策略诊断且不提交部分裁剪，UnsupportedPolicy 测试也覆盖不支持的边界情形；定向测试覆盖收紧、裁剪、不相交、两条带及预算失败等。已有 Raster 真实 wire 定向回归覆盖裁剪后的 PATBLT、24-bit DIB、ROP/笔刷及路径几何绘制，其中几何与 PATBLT/ROP/DIB 用例使用独立像素预期；这些是局部近似/定向证据，不是所有后端的 GDI 差分。半开边界与裕量处理属于本地实现选择，规范措辞及精确边界行为仍未完整审计。本轮新增的完整裁剪流种子参与 FuzzIsEMFAndValidate 的 25s、parallel=1 有界运行（该 target 实际 307269 次执行，PASS），新增 1 条单记录体种子参与 FuzzRecordStream 的 25s、parallel=1 有界运行（该 target 实际 80982 次执行，PASS）；未观察到 crash/hang，仅为健壮性证据，非完整语义审计或长期/全矩阵 fuzz。结构、语义、测试状态保守保持“未审计”。"
     },
     {
       "id": "MS-EMF:record:31",
@@ -1043,15 +1083,25 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "dc.go",
+        "types.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "clip_records_test.go",
+        "dc_test.go",
+        "records_play2_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestClipRecordsSaveRestoreAtomicity",
+        "TestClipRecordsSaveRestoreValidation",
+        "TestClipRecordsFullStream",
+        "TestDCCloneSaveRestore",
+        "TestPlayRecordClipAndState"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "本地实现登记：记录须恰为 8 字节头、无参数；回放通过 dc.saveDC() 把独立快照压入 DC 栈。clone 复制对象表 map，深拷贝裁剪与元区域、路径点及文本间距切片，并保存当前 struct 中已实现的画笔/画刷选择、变换、对象句柄计数等 DC 状态。定向测试覆盖连续保存的栈深度、保存后修改世界变换/窗口范围/对象/path/textDx 不污染旧快照、裁剪/元区域不共享指针、恢复后对象表及新分配存储隔离，以及畸形长度/额外字节在严格和兼容模式的诊断与零状态修改、不绘制；真实全流测试覆盖 SAVEDC 与后续偏移和 RESTOREDC 的交互。该状态模型不完全等价于规范中所有 DC 槽位，未宣称每个字段或规范逐句已经审计。本轮新增的完整裁剪流种子参与 FuzzIsEMFAndValidate 的 25s、parallel=1 有界运行（该 target 实际 307269 次执行，PASS），新增 1 条单记录体种子参与 FuzzRecordStream 的 25s、parallel=1 有界运行（该 target 实际 80982 次执行，PASS）；未观察到 crash/hang，仅为健壮性证据，非完整语义审计或长期/全矩阵 fuzz。结构、语义、测试状态保守保持“未审计”。"
     },
     {
       "id": "MS-EMF:record:34",
@@ -1070,15 +1120,25 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "dc.go",
+        "types.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "clip_records_test.go",
+        "dc_test.go",
+        "records_play2_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestClipRecordsSaveRestoreAtomicity",
+        "TestClipRecordsSaveRestoreValidation",
+        "TestClipRecordsFullStream",
+        "TestDCCloneSaveRestore",
+        "TestPlayRecordClipAndState"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "本地记录层实现登记：须恰为含 12 字节头的有符号 SavedDC 选择器；接受有效负相对选择器（-1 为最近快照），拒绝 0、正值、MinInt32、无状态或越界。恢复以深拷贝快照替换当前 DC 的裁剪/元区域、对象表、选中对象、路径、文本间距及已保存的其他 DC 状态，并丢弃目标位置及其后的栈项；失败不修改栈或 DC。定向测试覆盖嵌套相对恢复、裁剪/meta 非别名及深拷贝、对象表与路径切片隔离、变换/范围/画笔恢复、合法 -1、非正/极小/越界选择器、截断/额外字节/对齐、严格报错与兼容诊断且零状态副作用、不绘制，以及整段流中语义错误的记录索引/偏移；已有旧测试覆盖 SAVEDC/RESTOREDC 对背景色与基本裁剪的回放。非负绝对索引只在其他测试直接调用 DC helper 时出现，记录层不接受；不据此宣称规范全部索引/边界语义或所有 DC 槽位已审计。本轮新增的完整裁剪流种子参与 FuzzIsEMFAndValidate 的 25s、parallel=1 有界运行（该 target 实际 307269 次执行，PASS），新增 1 条单记录体种子参与 FuzzRecordStream 的 25s、parallel=1 有界运行（该 target 实际 80982 次执行，PASS）；未观察到 crash/hang，仅为健壮性证据，非完整语义审计或长期/全矩阵 fuzz。结构、语义、测试状态保守保持“未审计”。"
     },
     {
       "id": "MS-EMF:record:35",
@@ -1838,15 +1898,18 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "path.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "clip_raster_wire_geometry_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestClipRasterDIRECTWirePathFillAndStroke"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "作为路径序列起点，与 ENDPATH、CLOSEFIGURE、FILLPATH、STROKEPATH、STROKEANDFILLPATH 联用，验证嵌套环、图案/ROP/clip、空画刷和仅填充/仅描边/先填后描行为。 本轮补充纯 Go Raster 真实 wire 证据（严格 Parse/Play，identity、整数逻辑坐标的直线路径，独立像素 oracle 对照），不代表完整审计或 GDI 精确一致：结构/语义/测试状态均保守保持“未审计”：本轮未审计固定字段/严格错误分支，未验证曲线展平与洞组合、世界/视口变换/缩放/旋转、路径点上限或退化精度，也未做其他后端、真实文件或 Windows GDI 差分。"
     },
     {
       "id": "MS-EMF:record:60",
@@ -1865,15 +1928,18 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "path.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "clip_raster_wire_geometry_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestClipRasterDIRECTWirePathFillAndStroke"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "作为路径结束记录参与各路径测试；观察到 ENDPATH 后路径仍可填充，FILLPATH 消费 pending path 后再次 FILLPATH 不改图，ABORTPATH 后 FILLPATH/STROKEPATH 不改图。 本轮补充纯 Go Raster 真实 wire 证据（严格 Parse/Play，identity、整数逻辑坐标的直线路径，独立像素 oracle 对照），不代表完整审计或 GDI 精确一致：结构/语义/测试状态均保守保持“未审计”：本轮未审计固定字段/严格错误分支，未验证曲线展平与洞组合、世界/视口变换/缩放/旋转、路径点上限或退化精度，也未做其他后端、真实文件或 Windows GDI 差分。"
     },
     {
       "id": "MS-EMF:record:61",
@@ -1892,15 +1958,18 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "path.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "clip_raster_wire_geometry_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestClipRasterDIRECTWirePathFillAndStroke"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "嵌套环与描边测试用它显式闭合 figure；另验证未 CLOSE 的尾部可被 FILLPATH 隐式闭合而 STROKEPATH 不补闭合尾边。不声称 CLOSE/Move 的所有组合已覆盖。 本轮补充纯 Go Raster 真实 wire 证据（严格 Parse/Play，identity、整数逻辑坐标的直线路径，独立像素 oracle 对照），不代表完整审计或 GDI 精确一致：结构/语义/测试状态均保守保持“未审计”：本轮未审计固定字段/严格错误分支，未验证曲线展平与洞组合、世界/视口变换/缩放/旋转、路径点上限或退化精度，也未做其他后端、真实文件或 Windows GDI 差分。"
     },
     {
       "id": "MS-EMF:record:62",
@@ -1919,15 +1988,19 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "path.go",
+        "raster.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "clip_raster_wire_geometry_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestClipRasterDIRECTWirePathFillAndStroke"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "路径多条环作为一个区域扫描填充：WINDING 同向内环保持实心、反向内环镂空；ALTERNATE 同向和反向内环均镂空；pattern + 负 brushOrg + INTERSECTCLIPRECT + XORPEN 与独立 oracle 一致；BS_NULL 不改图；不描边。 本轮补充纯 Go Raster 真实 wire 证据（严格 Parse/Play，identity、整数逻辑坐标的直线路径，独立像素 oracle 对照），不代表完整审计或 GDI 精确一致：结构/语义/测试状态均保守保持“未审计”：本轮未审计固定字段/严格错误分支，未验证曲线展平与洞组合、世界/视口变换/缩放/旋转、路径点上限或退化精度，也未做其他后端、真实文件或 Windows GDI 差分。"
     },
     {
       "id": "MS-EMF:record:63",
@@ -1946,15 +2019,19 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "path.go",
+        "raster.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "clip_raster_wire_geometry_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestClipRasterDIRECTWirePathFillAndStroke"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "先填充后描边；BS_NULL 画刷下矩形路径仅以宽 2 实色笔输出轴对齐轮廓，与独立描边 oracle 一致；不覆盖复杂斜线、join、虚线或纹理描边。 本轮补充纯 Go Raster 真实 wire 证据（严格 Parse/Play，identity、整数逻辑坐标的直线路径，独立像素 oracle 对照），不代表完整审计或 GDI 精确一致：结构/语义/测试状态均保守保持“未审计”：本轮未审计固定字段/严格错误分支，未验证曲线展平与洞组合、世界/视口变换/缩放/旋转、路径点上限或退化精度，也未做其他后端、真实文件或 Windows GDI 差分。"
     },
     {
       "id": "MS-EMF:record:64",
@@ -1973,15 +2050,19 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "path.go",
+        "raster.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "clip_raster_wire_geometry_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestClipRasterDIRECTWirePathFillAndStroke"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "仅描边不填充；不闭合未闭合尾段；路径外 LINETO 立即绘制且后续 ABORTPATH 不撤销已提交线段；不覆盖复杂描边或几何笔细节。 本轮补充纯 Go Raster 真实 wire 证据（严格 Parse/Play，identity、整数逻辑坐标的直线路径，独立像素 oracle 对照），不代表完整审计或 GDI 精确一致：结构/语义/测试状态均保守保持“未审计”：本轮未审计固定字段/严格错误分支，未验证曲线展平与洞组合、世界/视口变换/缩放/旋转、路径点上限或退化精度，也未做其他后端、真实文件或 Windows GDI 差分。"
     },
     {
       "id": "MS-EMF:record:65",
@@ -2057,12 +2138,17 @@
         "records_play.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "clip_records_test.go",
+        "records_play2_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestClipRecordsSelectClipPathPolicy",
+        "TestClipRecordsFullStream",
+        "TestPlayRecordClipAndState"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "本地实现仅登记记录并校验参数：要求 12 字节记录头和 4 字节 RegionMode；定向测试覆盖截断、额外字节、非法模式、严格/兼容诊断且不改状态。合法记录随后始终按 UnsupportedPolicy 报告 UnsupportedError/诊断或忽略，不把路径或其外接矩形当作裁剪区域，不修改 clip/meta、关闭中的路径或绘制设备。该记录有意不实现路径裁剪，现有真实全流测试显式使用 UnsupportedWarn 并在 SELECTCLIPPATH 处期望一条诊断，不能描述为严格零诊断全流。本轮新增的完整裁剪流种子参与 FuzzIsEMFAndValidate 的 25s、parallel=1 有界运行（该 target 实际 307269 次执行，PASS），新增 1 条单记录体种子参与 FuzzRecordStream 的 25s、parallel=1 有界运行（该 target 实际 80982 次执行，PASS）；未观察到 crash/hang，仅说明不崩溃/挂起，不代表路径裁剪已支持。结构、语义、测试状态保守保持“未审计”。"
     },
     {
       "id": "MS-EMF:record:68",
@@ -2126,8 +2212,8 @@
       "constant": "EMR_FILLRGN",
       "name": "EMR_FILLRGN",
       "spec": {
-        "chapter": "§2.1.1",
-        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+        "chapter": "§2.3.5.10",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/a1bb0f88-bb22-4956-b45a-7005546561cc"
       },
       "structureStatus": "未审计",
       "semanticStatus": "未审计",
@@ -2135,15 +2221,32 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "region_ops.go",
+        "region_ops_raster.go",
+        "raster.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "region_ops_test.go",
+        "region_ops_bounds_test.go",
+        "region_ops_wire_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestRegionGeometryWire",
+        "TestRegionBrushesWire",
+        "TestRegionPatternBrushesWire",
+        "TestRegionROP2AndInvert",
+        "TestRegionWireValidation",
+        "TestRegionMappingSupportedRaster",
+        "TestRegionBoundsRejectsInvalidEnclosure",
+        "TestRegionBoundsPriorityAndWireRecovery",
+        "TestRegionBoundsValidAndEmptyRaster",
+        "TestRegionWireClipAndBoundsRecovery",
+        "TestRegionWireMetaMapPatternRestore"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "本地实现登记：wire 解码通用头、Bounds、RgnDataSize、ihBrush 及变长 RegionData，要求记录长度、固定字段和 RgnDataSize 一致；RegionData 按本地严格政策校验并规范化。Bounds 是非空源区域的逻辑包围盒：接受更宽松的包围但不裁源几何，必须为正面积且完整包含源，否则原子拒绝；空源不据 Bounds 限制。显式画刷不改变 DC 当前所选画刷；仅纯 Go Raster 支持正向整数仿射映射，按当前 clip/元区域门控并遵循实色、24 位 DIB 图案近似、COPY 不透明写入与 ROP2。定向测试含真实 wire 独立像素 oracle、裁剪/映射/图案/SAVE-RESTORE 与畸形 Bounds 的严格/兼容恢复及重放；新增区域流种子已参与本批的两个有界 fuzz（各 10s、parallel=1，PASS，无 crash/hang）。仅健壮性与本地语义证据，未做 GDI 差分或完整规范审计；hatch 仅近似，非 Raster 后端及任意变换/负缩放不包含，三状态保持未审计。"
     },
     {
       "id": "MS-EMF:record:72",
@@ -2153,8 +2256,8 @@
       "constant": "EMR_FRAMERGN",
       "name": "EMR_FRAMERGN",
       "spec": {
-        "chapter": "§2.1.1",
-        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+        "chapter": "§2.3.5.11",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/c370fc16-9045-467b-a125-7239428df6b3"
       },
       "structureStatus": "未审计",
       "semanticStatus": "未审计",
@@ -2162,15 +2265,32 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "region_ops.go",
+        "region_ops_raster.go",
+        "raster.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "region_ops_test.go",
+        "region_ops_bounds_test.go",
+        "region_ops_wire_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestRegionGeometryWire",
+        "TestRegionBrushesWire",
+        "TestRegionFrameOracle",
+        "TestRegionROP2AndInvert",
+        "TestRegionWireValidation",
+        "TestRegionMappingSupportedRaster",
+        "TestRegionBoundsRejectsInvalidEnclosure",
+        "TestRegionBoundsPriorityAndWireRecovery",
+        "TestRegionBoundsValidAndEmptyRaster",
+        "TestRegionWireClipAndBoundsRecovery",
+        "TestRegionWireMetaMapPatternRestore"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "本地实现登记：wire 依次解码通用头、Bounds、RgnDataSize、ihBrush、有符号 Width/Height 与变长 RegionData，校验确切长度及布局；Bounds 对非空源采用与 FILLRGN 相同的宽松包围政策，空源不受其限制。边框按 R 减去四个对角移位后源区域的交集计算，取宽高绝对值，零宽为零高或零线宽时无绘制；仅纯 Go Raster 支持正向整数仿射映射和当前 clip/元区域门控。显式画刷不改当前所选画刷；实色近似、空/BS_NULL 抑制 FRAME，ROP2 作用于剩余边带。定向与真实 wire 独立 oracle 覆盖对角边框、零/负线宽、裁剪/映射、畸形及恢复；区域流种子已参与本批的两个有界 fuzz（各 10s、parallel=1，PASS，无 crash/hang）。这复用 FILLRGN 登记且仅为一个统一回放测试项，不是独立逐条 fuzz；未做 Windows GDI 差分、复杂宽线条精确性验证或完整规范审计，三状态保持未审计。"
     },
     {
       "id": "MS-EMF:record:73",
@@ -2180,8 +2300,8 @@
       "constant": "EMR_INVERTRGN",
       "name": "EMR_INVERTRGN",
       "spec": {
-        "chapter": "§2.1.1",
-        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+        "chapter": "§2.3.11.3",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/5cbc44de-ad40-47b6-a0f8-6179b9eef738"
       },
       "structureStatus": "未审计",
       "semanticStatus": "未审计",
@@ -2189,15 +2309,31 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "region_ops.go",
+        "region_ops_raster.go",
+        "raster.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "region_ops_test.go",
+        "region_ops_bounds_test.go",
+        "region_ops_wire_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestRegionGeometryWire",
+        "TestRegionBrushesWire",
+        "TestRegionROP2AndInvert",
+        "TestRegionWireValidation",
+        "TestRegionMappingSupportedRaster",
+        "TestRegionBoundsRejectsInvalidEnclosure",
+        "TestRegionBoundsPriorityAndWireRecovery",
+        "TestRegionBoundsValidAndEmptyRaster",
+        "TestRegionWireClipAndBoundsRecovery",
+        "TestRegionWireMetaMapPatternRestore"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "本地实现登记：wire 解码通用头、Bounds、RgnDataSize 和变长 RegionData，不接受笔刷/线宽字段；非空源 Bounds 遵守宽松包围不裁源、空源无额外限制的本地政策。纯 Go Raster 对有效裁剪内的源几何逐像素反转 RGB 并保留已有 alpha；反转独立于所选画刷、BRUSHORG 与 ROP2，空/BS_NULL 画刷不会抑制。仅支持正向整数仿射映射，测试涵盖显式/当前画刷绘制后的反色、裁剪变化、SAVE/RESTORE、图案/映射及坏 Bounds 恢复。区域流种子已参与本批的两个有界 fuzz（各 10s、parallel=1，PASS，无 crash/hang）；只是统一回放健壮性证据。彩色设备反转的生成技术差异/GDI 精确行为、非 Raster 后端及任意变换未验证；未据此做完整规范审计，三状态保持未审计。"
     },
     {
       "id": "MS-EMF:record:74",
@@ -2207,8 +2343,8 @@
       "constant": "EMR_PAINTRGN",
       "name": "EMR_PAINTRGN",
       "spec": {
-        "chapter": "§2.1.1",
-        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+        "chapter": "§2.3.5.14",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/68c457dc-6df3-4609-b6f9-e28e5ca4d9c1"
       },
       "structureStatus": "未审计",
       "semanticStatus": "未审计",
@@ -2216,15 +2352,33 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "region_ops.go",
+        "region_ops_raster.go",
+        "raster.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "records_play2_test.go",
+        "region_ops_test.go",
+        "region_ops_bounds_test.go",
+        "region_ops_wire_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestPlayRegionOp",
+        "TestRegionBrushesWire",
+        "TestRegionPatternBrushesWire",
+        "TestRegionROP2AndInvert",
+        "TestRegionWireValidation",
+        "TestRegionMappingSupportedRaster",
+        "TestRegionBoundsRejectsInvalidEnclosure",
+        "TestRegionBoundsPriorityAndWireRecovery",
+        "TestRegionBoundsValidAndEmptyRaster",
+        "TestRegionWireClipAndBoundsRecovery",
+        "TestRegionWireMetaMapPatternRestore"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "本地实现登记：wire 解码通用头、Bounds、RgnDataSize 与变长 RegionData，拒绝截断、超长、无效几何/笔刷句柄及未包围源的非空 Bounds；宽松包围不裁源，空源不受 Bounds 限制。纯 Go Raster 使用当前所选实色或 24 位 DIB 图案画刷绘制原样源几何，不以矩形容器替代区域，图案按设备坐标及 BRUSHORG 取样，遵循 ROP2 与有效 clip/元区域交集，不改变所选画刷或 DC 状态。真实 wire 独立像素 oracle 覆盖限域映射/像素缩放、五模式有限 clip、EXCLUDE/OFFSET、元区域、嵌套 SAVE/RESTOREDC、坏 Bounds 原子跳过/恢复/重放；区域流种子参与本批的两个有界 fuzz（各 10s、parallel=1，PASS，无 crash/hang）。仅纯 Go Raster 近似：COPY 为不透明写入，hatch 和复杂纹理/alpha 与 GDI 精确性未验证，非 Raster 及任意变换不支持，未做 GDI 差分或完整规范逐句审计；三状态保持未审计。"
     },
     {
       "id": "MS-EMF:record:75",
@@ -2243,15 +2397,26 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "clip_region.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "clip_region_test.go",
+        "clip_records_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestCanonicalRegionOracle",
+        "TestCanonicalAndCombineRandomOracle",
+        "TestRegionBudgetsAtomicAndExtremeCoordinates",
+        "TestParseRegionDataWireAndOracle",
+        "TestParseRegionDataRejectsMalformedWire",
+        "TestClipRecordsExtSelectModes",
+        "TestClipRecordsExtSelectWireValidationAndAtomicity",
+        "TestClipRecordsFullStream"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "本地实现登记：校验固定头、[RgnDataSize, RegionMode, RgnData] 顺序、声明长度与 4 字节对齐，模式只接受 1..5；RgnDataSize=0 仅允许 RGN_COPY 且不得带数据，结果回到无界默认裁剪。有限 RegionData 按本地政策检查头、边界、正面积、非重叠与紧包围后规范化；与有限当前裁剪支持 AND/OR/XOR/DIFF/COPY，从无界默认仅 AND/COPY 得到有限区域，DIFF/OR/XOR 报告 Unsupported，失败不改 clip/meta。定向测试覆盖五种模式、空区域及非规范区带输入、畸形头/大小/重叠/尾随数据、预算上限、严格/兼容诊断与状态原子性，并含保存恢复整段真实流。严格非重叠输入与从无界拒绝部分模式是本地实现策略，未据此宣称规范逐句审计。本轮新增的完整裁剪流种子参与 FuzzIsEMFAndValidate 的 25s、parallel=1 有界运行（该 target 实际 307269 次执行，PASS），新增 2 条单记录体种子参与 FuzzRecordStream 的 25s、parallel=1 有界运行（该 target 实际 80982 次执行，PASS）；未观察到 crash/hang，仅为健壮性证据，非完整语义审计或长期/全矩阵 fuzz。结构、语义、测试状态保守保持“未审计”。"
     },
     {
       "id": "MS-EMF:record:76",

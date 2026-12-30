@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"math"
 	"strings"
 	"testing"
 )
@@ -372,24 +373,62 @@ func TestSetColorAdjustmentSaveRestore(t *testing.T) {
 		save,
 		emfRec(EMR_SETCOLORADJUSTMENT, colorAdjustmentBytes(second)),
 		restore(-1),
-		restore(0), // stack empty: invalid restore must not clear the current adjustment
+		restore(0), // strict-invalid selector; compat must diagnose without changing state
 		restore(-7),
 	)
-	for _, strict := range []bool{false, true} {
+	// Compat playback diagnoses invalid selectors and keeps the already
+	// restored state (from -1) for the later invalid restore(0) and restore(-7).
+	{
 		dev := &recDevice{}
-		var opts ParseOptions
-		if strict {
-			opts.Strict = true
-		}
-		e, err := ParseWithOptions(stream, dev, opts)
+		e, err := ParseWithOptions(stream, dev, ParseOptions{Strict: false})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if err := e.Play(); err != nil {
-			t.Fatalf("strict=%v Play: %v", strict, err)
+			t.Fatalf("compat Play: %v", err)
 		}
 		if e.dc.colorAdjustment != first {
-			t.Fatalf("strict=%v restored adjustment=%+v, want %+v", strict, e.dc.colorAdjustment, first)
+			t.Fatalf("compat restored adjustment=%+v, want %+v", e.dc.colorAdjustment, first)
+		}
+		diags := e.Diagnostics()
+		if len(diags) != 2 || diags[0].RecordType != EMR_RESTOREDC || diags[1].RecordType != EMR_RESTOREDC {
+			t.Fatalf("compat invalid RESTOREDC diagnostics=%+v", diags)
+		}
+	}
+	// Strict playback accepts valid negative relative selectors.
+	valid := buildEMF(
+		emfRec(EMR_SETCOLORADJUSTMENT, colorAdjustmentBytes(first)),
+		save,
+		emfRec(EMR_SETCOLORADJUSTMENT, colorAdjustmentBytes(second)),
+		restore(-1),
+	)
+	{
+		dev := &recDevice{}
+		e, err := ParseWithOptions(valid, dev, ParseOptions{Strict: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.Play(); err != nil {
+			t.Fatalf("strict valid Play: %v", err)
+		}
+		if e.dc.colorAdjustment != first || len(e.Diagnostics()) != 0 {
+			t.Fatalf("strict valid restored=%+v diags=%v", e.dc.colorAdjustment, e.Diagnostics())
+		}
+	}
+	// Strict rejects SavedDC >= 0 as malformed rather than using the legacy
+	// internal absolute-index convention of restoreDC.
+	for _, n := range []int32{0, 1, math.MinInt32} {
+		bad := buildEMF(save, restore(n))
+		e, err := ParseWithOptions(bad, &recDevice{}, ParseOptions{Strict: true})
+		if err != nil {
+			t.Fatalf("parse restore(%d): %v", n, err)
+		}
+		var pe *ParseError
+		if err := e.Play(); !errors.As(err, &pe) || pe.Kind != ErrInvalidEMF {
+			t.Fatalf("strict restore(%d) err=%v, want ErrInvalidEMF ParseError", n, err)
+		}
+		if len(e.dc.stack) != 1 {
+			t.Fatalf("rejected restore(%d) mutated stack: %d", n, len(e.dc.stack))
 		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"image/draw"
 	"math"
+	"sort"
 )
 
 // RasterDevice renders EMF playback into an RGBA image.
@@ -16,8 +17,20 @@ type RasterDevice struct {
 	// ssScale：超采样倍率（RenderToImage 用 2 再下采样以减轻斜线阶梯毛刺）。
 	ssScale float64
 
-	clipSrc   *regionObj
-	clipRects []image.Rectangle
+	clipSrc     *regionObj
+	clipMetaSrc *regionObj
+	clipMetaSet bool
+	// Device-space mask overrides the DC clip for ETO_CLIPPED. nil uses the
+	// regular clip/meta cache. These rectangles are already in device pixels.
+	clipOverride []image.Rectangle
+	clipRects    []image.Rectangle
+	// All toDevice inputs are part of the cache key, including stack restores
+	// and direct edits by internal callers.
+	clipWorld    XForm
+	clipHasWorld bool
+	clipWindow   [4]int32
+	clipView     [4]int32
+	clipScale    float64
 }
 
 func NewRasterDevice(maxW, maxH float64) *RasterDevice {
@@ -77,28 +90,183 @@ func (d *RasterDevice) beginPlayback(e *EMF) {
 	d.img = image.NewRGBA(image.Rect(0, 0, int(math.Round(float64(w)*ss)), int(math.Round(float64(h)*ss))))
 	draw.Draw(d.img, d.img.Bounds(), &image.Uniform{C: color.White}, image.Point{}, draw.Src)
 	d.clipSrc = nil
+	d.clipMetaSrc = nil
+	d.clipMetaSet = false
+	d.clipOverride = nil
 	d.clipRects = nil
 }
 
 func (d *RasterDevice) endPlayback() {}
 
-// inClip 报告设备像素 (x,y) 是否落在当前裁剪区域内。
+// effectiveClipBounded reports whether the DC clip/meta pair imposes any
+// restriction. nil denotes unbounded; a non-nil empty region is empty.
+func effectiveClipBounded(dc *deviceContext) bool {
+	return dc.clip != nil || (dc.metaSet && dc.metaClip != nil)
+}
+
+func maxInt32(a, b int32) int32 {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func minInt32(a, b int32) int32 {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+// forEachEffectiveClipRect enumerates the half-open logical rectangles of the
+// effective clip (intersection of metaregion, when set, and clipping region).
+// It returns false when the clip is unbounded. Canonical regions are disjoint
+// bands; pairwise intersection is therefore sufficient when both are finite.
+// Legacy raw rectangular lists remain accepted for internal Raster callers.
+func forEachEffectiveClipRect(dc *deviceContext, fn func(RectL)) bool {
+	if !effectiveClipBounded(dc) {
+		return false
+	}
+	metaActive := dc.metaSet && dc.metaClip != nil
+	emitWith := func(r *regionObj) {
+		if r == nil {
+			return
+		}
+		for _, rc := range r.rects {
+			if rc.Left > rc.Right {
+				rc.Left, rc.Right = rc.Right, rc.Left
+			}
+			if rc.Top > rc.Bottom {
+				rc.Top, rc.Bottom = rc.Bottom, rc.Top
+			}
+			if rc.Left < rc.Right && rc.Top < rc.Bottom {
+				fn(rc)
+			}
+		}
+	}
+	switch {
+	case metaActive && dc.clip != nil:
+		for _, a := range dc.metaClip.rects {
+			if a.Left > a.Right {
+				a.Left, a.Right = a.Right, a.Left
+			}
+			if a.Top > a.Bottom {
+				a.Top, a.Bottom = a.Bottom, a.Top
+			}
+			for _, b := range dc.clip.rects {
+				if b.Left > b.Right {
+					b.Left, b.Right = b.Right, b.Left
+				}
+				if b.Top > b.Bottom {
+					b.Top, b.Bottom = b.Bottom, b.Top
+				}
+				rc := RectL{Left: maxInt32(a.Left, b.Left), Top: maxInt32(a.Top, b.Top), Right: minInt32(a.Right, b.Right), Bottom: minInt32(a.Bottom, b.Bottom)}
+				if rc.Left < rc.Right && rc.Top < rc.Bottom {
+					fn(rc)
+				}
+			}
+		}
+	case metaActive:
+		emitWith(dc.metaClip)
+	default:
+		emitWith(dc.clip)
+	}
+	return true
+}
+
+// devicePixelBounds returns the device pixels whose centres lie in the
+// finite half-open box [minX,maxX) x [minY,maxY), clipped to bounds.
+func devicePixelBounds(minX, minY, maxX, maxY float64, bounds image.Rectangle) image.Rectangle {
+	if bounds.Empty() || math.IsNaN(minX) || math.IsNaN(minY) || math.IsNaN(maxX) || math.IsNaN(maxY) ||
+		math.IsInf(minX, 0) || math.IsInf(minY, 0) || math.IsInf(maxX, 0) || math.IsInf(maxY, 0) {
+		return image.Rectangle{}
+	}
+	clamp := func(v float64, lo, hi int) int {
+		if v <= float64(lo) {
+			return lo
+		}
+		if v >= float64(hi) {
+			return hi
+		}
+		return int(math.Ceil(v))
+	}
+	return image.Rect(
+		clamp(minX-0.5, bounds.Min.X, bounds.Max.X),
+		clamp(minY-0.5, bounds.Min.Y, bounds.Max.Y),
+		clamp(maxX-0.5, bounds.Min.X, bounds.Max.X),
+		clamp(maxY-0.5, bounds.Min.Y, bounds.Max.Y),
+	)
+}
+
+// deviceCoverBounds maps all four logical corners and returns the intersection
+// of their device-space bounding box with the target image. Non-finite
+// transforms cover nothing. This is an axis-aligned enclosure for rotated
+// regions, not an exact polygon rasterizer; for translate/scale transforms it
+// is the exact pixel coverage.
+func deviceCoverBounds(dc *deviceContext, rc RectL, bounds image.Rectangle) image.Rectangle {
+	if bounds.Empty() {
+		return image.Rectangle{}
+	}
+	minX, minY := math.Inf(1), math.Inf(1)
+	maxX, maxY := math.Inf(-1), math.Inf(-1)
+	for _, x := range []float64{float64(rc.Left), float64(rc.Right)} {
+		for _, y := range []float64{float64(rc.Top), float64(rc.Bottom)} {
+			dx, dy := dc.toDevice(x, y)
+			minX, maxX = math.Min(minX, dx), math.Max(maxX, dx)
+			minY, maxY = math.Min(minY, dy), math.Max(maxY, dy)
+		}
+	}
+	return devicePixelBounds(minX, minY, maxX, maxY, bounds)
+}
+
+// inClip 报告设备像素 (x,y) 是否落在当前有效裁剪区域（裁剪区与元区域交集）内。
+// 逻辑矩形映射到设备包围盒后按像素中心采样，并显式夹在目标图像范围内。
 func (d *RasterDevice) inClip(x, y int) bool {
-	if d.emf == nil || d.emf.dc.clip == nil {
+	if d.emf == nil {
 		return true
 	}
-	if d.clipSrc != d.emf.dc.clip {
-		d.clipSrc = d.emf.dc.clip
+	if d.img == nil {
+		return false
+	}
+	dcl := d.emf.dc
+	if d.clipOverride != nil {
+		allowed := false
+		for _, r := range d.clipOverride {
+			if x >= r.Min.X && x < r.Max.X && y >= r.Min.Y && y < r.Max.Y {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return false
+		}
+	}
+	dc := &dcl
+	window := [4]int32{dc.windowOrg.X, dc.windowOrg.Y, dc.windowExt.CX, dc.windowExt.CY}
+	view := [4]int32{dc.viewOrg.X, dc.viewOrg.Y, dc.viewExt.CX, dc.viewExt.CY}
+	// struct equality is true for identical NaN bit patterns as well, so even
+	// malformed non-finite transforms cannot cause a perpetual cache miss.
+	if d.clipSrc != dc.clip || d.clipMetaSrc != dc.metaClip || d.clipMetaSet != dc.metaSet ||
+		d.clipWorld != dc.world || d.clipHasWorld != dc.hasWorld ||
+		d.clipWindow != window || d.clipView != view || d.clipScale != dc.pixelScale {
+		d.clipSrc = dc.clip
+		d.clipMetaSrc = dc.metaClip
+		d.clipMetaSet = dc.metaSet
+		d.clipWorld = dc.world
+		d.clipHasWorld = dc.hasWorld
+		d.clipWindow = window
+		d.clipView = view
+		d.clipScale = dc.pixelScale
 		d.clipRects = d.clipRects[:0]
-		for _, rc := range d.emf.dc.clip.rects {
-			x1, y1 := d.emf.dc.toDevice(float64(rc.Left), float64(rc.Top))
-			x2, y2 := d.emf.dc.toDevice(float64(rc.Right), float64(rc.Bottom))
-			r := image.Rect(int(math.Min(x1, x2)), int(math.Min(y1, y2)),
-				int(math.Max(x1, x2)), int(math.Max(y1, y2)))
+		forEachEffectiveClipRect(dc, func(rc RectL) {
+			r := deviceCoverBounds(dc, rc, d.img.Bounds())
 			if !r.Empty() {
 				d.clipRects = append(d.clipRects, r)
 			}
-		}
+		})
+	}
+	if !effectiveClipBounded(dc) {
+		return true
 	}
 	for _, r := range d.clipRects {
 		if x >= r.Min.X && x < r.Max.X && y >= r.Min.Y && y < r.Max.Y {
@@ -108,30 +276,59 @@ func (d *RasterDevice) inClip(x, y int) bool {
 	return false
 }
 
-// clipBounds 返回设备空间的裁剪包围盒（无裁剪时返回 img 边界）。
+// clipBounds 返回设备空间有效裁剪包围盒（无界时返回 img 边界）。
+// 仅用于范围估计；有洞区域的实际写入由 inClip 逐像素判定。
 func (d *RasterDevice) clipBounds() image.Rectangle {
+	if d.img == nil {
+		return image.Rectangle{}
+	}
 	b := d.img.Bounds()
-	if d.emf == nil || d.emf.dc.clip == nil {
+	if d.emf == nil {
 		return b
 	}
-	r := image.Rectangle{}
+	dc := &d.emf.dc
+	var r image.Rectangle
+	if d.clipOverride != nil {
+		r = image.Rectangle{}
+		for _, part := range d.clipOverride {
+			r = r.Union(part)
+		}
+		if effectiveClipBounded(dc) {
+			r = r.Intersect(d.inClipBounds())
+		}
+		return r.Intersect(b)
+	}
+	if !effectiveClipBounded(dc) {
+		return b
+	}
+	return d.inClipBounds().Intersect(b)
+}
+
+// inClipBounds computes the tight integer enclosure of the cached clip mask.
+// It never copies clipRects directly, which may retain capacity from a prior
+// region or a different transform.
+func (d *RasterDevice) inClipBounds() image.Rectangle {
+	dc := &d.emf.dc
+	if !effectiveClipBounded(dc) {
+		return d.img.Bounds()
+	}
 	first := true
-	for _, rc := range d.emf.dc.clip.rects {
-		x1, y1 := d.emf.dc.toDevice(float64(rc.Left), float64(rc.Top))
-		x2, y2 := d.emf.dc.toDevice(float64(rc.Right), float64(rc.Bottom))
-		cur := image.Rect(int(math.Floor(math.Min(x1, x2))), int(math.Floor(math.Min(y1, y2))),
-			int(math.Ceil(math.Max(x1, x2))), int(math.Ceil(math.Max(y1, y2))))
+	r := image.Rectangle{}
+	forEachEffectiveClipRect(dc, func(rc RectL) {
+		cur := deviceCoverBounds(dc, rc, d.img.Bounds())
+		if cur.Empty() {
+			return
+		}
 		if first {
-			r = cur
-			first = false
+			r, first = cur, false
 		} else {
 			r = r.Union(cur)
 		}
-	}
+	})
 	if first {
 		return image.Rectangle{}
 	}
-	return r.Intersect(b)
+	return r
 }
 
 func (d *RasterDevice) setPixel(x, y int, c color.RGBA) {
@@ -186,22 +383,72 @@ func (d *RasterDevice) fillPolygonScan(pts []PointL) {
 	if len(pts) < 3 {
 		return
 	}
-	// 显式闭合，避免末边缺失。
-	if pts[0].X != pts[len(pts)-1].X || pts[0].Y != pts[len(pts)-1].Y {
-		pts = append(pts, pts[0])
+	d.fillRingsScan([][]PointL{pts})
+}
+
+// fillRingsScan 把多条环作为一个整体区域填充。路径中的各 figure 必须共享
+// 同一组扫描交点：WINDING 跨环累计有向环绕数，ALTERNATE 全局两两配对，
+// 否则嵌套的内环会被当作独立实心多边形，无法镂空。
+func (d *RasterDevice) fillRingsScan(rings [][]PointL) {
+	if d.img == nil || d.emf == nil {
+		return
 	}
-	minY, maxY := pts[0].Y, pts[0].Y
-	for _, p := range pts[1:] {
-		if p.Y < minY {
-			minY = p.Y
+	type scanEdge struct {
+		xA, xB, yA, yB float64
+		lo, hi         float64
+		dir            int
+	}
+	edges := make([]scanEdge, 0)
+	var minY, maxY float64
+	haveRing := false
+	for _, pts := range rings {
+		if len(pts) < 3 {
+			continue
 		}
-		if p.Y > maxY {
-			maxY = p.Y
+		closed := pts
+		if pts[0] != pts[len(pts)-1] {
+			closed = make([]PointL, len(pts)+1)
+			copy(closed, pts)
+			closed[len(pts)] = pts[0]
 		}
+		if !haveRing {
+			minY, maxY = float64(closed[0].Y), float64(closed[0].Y)
+			haveRing = true
+		}
+		for _, p := range closed {
+			y := float64(p.Y)
+			if y < minY {
+				minY = y
+			}
+			if y > maxY {
+				maxY = y
+			}
+		}
+		for i := 0; i+1 < len(closed); i++ {
+			yA, yB := float64(closed[i].Y), float64(closed[i+1].Y)
+			if yA == yB {
+				continue
+			}
+			lo, hi := yA, yB
+			if lo > hi {
+				lo, hi = hi, lo
+			}
+			dir := 1
+			if yB < yA {
+				dir = -1
+			}
+			edges = append(edges, scanEdge{
+				xA: float64(closed[i].X), xB: float64(closed[i+1].X),
+				yA: yA, yB: yB, lo: lo, hi: hi, dir: dir,
+			})
+		}
+	}
+	if !haveRing || len(edges) == 0 {
+		return
 	}
 	b := d.img.Bounds()
-	y0 := int(math.Floor(float64(minY)))
-	y1 := int(math.Ceil(float64(maxY)))
+	y0 := int(math.Floor(minY))
+	y1 := int(math.Ceil(maxY))
 	if y0 < b.Min.Y {
 		y0 = b.Min.Y
 	}
@@ -213,56 +460,37 @@ func (d *RasterDevice) fillPolygonScan(pts []PointL) {
 	if rop == 0 {
 		rop = R2_COPYPEN
 	}
-	n := len(pts)
+	type crossing struct {
+		x   float64
+		dir int
+	}
+	crossings := make([]crossing, 0, len(edges))
 	for y := y0; y < y1; y++ {
 		yy := float64(y) + 0.5
-		var xs []float64
-		var winds []int // 边方向：+1 向下，-1 向上（WINDING）
-		for i := 0; i < n-1; i++ {
-			yA := float64(pts[i].Y)
-			yB := float64(pts[i+1].Y)
-			if yA == yB {
-				continue // 水平边不产生扫描交点
-			}
-			lo, hi := yA, yB
-			if lo > hi {
-				lo, hi = hi, lo
-			}
-			// 半开区间 [lo, hi)，避免顶点重复计入
-			if yy < lo || yy >= hi {
+		crossings = crossings[:0]
+		for _, e := range edges {
+			// 半开区间 [lo, hi)，避免顶点重复计入。
+			if yy < e.lo || yy >= e.hi {
 				continue
 			}
-			t := (yy - yA) / (yB - yA)
-			x := float64(pts[i].X) + t*(float64(pts[i+1].X)-float64(pts[i].X))
-			xs = append(xs, x)
-			if yB > yA {
-				winds = append(winds, 1)
-			} else {
-				winds = append(winds, -1)
-			}
+			t := (yy - e.yA) / (e.yB - e.yA)
+			x := e.xA + t*(e.xB-e.xA)
+			crossings = append(crossings, crossing{x: x, dir: e.dir})
 		}
-		// 按 x 排序，同步 winds
-		for i := 0; i < len(xs); i++ {
-			for j := i + 1; j < len(xs); j++ {
-				if xs[j] < xs[i] {
-					xs[i], xs[j] = xs[j], xs[i]
-					winds[i], winds[j] = winds[j], winds[i]
-				}
-			}
-		}
+		// 按 x 稳定排序；WINDING 与 ALTERNATE 都使用整个区域的交点序列。
+		sort.SliceStable(crossings, func(i, j int) bool { return crossings[i].x < crossings[j].x })
 		if winding {
 			w := 0
-			for i := 0; i < len(xs)-1; i++ {
-				w += winds[i]
+			for i := 0; i+1 < len(crossings); i++ {
+				w += crossings[i].dir
 				if w == 0 {
 					continue
 				}
-				d.fillSpanROP(xs[i], xs[i+1], y, rop)
+				d.fillSpanROP(crossings[i].x, crossings[i+1].x, y, rop)
 			}
 		} else {
-			// ALTERNATE：奇偶配对
-			for i := 0; i+1 < len(xs); i += 2 {
-				d.fillSpanROP(xs[i], xs[i+1], y, rop)
+			for i := 0; i+1 < len(crossings); i += 2 {
+				d.fillSpanROP(crossings[i].x, crossings[i+1].x, y, rop)
 			}
 		}
 	}
@@ -755,9 +983,21 @@ func (d *RasterDevice) drawPixel(x, y float64, c ColorRef) {
 }
 
 func (d *RasterDevice) fillPath(dc *deviceContext) {
-	for _, poly := range dc.path.polygons() {
-		d.fillPolygon(poly)
+	if d.img == nil || d.emf == nil || dc == nil || !dc.hasBrush() {
+		return
 	}
+	polys := dc.path.polygons()
+	if len(polys) == 0 {
+		return
+	}
+	rings := make([][]PointL, 0, len(polys))
+	for _, poly := range polys {
+		if len(poly) < 3 {
+			continue
+		}
+		rings = append(rings, d.mapPoints(poly))
+	}
+	d.fillRingsScan(rings)
 }
 
 func (d *RasterDevice) strokePath(dc *deviceContext) {
@@ -776,31 +1016,16 @@ func (d *RasterDevice) drawDIB(dest PointL, destSize SizeL, src image.Image) {
 	x, y := d.emf.dc.toDevicePoint(dest)
 	w := float64(destSize.CX)
 	h := float64(destSize.CY)
-	if destSize.CX == 0 {
-		w = float64(src.Bounds().Dx())
-	}
-	if destSize.CY == 0 {
-		h = float64(src.Bounds().Dy())
-	}
-	if w < 0 {
-		x += w
-		w = -w
-	}
-	if h < 0 {
-		y += h
-		h = -h
-	}
-	x1, y1 := d.emf.dc.toDevice(float64(dest.X), float64(dest.Y))
-	x2, y2 := d.emf.dc.toDevice(float64(dest.X)+float64(destSize.CX), float64(dest.Y)+float64(destSize.CY))
-	dst := image.Rect(int(math.Min(x1, x2)), int(math.Min(y1, y2)), int(math.Max(x1, x2)), int(math.Max(y1, y2)))
-	if int(x) != int(x1) || int(y) != int(y1) {
-		dst = image.Rect(int(x), int(y), int(x)+int(w), int(y)+int(h))
-	}
-	dst = dst.Intersect(d.clipBounds())
-	if dst.Empty() {
+	if destSize.CX == 0 || destSize.CY == 0 {
+		// An empty destination axis covers no pixels. In particular, do not
+		// substitute logical source dimensions in device space or under scale.
 		return
 	}
-	scaleBilinearOver(d.img, dst, src, src.Bounds())
+	x1, y1 := d.emf.dc.toDevice(float64(dest.X), float64(dest.Y))
+	x2, y2 := d.emf.dc.toDevice(float64(dest.X)+w, float64(dest.Y)+h)
+	dx, dy := x2-x1, y2-y1
+	dst := devicePixelBounds(math.Min(x, x+dx), math.Min(y, y+dy), math.Max(x, x+dx), math.Max(y, y+dy), d.img.Bounds())
+	scaleBilinearOverClips(d.img, dst, src, src.Bounds(), func(px, py int) bool { return d.inClip(px, py) })
 }
 
 func (d *RasterDevice) drawText(x, y float64, text string, dc *deviceContext) {
@@ -842,15 +1067,19 @@ func (d *RasterDevice) drawText(x, y float64, text string, dc *deviceContext) {
 	case TA_RIGHT:
 		tx -= adv
 	}
-	// ETO_CLIPPED：绘制期间临时把 DC 裁剪区与文本矩形求交。
+	// ETO_CLIPPED is a device-space restriction on glyph output. Keep the DC
+	// and metaregion untouched; inClip intersects this temporary mask with
+	// both. In particular, an unbounded DC clip still has a finite text cell,
+	// while the text cell never replaces an existing clip or opens holes.
 	if dc.textOpts&ETO_CLIPPED != 0 && dc.textRectValid {
-		prev := dc.clip
-		dc.clip = intersectRegionRect(prev, textDeviceRect(dc, dc.textRect))
-		d.clipSrc = nil
-		defer func() {
-			dc.clip = prev
-			d.clipSrc = nil
-		}()
+		deviceCell := textDeviceClipRect(dc, dc.textRect, d.img.Bounds())
+		prev := d.clipOverride
+		if deviceCell.Empty() {
+			d.clipOverride = []image.Rectangle{}
+		} else {
+			d.clipOverride = []image.Rectangle{deviceCell}
+		}
+		defer func() { d.clipOverride = prev }()
 	}
 	if len(dc.textDx) == 0 && dc.textOpts&(ETO_PDY|ETO_RTLREADING) == 0 {
 		drawStringRGBA(d, tx, baseline, text, fh, tc)
@@ -872,6 +1101,14 @@ func (d *RasterDevice) drawStringSpaced(x, baseline float64, text string, fh flo
 	for i, r := range []rune(text) {
 		drawStringRGBA(d, x+tl.xs[i], baseline+tl.ys[i], string(r), fh, c)
 	}
+}
+
+// textDeviceClipRect maps a logical text rectangle to the finite set of raster
+// pixels whose centres lie in its transformed bounding box. It uses floating
+// point bounds and only clips to the finite image bounds before converting to
+// int; extreme logical coordinates therefore cannot overflow a device RectL.
+func textDeviceClipRect(dc *deviceContext, r RectL, imageBounds image.Rectangle) image.Rectangle {
+	return deviceCoverBounds(dc, r, imageBounds)
 }
 
 // textDeviceRect 把逻辑矩形换算为设备坐标矩形（向外取整）。
@@ -918,7 +1155,7 @@ func (d *RasterDevice) fillRectF(x1, y1, x2, y2 float64, c color.RGBA) {
 	if r.Empty() {
 		return
 	}
-	if d.emf != nil && d.emf.dc.clip != nil {
+	if d.emf != nil && (effectiveClipBounded(&d.emf.dc) || d.clipOverride != nil) {
 		for y := r.Min.Y; y < r.Max.Y; y++ {
 			for x := r.Min.X; x < r.Max.X; x++ {
 				if !d.inClip(x, y) {

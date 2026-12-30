@@ -391,13 +391,13 @@
 | EMR_SETCOLORADJUSTMENT | 23 | 颜色调整 DC 状态（ColorAdjustment 字段校验/保存恢复；不执行颜色数学或 STRETCH_HALFTONE 位图集成） |
 | EMR_SETTEXTCOLOR | 24 | 文本颜色 |
 | EMR_SETBKCOLOR | 25 | 背景颜色 |
-| EMR_SETMETARGN | 28 | Meta region |
+| EMR_SETMETARGN | 28 | 元区域保存与求交（首次将当前裁剪保存为元区域并重置当前裁剪；此后独立可空状态按 AND 组合，失败不改 clip/meta 且不绘制；定向回归覆盖，状态未审计） |
 | EMR_SETARCDIRECTION | 57 | 弧方向（默认逆时针；AD_CLOCKWISE/AD_COUNTERCLOCKWISE 已接入 ARC/ARCTO/CHORD/PIE；ELLIPSE/RECTANGLE/ROUNDRECT 尚未接入） |
 | EMR_SETMITERLIMIT | 58 | Miter limit |
 | EMR_SETWORLDTRANSFORM | 35 | 世界变换 |
 | EMR_MODIFYWORLDTRANSFORM | 36 | 世界变换组合 |
-| EMR_SAVEDC | 33 | 保存 DC |
-| EMR_RESTOREDC | 34 | 恢复 DC |
+| EMR_SAVEDC | 33 | 保存 DC（恰为 8 字节头；独立快照保存裁剪/元区域及已覆盖 DC 状态，定向测试覆盖深拷贝隔离、畸形/额外字节与整流；未做完整槽位审计） |
+| EMR_RESTOREDC | 34 | 恢复 DC（含 12 字节头及负相对选择器；-1 恢复最近快照，非正/极小/越界按严格或兼容策略处理且不提交，恢复覆盖裁剪/元区域与 DC 状态；未做完整规范审计） |
 | EMR_SETLAYOUT | 115 | 布局方向/镜像 |
 | EMR_SETTEXTJUSTIFICATION | 120 | 文本对齐间距 |
 | EMR_SETICMMODE | 98 | ICM 模式 |
@@ -426,9 +426,9 @@
 | EMR_SETWINDOWORGEX | 10 | 窗口原点 |
 | EMR_SETVIEWPORTEXTEX | 11 | 视口范围 |
 | EMR_SETVIEWPORTORGEX | 12 | 视口原点 |
-| EMR_OFFSETCLIPRGN | 26 | 裁剪偏移 |
-| EMR_EXCLUDECLIPRECT | 29 | 排除矩形 |
-| EMR_INTERSECTCLIPRECT | 30 | 相交矩形 |
+| EMR_OFFSETCLIPRGN | 26 | 裁剪偏移（16 字节 c[dx,dy]，无界保持无界、空集保持独立空集、有限区域独立快照；int64 范围/预算检查，失败不改状态；定向回归覆盖，状态未审计） |
+| EMR_EXCLUDECLIPRECT | 29 | 排除矩形（24 字节半开 [left,right) × [top,bottom)，有限裁剪上按 DIFF 可挖孔或清空；从无界默认执行报告 Unsupported，畸形/超预算按严格或兼容策略且不提交；状态未审计） |
+| EMR_INTERSECTCLIPRECT | 30 | 相交矩形（24 字节半开矩形，无界默认可收紧为有限裁剪，已有区域按 AND 规范化，可为显式空；畸形/超预算不提交部分状态，已有 ROP/DIB/路径裁剪回归；状态未审计） |
 | EMR_SCALEVIEWPORTEXTEX | 31 | 缩放视口 |
 | EMR_SCALEWINDOWEXTEX | 32 | 缩放窗口 |
 | EMR_MOVETOEX | 27 | 当前点 |
@@ -441,28 +441,28 @@
 | EMR_PIE | 47 | 饼形 |
 | EMR_RECTANGLE | 43 | 矩形 |
 | EMR_ROUNDRECT | 44 | 圆角矩形 |
-| EMR_BEGINPATH | 59 | 开始路径 |
-| EMR_ENDPATH | 60 | 结束路径 |
-| EMR_CLOSEFIGURE | 61 | 闭合图形 |
-| EMR_FILLPATH | 62 | 填充路径 |
-| EMR_STROKEANDFILLPATH | 63 | 描边并填充路径 |
-| EMR_STROKEPATH | 64 | 描边路径 |
+| EMR_BEGINPATH | 59 | 开始路径（纯 Go Raster 真实 wire 路径序列与独立 oracle 已有证据；状态未审计） |
+| EMR_ENDPATH | 60 | 结束路径（ENDPATH 后仍可填充、FILLPATH 消费 pending；状态未审计） |
+| EMR_CLOSEFIGURE | 61 | 闭合图形（显式闭合与未闭合尾部的填充/描边差异已有 wire 证据；状态未审计） |
+| EMR_FILLPATH | 62 | 填充路径（多环整区扫描支持 WINDING/ALTERNATE 镂空、图案/ROP/clip、BS_NULL 不填充；仅 Raster 直线近似，状态未审计） |
+| EMR_STROKEANDFILLPATH | 63 | 描边并填充路径（先填后描、BS_NULL 仅描边已有轴对齐 wire/oracle 证据；状态未审计） |
+| EMR_STROKEPATH | 64 | 描边路径（仅描边、不闭合未闭合尾、路径外 LINETO 与 ABORTPATH 行为已有 wire 证据；状态未审计） |
 | EMR_FLATTENPATH | 65 | 曲线展平 |
 | EMR_WIDENPATH | 66 | 路径展宽 |
-| EMR_SELECTCLIPPATH | 67 | 路径裁剪 |
+| EMR_SELECTCLIPPATH | 67 | 路径裁剪（校验 12 字节头及 RegionMode 后仍按 UnsupportedPolicy 报告 Unsupported；不以路径/外接矩形替代，不修改 clip/meta 或绘制，不支持任意路径裁剪；状态未审计） |
 | EMR_ABORTPATH | 68 | 中止路径 |
-| EMR_EXTSELECTCLIPRGN | 75 | 扩展裁剪区域 |
-| EMR_FILLRGN | 71 | 填充区域 |
-| EMR_FRAMERGN | 72 | 框架区域 |
-| EMR_INVERTRGN | 73 | 反转区域 |
-| EMR_PAINTRGN | 74 | 绘制区域 |
+| EMR_EXTSELECTCLIPRGN | 75 | 扩展裁剪区域（校验大小/段布局/模式；有限 RegionData 按本地严格策略解析并规范化，支持 AND/OR/XOR/DIFF/COPY；从无界默认仅 AND/COPY 得有限区域，其余报告 Unsupported；畸形、尾随或超预算不提交，定向回归覆盖，状态未审计） |
+| EMR_FILLRGN | 71 | 填充区域（校验 wire 布局/RegionData/Bounds，按显式实色或 24 位图案画刷经 Raster 裁剪和 ROP2 近似回放；畸形诊断不绘制；状态未审计） |
+| EMR_FRAMERGN | 72 | 框架区域（校验布局/Bounds，Raster 对角蚀刻边带、支持显式画刷与当前裁剪/元区域；无常驻 GDI 精确差分；状态未审计） |
+| EMR_INVERTRGN | 73 | 反转区域（校验布局/Bounds，Raster 有效裁剪内反转 RGB 并保留 alpha，独立于所选画刷/ROP2；状态未审计） |
+| EMR_PAINTRGN | 74 | 绘制区域（校验布局/Bounds，按当前实色/24 位图案画刷、ROP2 与有效裁剪/元区域近似绘制；COPY 不透明；状态未审计） |
 
 ### 5.3 多边形、曲线和点记录
 
 | 记录 | 类型 | 主要工作 |
 |---|---:|---|
 | EMR_POLYBEZIER | 2 | Bezier；结构校验/回放/后端证据已登记，语义/测试未审计 |
-| EMR_POLYGON | 3 | 多边形；结构校验/回放/后端证据已登记，语义/测试未审计 |
+| EMR_POLYGON | 3 | 多边形；结构校验/回放/后端证据已登记，新增纯 Go Raster 真实 wire 自交、图案/ROP/clip、空画刷与独立像素 oracle 回归；语义/测试未审计 |
 | EMR_POLYLINE | 4 | 折线；结构校验/回放/后端证据已登记，语义/测试未审计 |
 | EMR_POLYBEZIERTO | 5 | 延续 Bezier；结构校验/回放/后端证据已登记，语义/测试未审计 |
 | EMR_POLYLINETO | 6 | 延续折线；结构校验/回放/后端证据已登记，语义/测试未审计 |
@@ -670,6 +670,12 @@ TextureBrush、LinearGradient 与 PathGradient 回放现已覆盖 Tile、TileFli
 | 2026-12-29 | P3：多几何族 14 条记录（POLYBEZIER/POLYGON/POLYLINE、POLYBEZIERTO/POLYLINETO、POLYPOLYLINE/POLYPOLYGON 及 16-bit 变体） | 新增 `poly.go` 结构验证并在扫描/解析/回放接入严格与兼容模式：校验固定头、声明计数、数组截断/越界、整数溢出及 `MaxPoints`，严格模式零绘制，兼容模式逐条诊断后继续；回放覆盖 32/16-bit 有符号点、Polygon 填充与闭合描边、开放折线与多组独立绘制、未引用尾点和空组 no-op；实现 16-bit 相对坐标和路径记录；32-bit `POLYBEZIERTO` 按规范裁剪不完整尾组且不推进当前位置；新增 `poly_structure_test.go`、`poly_playback_test.go`、`poly_render_test.go`、`poly_raster_test.go`，覆盖畸形流/兼容诊断/零副作用、合法回放、`RenderBackend` 路径请求、SVG、`RenderToImage` 和 `RasterDevice` 像素/填充模式/记录路径；台账更新 14 条真实章节、实现/测试链接及证据，仅将结构状态晋级“结构完成” | 定向 Poly 结构/回放/后端/光栅测试 PASS；`go test ./... -count=1` PASS；`go test ./... -count=1 -cover` PASS（Go 语句覆盖率 99.9%，非协议覆盖率）；`go test ./... -race -count=1` PASS；`go vet ./...` PASS；`git -c core.whitespace=cr-at-eol diff --check` PASS；`go test . -run '^TestProtocolCoverageLedger$' -v -count=1` PASS（MS-EMF 记录结构 20/119，语义 0/119，测试 0/119；其余源常量的结构/语义/测试均为 0） | 360efaa | 语义/测试仍保留“未审计”：多组记录采用 GDI 每组至少两点策略，与规范措辞的差异仍待审计；`POLYBEZIERTO` 尾部裁剪、Bezier 展平和扫描转换/像素舍入未做精确 GDI/抗锯齿或真实文件差分；其他记录/枚举域及 EMF+ 独立对象覆盖仍未完成，不得宣称协议 100% |
 | 2026-12-29 | P0/N1-A/P3：ColorAdjustment 目录及 EMR_SETCOLORADJUSTMENT/EMR_EXTFLOODFILL 洪泛批次 | 对账并登记 ColorAdjustment（CA_NEGATIVE/CA_LOG_FILTER）、Illuminant（9 项）与 FloodFill（2 项）共 13 个源常量；台账共 421 条，其中 MS-EMF/MS-EMFPLUS 枚举与标志位 210 条（96/114）。`EMR_SETCOLORADJUSTMENT` 解码保存完整 12 字段，校验记录/对象尺寸与截断并生成严格/兼容诊断，保留有符号范围及原状态，支持 SaveDC/RestoreDC；`EMR_EXTFLOODFILL` 校验布局与 FloodFillMode，非 Raster 后端可观测 Unsupported，Raster 按当前画刷/图案/ROP2/clip 进行迭代四邻接填充，并以独立 BFS 对照测试随机网格、稀疏大画布、裁剪、透明等行为。更新双语 README、覆盖矩阵和证据边界；新三域及两条记录保守保持“未审计”，原有 20 条结构完成项语义/测试仍未审计。 | 定向 CA/洪泛/分发测试与 `go test . -count=1 -run '^(TestProtocolCoverageLedger|TestSetColorAdjustment.*|TestExtFloodFill.*|TestFloodFill.*|TestPlayRecordParams|TestPlayRecordDrawingDispatch)$'` PASS（新三域结构/语义/测试均为 0，MS-EMF 记录结构 20/119、语义与测试 0/119）；`go test ./... -count=1` PASS；`go test ./... -count=1 -cover` PASS（Go 语句覆盖率 99.9%，非协议覆盖率）；`go test ./... -race -count=1` PASS；`go vet ./...` PASS；`git -c core.whitespace=cr-at-eol diff --check` PASS | bab5254 | ColorAdjustment 仅为 DC 状态，未实现颜色数学、STRETCH_HALFTONE 位图集成或 EMR_DELETEOBJECT 专门生命周期；洪泛仅 Raster 近似，不保证精确 GDI 或抗锯齿，其他后端仅报告 Unsupported，额外尾随负载规则未完成审计。清单 `pendingKinds` 保留、`inventoryComplete=false`，不得宣称协议 100% |
 | 2026-12-29 | P0/N1-A/P3：EMR_EXTCREATEPEN / LogPenEx 扩展笔批次 | 对账并登记 9 个源常量：PenStyle 枚举 `PS_COSMETIC`（0，与 `PS_SOLID` 的值 0 按 domain/name 区分别名）、`PS_ALTERNATE`（8），PenStyleFields 的 `PS_GEOMETRIC`（0x00010000），以及 LogPenEx 使用的 HatchStyle 6 项（`HS_SOLIDCLR`=6..`HS_DITHEREDBKCLR`=11，交叉引用待审计）；台账共 430 条，其中 MS-EMF/MS-EMFPLUS 枚举与标志位 219 条（105/114）。`EMR_EXTCREATEPEN` 校验 52 字节最小记录、`NumStyleEntries` 数组长度、可选 DIB 区间对齐/非重叠/越界及 `LogPenEx` 线型/画刷/hatch/ColorUsage 关系；严格/兼容模式生成诊断且失败不修改对象表。回放保存扩展笔状态（含自持有 entries 副本）及可选 DIB 解码纹理，按几何/cosmetic 单位计算笔宽；`PS_USERSTYLE` 条目缩放后驱动 SVG 描边宽度、端帽、连接、miter、dash 与 DPI，Raster 作实线/超采样近似并对 NaN/Inf、极端线宽/坐标及无笔/`PS_NULL` 路径加防护。更新双语 README、覆盖矩阵和台账；新增 `extcreatepen_test.go`（14 项）、`extcreatepen_render_test.go`（7 项），`FuzzRecordStream` 增加 6 条扩展笔种子。 | 扩展笔定向与相关回归 `go test . -run '^(TestPlayExtCreatePen\|TestExtCreatePen\|TestExtendedPen\|TestLegacyPenWidthFiniteGuard\|TestExtCreatePenRender)' -count=1 -v` PASS（23 个顶层测试）；`go test . -run '^$' -fuzz '^FuzzRecordStream$' -fuzztime=10s -parallel=1 -count=1` PASS（37,754 execs，203 total interesting，无崩溃/挂起）；`go test . -run '^TestProtocolCoverageLedger$' -v -count=1` PASS（MS-EMF 记录结构 20/119、语义/测试 0/119；新增枚举/标志域结构/语义/测试均 0）；`go test ./... -count=1` PASS；`go test ./... -count=1 -cover` PASS（Go 语句覆盖率 99.9%，非协议覆盖率）；`go test ./... -race -count=1` PASS；`go vet ./...` PASS；`git -c core.whitespace=cr-at-eol diff --check` PASS | 246ae23 | `EMR_EXTCREATEPEN` 与新增源常量项保守保留“未审计”；`pendingKinds` 保留、`inventoryComplete=false`，不报告协议百分比。可选 DIB 在区间合法时尽力解码保存，不支持/超限/非法图像不升级为记录错误但仅 `pattern=nil`、不参与描边，`BS_PATTERN` 不解码。Raster 不做真实虚线、端帽/连接/miter、纹理或 hatch；SVG 几何笔旋转/剪切下笔宽与 dash 的精确变换、内置线型与 `PS_ALTERNATE`/`PS_INSIDEFRAME` 的精确 GDI 行为、`BS_NULL`/`PS_NULL` 全路径、hatch/pattern 纹理绘制、`BS_DIBPATTERNPT` 指针语义、Windows GDI 差分、结构化 Inspect 访问及 §2.2.20 逐句审计仍待完成。 |
+| 2026-12-30 | P3：Raster 路径多环填充修复与真实 wire 几何回归 | 修复 `RasterDevice.fillPath`（[raster.go](D:/github/go-emf/raster.go)）：原先逐个 figure 调用 `fillPolygon`，嵌套路径的内环被独立填实而无法挖洞。现将有效环映射到设备坐标后交给新的 `fillRingsScan` 一次扫描：复用 `fillSpanROP` 的画刷/图案/ROP/clip 路径，WINDING 对整个区域累计有向环绕数，ALTERNATE 对全部交点成对填充；公共单环 `fillPolygon`/`fillPolygonScan` 行为保留。`fillPath` 增加 `hasBrush()` 防护，`BS_NULL` 不填充但 `EMR_STROKEANDFILLPATH` 仍可仅描边；`fillPolygon` 与多组 `EMR_POLYPOLYGON` 的逐组语义不变。新增未跟踪测试 `clip_raster_wire_geometry_test.go`：strict `Parse`/`Play` 真实记录流，对照独立像素填充与轴对齐宽 2 描边 oracle；覆盖嵌套环（WINDING 同向实心/反向挖洞，ALTERNATE 两种方向均挖洞）、pattern + 负画刷原点 + `INTERSECTCLIPRECT` + XOR、空画刷、路径消费/ABORT、仅填充/仅描边/先填后描、未闭合尾以及路径外 `LINETO` 立即绘制；另含自交星形与多边形实色/pattern/空画刷回归。仅向 `docs/protocol-coverage.json` 的六条 Path 记录及 `EMR_POLYGON` 补充实现、测试链接和保守 notes，所有结构/语义/测试状态保持“未审计”，并同步双语 README 与覆盖矩阵。 | `go test . -run '^TestClipRasterDIRECTWire(PolygonFill\|PathFillAndStroke)$' -count=1 -v` PASS（多边形 6 项、路径 14 项子测试）；`go test ./... -count=1 -timeout 180s` PASS（`ok github.com/jilieryuyi/go-emf 13.087s`）；`go vet ./...` PASS；`git diff --check`、`gofmt -l raster.go clip_raster_wire_geometry_test.go` 无输出；修改台账后复跑 `TestProtocolCoverageLedger` PASS | 待提交 | 仅为纯 Go Raster 与独立自写 oracle 对整数直线路径/轴对齐描边的近似验证，不是 Windows GDI 差分，也未跑本轮 race/coverage/有界 fuzz。未验证曲线展平与洞组合、世界/视口变换/缩放/旋转、点容量/溢出、重复顶点精度边界、复杂 join/虚线/纹理描边或其他后端新回归；未做完整结构/语义/Path 协议审计，不宣称协议 100% |
+
+| 2026-12-30 | P3：裁剪区域与保存恢复有界 fuzz 种子 | 生产代码本轮未改；在既有 `fuzz_test.go` 的 `FuzzIsEMFAndValidate` 追加 2 条完整合法真实 wire 流（五模式非规范可合并 `RegionData`、空/零数据 Copy、矩形裁剪、偏移、元区域、`SELECTCLIPPATH` 的 UnsupportedWarn、SAVE/OFFSET/EXCLUDE/RESTORE），在 `FuzzRecordStream` 追加 9 条单记录体种子（有限/零数据 Copy、AND、DIFF、OFFSET、SETMETARGN、SAVEDC、RESTOREDC(-1)、SELECTCLIPPATH Copy），无新 target。定向记录流与裁剪 oracle 回归覆盖有限区域规范化/五模式、严格与兼容失败原子性、非别名快照；为 8 条裁剪及保存恢复记录补齐实现/测试链接与保守 notes，状态保持“未审计”，同步覆盖矩阵与双语 README。 | `go test . -run '^$' -fuzz '^FuzzIsEMFAndValidate$' -fuzztime=25s -parallel=1 -timeout=180s -count=1` PASS（baseline 249/249，实际 execs 307269，new interesting 5/total 254）；`go test . -run '^$' -fuzz '^FuzzRecordStream$' -fuzztime=25s -parallel=1 -timeout=180s -count=1` PASS（baseline 212/212，实际 execs 80982，new interesting 98/total 310）；两者无 crash/hang。普通种子回归 PASS；修改文档与台账后 `go test . -run '^(TestProtocolCoverageLedger\|TestClipRecords.*\|TestCanonical.*\|TestParseRegionData.*\|TestRegionBudgetsAtomicAndExtremeCoordinates\|TestClipRasterDIRECTWire(PolygonFill\|PathFillAndStroke\|PATBLT))$' -count=1 -timeout 180s` PASS（5.116s），`go test ./... -count=1 -timeout 180s` PASS（4.520s），`go vet ./...` PASS；`gofmt -l fuzz_test.go` 无输出，`git -c core.whitespace=cr-at-eol diff --check` PASS | 待提交 | 无生产 bug 被本轮 fuzz 发现，无新生产修复。仅为本地 Windows 单 worker、Go 缓存开启的 2 个 target 各 25 秒健壮性证据；未运行其余两个 target、长期/全矩阵 fuzz、独立 GDI 差分或真实文件差分，也未跑本轮 race/coverage。`EXTSELECTCLIPRGN` 非规范输入采用本地非重叠紧包围政策；任意非矩形路径裁剪仍为 Unsupported，`EXCLUDE`/`OR`/`XOR`/`DIFF` 从无界默认区域不支持；保存恢复仅验证已覆盖 DC 状态，Raster 裁剪为近似实现。未完成完整结构/语义/测试审计，不宣称协议 100% |
+
+| 2026-12-30 | P3：区域绘制四记录与真实 wire 裁剪回放回归 | 完成 `EMR_FILLRGN`/`EMR_FRAMERGN`/`EMR_INVERTRGN`/`EMR_PAINTRGN` 的 wire 解码、Bounds 政策及纯 Go Raster 区域绘制：按正向整数仿射映射绘制原样源几何，显式/当前实色或 24 位 DIB 图案画刷、对角边框蚀刻、ROP2、反转，经有效 clip/元区域逐像素门控。新增未跟踪 `region_ops_wire_test.go` 两项顶层测试：真实 wire 的有限裁剪组合/排除/偏移、像素缩放/世界窗口视口映射、图案原点、多层 SAVE/RESTORE、坏 Bounds 严格/兼容恢复及重放，对比独立像素 oracle。台账四条补真实规范章节/链接与实现/测试证据，保守保持三状态“未审计”；同步双语 README 与覆盖矩阵。 | 区域定向双测试 PASS（3.250s）；台账定向 PASS；`go vet ./...` PASS；`go vet ./...` PASS；完整单测 `go test ./... -count=1 -timeout 180s` PASS（`ok github.com/jilieryuyi/go-emf 1.400s`）；工作区台账为合法 UTF-8 无 BOM、无 CR，`git -c core.whitespace=cr-at-eol diff --check` PASS。本批改动种子后已有两 target 各 10s、parallel=1 的有界 fuzz 均 PASS（`FuzzIsEMFAndValidate` 41,823 execs、`FuzzRecordStream` 14,716 execs；无 crash/hang）。 | 待提交 | 仅为本地纯 Go Raster 近似和独立自写 oracle，不是 Windows GDI 差分；COPY 不透明、hatch/复杂纹理及 alpha 未精确验证，非 Raster、负/非整数/曲线/非对角映射不支持，图案/映射仅覆盖已验证正轴整数组合，未跑本轮 race/长期 fuzz/真实文件差分。未完整协议审计，不宣称协议 100% |
+
 后续批次必须更新本表，并同步更新第 5、6 节覆盖矩阵。不得仅因代码中出现 case 就把记录状态标为完成。
 
 ## 12. 参考规范

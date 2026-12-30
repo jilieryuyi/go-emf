@@ -137,23 +137,34 @@ func TestCoverageFillPathBuffer(t *testing.T) {
 }
 
 func TestCoverageFillRecordsPlay(t *testing.T) {
-	rect := bCat(bI32(10), bI32(20), bI32(30), bI32(40))
-
-	// ExtSelectClipRgn: rectangle list capped by MaxPoints.
-	e := playHarness(ParseOptions{Strict: true, Limits: Limits{MaxPoints: 2}})
-	rects := bCat(rect, rect, rect, rect, rect)
-	data := bCat(make([]byte, 4), rect, make([]byte, 12), bU32(5), bU32(1), rects)
-	e.playExtSelectClipRgn(rawRec(EMR_EXTSELECTCLIPRGN, bCat(bU32(uint32(RgnCopy)), bU32(uint32(len(data))), data)))
-	if e.dc.clip == nil || len(e.dc.clip.rects) != 2 {
-		t.Fatalf("capped clip = %v", e.dc.clip)
+	// ExtSelectClipRgn: RegionData rectangle count capped atomically by
+	// MaxRegionRects. The prior clip survives a rejected record.
+	region := testRegionData([]RectL{{0, 0, 10, 10}, {20, 0, 30, 10}, {0, 20, 10, 30}})
+	previous, _ := canonicalRegion([]RectL{{100, 100, 120, 120}}, 10)
+	e := playHarness(ParseOptions{Strict: true, Limits: Limits{MaxRegionRects: 2}})
+	e.dc.clip = previous
+	overRec := testExtSelect(region, RgnCopy, uint32(len(region)))
+	if err := e.playRecord(EMR_EXTSELECTCLIPRGN, overRec); !errors.Is(err, ErrResourceLimit) {
+		t.Fatalf("over-budget EXTSELECTCLIPRGN error = %v, want ErrResourceLimit", err)
+	}
+	if e.dc.clip != previous {
+		t.Fatalf("over-budget EXTSELECTCLIPRGN changed prior clip: %v", e.dc.clip)
+	}
+	compat := playHarness(ParseOptions{Strict: false, Limits: Limits{MaxRegionRects: 2}})
+	compat.dc.clip = previous
+	if err := compat.playRecord(EMR_EXTSELECTCLIPRGN, overRec); err != nil || compat.dc.clip != previous || len(compat.Diagnostics()) != 1 {
+		t.Fatalf("compat over-budget: err=%v clip=%v diags=%v", err, compat.dc.clip, compat.Diagnostics())
 	}
 
-	// ExtSelectClipRgn: rectangle list truncated by the available bytes.
+	// ExtSelectClipRgn: truncated RegionData requires exactly count*16 bytes;
+	// the trailing four-byte rectangle prefix is a truncation, not partial data.
 	e2 := playHarness(ParseOptions{Strict: true})
-	data2 := bCat(make([]byte, 4), rect, make([]byte, 12), bU32(5), bU32(1), rect)
-	e2.playExtSelectClipRgn(rawRec(EMR_EXTSELECTCLIPRGN, bCat(bU32(uint32(RgnCopy)), bU32(uint32(len(data2))), data2)))
-	if e2.dc.clip == nil || len(e2.dc.clip.rects) != 1 {
-		t.Fatalf("truncated clip = %v", e2.dc.clip)
+	short := testExtSelect(append(append([]byte(nil), region[:32]...), region[32:36]...), RgnCopy, uint32(len(region)))
+	if err := e2.playRecord(EMR_EXTSELECTCLIPRGN, short); !errors.Is(err, ErrTruncated) {
+		t.Fatalf("truncated RegionData err=%v, want ErrTruncated", err)
+	}
+	if e2.dc.clip != nil {
+		t.Fatalf("truncated clip committed: %v", e2.dc.clip)
 	}
 
 	// FlattenPath stops at MaxPathPoints on the outer loop.

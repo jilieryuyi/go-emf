@@ -3,6 +3,7 @@ package emf
 import (
 	"bytes"
 	"encoding/binary"
+	"math"
 	"testing"
 )
 
@@ -14,6 +15,7 @@ func fuzzLimits() Limits {
 		MaxObjects:        16,
 		MaxPoints:         256,
 		MaxPathPoints:     256,
+		MaxRegionRects:    256,
 		MaxImagePixels:    1 << 16,
 		MaxImageBytes:     1 << 20,
 		MaxStringLen:      256,
@@ -71,6 +73,68 @@ func FuzzIsEMFAndValidate(f *testing.F) {
 	f.Add(buildEMFPlus(plusRec(EmfPlusRecordTypeFillRects, 0,
 		bCat(bU32(0), bU32(1), bF32(0), bF32(0), bF32(5), bF32(5)))))
 	f.Add(commentRec(plusStream(plusHeaderRec())))
+
+	// Complete clip streams with real RegionData: region combination,
+	// rectangular clipping, metaregion adoption, unsupported path clipping,
+	// and DC save/restore interactions.
+	clipRects := encodeTestRegion([]RectL{{Left: 8, Top: 0, Right: 12, Bottom: 4}, {Left: 0, Top: 0, Right: 4, Bottom: 4}})
+	clipBand := encodeTestRegion([]RectL{{Left: 0, Top: 0, Right: 12, Bottom: 8}})
+	clipOverlap := encodeTestRegion([]RectL{{Left: 4, Top: 4, Right: 16, Bottom: 10}})
+	clipEmpty := encodeTestRegion(nil)
+	clipCopy := func(data []byte) []byte {
+		return clipExtSelect(data, uint32(RgnCopy), uint32(len(data)), 0)
+	}
+	f.Add(buildEMF(
+		clipCopy(clipRects),
+		clipExtSelect(clipOverlap, uint32(RgnAnd), uint32(len(clipOverlap)), 0),
+		clipExtSelect(clipOverlap, uint32(RgnOr), uint32(len(clipOverlap)), 0),
+		clipExtSelect(clipOverlap, uint32(RgnXor), uint32(len(clipOverlap)), 0),
+		clipExtSelect(clipOverlap, uint32(RgnDiff), uint32(len(clipOverlap)), 0),
+		clipCopy(clipEmpty),
+		clipExtSelect(nil, uint32(RgnCopy), 0, 0),
+	))
+	f.Add(buildEMF(
+		clipCopy(clipBand),
+		clipRectRec(EMR_INTERSECTCLIPRECT, RectL{Left: 2, Top: 1, Right: 11, Bottom: 9}),
+		clipOffsetRec(-3, 7),
+		clipRectRec(EMR_EXCLUDECLIPRECT, RectL{Left: 4, Top: 5, Right: 8, Bottom: 9}),
+		clipSetMetargnRec(),
+		clipCopy(clipBand),
+		clipSelectPathRec(uint32(RgnCopy)),
+		clipRecordExact(EMR_SAVEDC, nil),
+		clipOffsetRec(9, -2),
+		clipRectRec(EMR_EXCLUDECLIPRECT, RectL{Left: 1, Top: 1, Right: 3, Bottom: 4}),
+		clipRestoreRec(-1),
+		clipSetMetargnRec(),
+	))
+
+	// Complete region streams exercise explicit/current brushes, all four draw
+	// records, canonical multi-rectangle geometry, and brush/ROP state.
+	regionA := encodeTestRegion([]RectL{{Left: -2, Top: 1, Right: 3, Bottom: 4}, {Left: 3, Top: 1, Right: 6, Bottom: 3}, {Left: 5, Top: 4, Right: 9, Bottom: 6}})
+	regionRing := encodeTestRegion([]RectL{{Left: 0, Top: 0, Right: 8, Bottom: 1}, {Left: 0, Top: 1, Right: 1, Bottom: 6}, {Left: 7, Top: 1, Right: 8, Bottom: 6}, {Left: 0, Top: 6, Right: 8, Bottom: 7}})
+	regionEmpty := encodeTestRegion(nil)
+	rows := [][][3]byte{{{190, 30, 40}, {21, 180, 69}, {17, 41, 203}}, {{220, 210, 23}, {90, 27, 177}, {37, 99, 151}}}
+	f.Add(buildEMF(
+		regionCreateBrushWire(41, BS_SOLID, 251, 33, 90),
+		regionCreateBrushWire(42, BS_HATCHED, 12, 200, 127),
+		crdBrushPatternRecord(43, rows, true),
+		crdSelect(41),
+		crdBrushOrg(-4, 3),
+		// Inverted record Bounds with non-empty canonical RegionData is an
+		// intentional local-policy rejection; it must not reach drawing.
+		regionRecord(EMR_FILLRGN, RectL{-91, 67, 5, -8}, 41, 0, 0, regionA),
+		regionRecordAuto(EMR_FRAMERGN, 43, 2, -1, regionRing),
+		regionRecordAuto(EMR_INVERTRGN, 0, 0, 0, regionA),
+		regionRecordAuto(EMR_PAINTRGN, 0, 0, 0, regionA),
+		regionRecord(EMR_FILLRGN, RectL{}, stockObjectFlag|4, 0, 0, regionEmpty),
+	))
+	f.Add(buildEMF(
+		crdSelect(0x80000002),
+		crdROP2(R2_XORPEN),
+		regionRecordAuto(EMR_PAINTRGN, 0, 0, 0, regionRing),
+		regionRecordAuto(EMR_FRAMERGN, stockObjectFlag|5, 1, 1, regionRing),
+		regionRecord(EMR_INVERTRGN, RectL{-4, -4, 4, 4}, 99, 1, 1, regionEmpty),
+	))
 
 	// Truncated prefixes and byte-mutated headers of a valid file.
 	seed := buildEMF(emfRec(EMR_RECTANGLE, make([]byte, 16)))
@@ -131,6 +195,65 @@ func FuzzRecordStream(f *testing.F) {
 		ih: 4, style: PS_ALTERNATE | PS_GEOMETRIC, width: 0xFFFFFFFF, brushStyle: BS_HATCHED,
 		hatch: HS_DITHEREDCLR, styleEntries: []uint32{0, 1, 0, 0xFFFFFFFF},
 	}))
+	// Valid clip records exercise exact wire layouts and RegionData parsing.
+	clipRects := encodeTestRegion([]RectL{{Left: 8, Top: 0, Right: 12, Bottom: 4}, {Left: 0, Top: 0, Right: 4, Bottom: 4}, {Left: 2, Top: 6, Right: 6, Bottom: 9}})
+	f.Add(uint32(EMR_EXTSELECTCLIPRGN), clipExtSelect(clipRects, uint32(RgnCopy), uint32(len(clipRects)), 0)[8:])
+	f.Add(uint32(EMR_EXTSELECTCLIPRGN), clipExtSelect(nil, uint32(RgnCopy), 0, 0)[8:])
+	f.Add(uint32(EMR_INTERSECTCLIPRECT), rectBody(RectL{Left: 1, Top: 2, Right: 9, Bottom: 7}))
+	f.Add(uint32(EMR_EXCLUDECLIPRECT), rectBody(RectL{Left: 3, Top: 1, Right: 6, Bottom: 8}))
+	f.Add(uint32(EMR_OFFSETCLIPRGN), bCat(bI32(-5), bI32(11)))
+	f.Add(uint32(EMR_SETMETARGN), []byte{})
+	f.Add(uint32(EMR_SAVEDC), []byte{})
+	f.Add(uint32(EMR_RESTOREDC), bI32(-1))
+	f.Add(uint32(EMR_SELECTCLIPPATH), bU32(uint32(RgnCopy)))
+	// Real region records cover valid brushes and geometry plus malformed bounds
+	// and lengths that must diagnose without drawing. Positive seeds use an
+	// automatically derived enclosure of the wire RegionData; malformed payload,
+	// thickness and explicit record-Bounds cases remain separate negatives.
+	regionA := []byte(encodeTestRegion([]RectL{{Left: 1, Top: 1, Right: 7, Bottom: 4}, {Left: 7, Top: 1, Right: 10, Bottom: 6}, {Left: -3, Top: -2, Right: -1, Bottom: 2}}))
+	regionRing := []byte(encodeTestRegion([]RectL{{Left: 0, Top: 0, Right: 8, Bottom: 1}, {Left: 0, Top: 1, Right: 1, Bottom: 6}, {Left: 7, Top: 1, Right: 8, Bottom: 6}, {Left: 0, Top: 6, Right: 8, Bottom: 7}}))
+	f.Add(uint32(EMR_FILLRGN), regionRecordAuto(EMR_FILLRGN, stockObjectFlag|4, 0, 0, regionA)[8:])
+	f.Add(uint32(EMR_FRAMERGN), regionRecordAuto(EMR_FRAMERGN, stockObjectFlag|4, -2, 1, regionRing)[8:])
+	f.Add(uint32(EMR_FRAMERGN), regionRecordAuto(EMR_FRAMERGN, stockObjectFlag|4, 1, 1, encodeTestRegion(nil))[8:])
+	f.Add(uint32(EMR_INVERTRGN), regionRecordAuto(EMR_INVERTRGN, 0, 0, 0, regionA)[8:])
+	f.Add(uint32(EMR_PAINTRGN), regionRecordAuto(EMR_PAINTRGN, 0, 0, 0, regionRing)[8:])
+	overlap := encodeTestRegion([]RectL{{Left: 0, Top: 0, Right: 4, Bottom: 4}, {Left: 3, Top: 3, Right: 6, Bottom: 6}})
+	// A valid record enclosure keeps this negative focused on overlapping payload rectangles.
+	f.Add(uint32(EMR_FILLRGN), regionRecord(EMR_FILLRGN, RectL{0, 0, 6, 6}, stockObjectFlag|4, 0, 0, overlap)[8:])
+	nonTight := append([]byte(nil), regionA...)
+	binary.LittleEndian.PutUint32(nonTight[16:], uint32(0xFFFFFF9D))
+	// Record Bounds encloses the source; the RegionDataHeader mismatch is the error under test.
+	f.Add(uint32(EMR_PAINTRGN), regionRecord(EMR_PAINTRGN, RectL{-3, -2, 10, 6}, 0, 0, 0, nonTight)[8:])
+	truncated := regionRecord(EMR_INVERTRGN, RectL{-3, -2, 10, 6}, 0, 0, 0, regionA)
+	f.Add(uint32(EMR_INVERTRGN), truncated[:len(truncated)-3][8:])
+	f.Add(uint32(EMR_FRAMERGN), regionRecord(EMR_FRAMERGN, RectL{0, 0, 8, 7}, stockObjectFlag|4, math.MinInt32, 1, regionRing)[8:])
+	// Loose enclosures with negative coordinates remain valid for all four types;
+	// empty sources accept arbitrary record Bounds and thickness fields.
+	looseA := RectL{-100, -90, 120, 110}
+	looseRing := RectL{-50, -60, 70, 80}
+	for _, rec := range [][]byte{
+		regionRecord(EMR_FILLRGN, looseA, stockObjectFlag|4, 0, 0, regionA),
+		regionRecord(EMR_FRAMERGN, looseRing, stockObjectFlag|4, 2, -1, regionRing),
+		regionRecord(EMR_INVERTRGN, looseA, 0, 0, 0, regionA),
+		regionRecord(EMR_PAINTRGN, looseA, 0, 0, 0, regionA),
+	} {
+		f.Add(binary.LittleEndian.Uint32(rec[0:4]), rec[8:])
+	}
+	// Non-empty sources require positive record Bounds enclosing the whole
+	// canonical geometry. Each side and each direction gets a separate sample.
+	for _, typ := range []uint32{EMR_FILLRGN, EMR_FRAMERGN, EMR_INVERTRGN, EMR_PAINTRGN} {
+		for _, bounds := range []RectL{
+			{}, {0, 0, 0, 6}, {-3, 1, 10, 1}, {-4, -2, 10, 6}, {-2, -2, 10, 6}, {-3, -2, 9, 6}, {-3, -2, 10, 5},
+		} {
+			rec := regionRecord(typ, bounds, stockObjectFlag|4, 1, 1, regionA)
+			f.Add(typ, rec[8:])
+		}
+	}
+	// Empty canonical sources are not governed by record Bounds, even if inverted.
+	for _, typ := range []uint32{EMR_FILLRGN, EMR_FRAMERGN, EMR_INVERTRGN, EMR_PAINTRGN} {
+		rec := regionRecord(typ, RectL{5, 5, -5, -5}, stockObjectFlag|4, -2, 3, encodeTestRegion(nil))
+		f.Add(typ, rec[8:])
+	}
 	// Seed every known record type with a zero-filled body of plausible size.
 	for _, typ := range KnownRecordTypes() {
 		n := 8

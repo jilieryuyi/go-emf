@@ -53,7 +53,9 @@ type deviceContext struct {
 	textExScale      float32
 	textEyScale      float32
 
-	clip *regionObj // nil means unbounded clip
+	clip     *regionObj // nil means unbounded clip
+	metaSet  bool
+	metaClip *regionObj // nil while unset; when set, nil means unbounded
 
 	// pixelScale：栅格超采样倍率（>1 时放大设备坐标与笔宽）。
 	pixelScale float64
@@ -88,6 +90,9 @@ func (dc *deviceContext) clone() deviceContext {
 	}
 	if dc.clip != nil {
 		cp.clip = dc.clip.clone()
+	}
+	if dc.metaClip != nil {
+		cp.metaClip = dc.metaClip.clone()
 	}
 	cp.path.pts = append([]pathPoint(nil), dc.path.pts...)
 	cp.textDx = append([]int32(nil), dc.textDx...)
@@ -243,11 +248,11 @@ func (dc *deviceContext) brushColor() color.RGBA {
 // brushColorAt 取设备坐标 (x,y) 处画刷颜色；DIB 图案画刷按图案尺寸平铺。
 func (dc *deviceContext) brushColorAt(x, y int) color.RGBA {
 	if dc.brush != nil && dc.brush.pattern != nil {
-		b := dc.brush.pattern.Bounds()
-		w, h := b.Dx(), b.Dy()
+		pb := dc.brush.pattern.Bounds()
+		w, h := pb.Dx(), pb.Dy()
 		if w > 0 && h > 0 {
-			px := b.Min.X + modPositive(x-int(dc.brushOrg.X), w)
-			py := b.Min.Y + modPositive(y-int(dc.brushOrg.Y), h)
+			px := pb.Min.X + modPositive(x-int(dc.brushOrg.X), w)
+			py := pb.Min.Y + modPositive(y-int(dc.brushOrg.Y), h)
 			r, g, bl, a := dc.brush.pattern.At(px, py).RGBA()
 			return color.RGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(bl >> 8), A: uint8(a >> 8)}
 		}

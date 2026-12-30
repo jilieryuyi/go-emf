@@ -18,6 +18,53 @@ func playHarness(opts ParseOptions) *EMF {
 	}
 }
 
+// testRegionHeader builds an empty RegionDataHeader with explicit counts so
+// malformed-header cases can be expressed without encodeRegionData.
+func testRegionHeader(count, rgnSize uint32, bounds RectL) []byte {
+	b := make([]byte, 32)
+	binary.LittleEndian.PutUint32(b[0:], 0x20)
+	binary.LittleEndian.PutUint32(b[4:], 1)
+	binary.LittleEndian.PutUint32(b[8:], count)
+	binary.LittleEndian.PutUint32(b[12:], rgnSize)
+	putTestRect(b[16:], bounds)
+	return b
+}
+
+func putTestRect(b []byte, r RectL) {
+	if len(b) < 16 {
+		panic("emf: putTestRect requires 16 bytes")
+	}
+	binary.LittleEndian.PutUint32(b[0:], uint32(r.Left))
+	binary.LittleEndian.PutUint32(b[4:], uint32(r.Top))
+	binary.LittleEndian.PutUint32(b[8:], uint32(r.Right))
+	binary.LittleEndian.PutUint32(b[12:], uint32(r.Bottom))
+}
+
+// testRegionData encodes rects as a RegionData object. Bounds are inferred;
+// callers that need arbitrary bounds use testRegionHeader directly.
+func testRegionData(rects []RectL) []byte {
+	b := testRegionHeader(uint32(len(rects)), uint32(16*len(rects)), regionBounds(rects))
+	for _, r := range rects {
+		var raw [16]byte
+		putTestRect(raw[:], r)
+		b = append(b, raw[:]...)
+	}
+	return b
+}
+
+// testExtSelect builds EMR_EXTSELECTCLIPRGN in wire field order:
+// Type, Size, RgnDataSize, RegionMode, RgnData, optional zero padding to 4.
+func testExtSelect(regionData []byte, mode RegionCombineMode, declared uint32, pad ...int) []byte {
+	padding := 0
+	if len(pad) > 0 {
+		padding = pad[0]
+	}
+	body := append(bU32(declared), bU32(uint32(mode))...)
+	body = append(body, regionData...)
+	body = append(body, make([]byte, padding)...)
+	return rawRec(EMR_EXTSELECTCLIPRGN, body)
+}
+
 func ptsL(pts ...PointL) []byte {
 	var b []byte
 	for _, p := range pts {
@@ -62,8 +109,7 @@ func TestPlayRecordParams(t *testing.T) {
 		EMR_SETPOLYFILLMODE, EMR_SETTEXTALIGN, EMR_SETROP2, EMR_SETSTRETCHBLTMODE,
 		EMR_SETMITERLIMIT, EMR_SETMAPPERFLAGS,
 		EMR_SETBRUSHORGEX, EMR_SETWORLDTRANSFORM,
-		EMR_MODIFYWORLDTRANSFORM, EMR_RESTOREDC, EMR_INTERSECTCLIPRECT,
-		EMR_EXCLUDECLIPRECT, EMR_OFFSETCLIPRGN, EMR_SELECTCLIPPATH,
+		EMR_MODIFYWORLDTRANSFORM,
 		EMR_CREATEBRUSHINDIRECT, EMR_SELECTOBJECT, EMR_DELETEOBJECT,
 		EMR_MOVETOEX, EMR_LINETO, EMR_RECTANGLE, EMR_ELLIPSE, EMR_ROUNDRECT,
 		EMR_SETPIXELV, EMR_CREATEPALETTE, EMR_SELECTPALETTE,
@@ -73,6 +119,14 @@ func TestPlayRecordParams(t *testing.T) {
 	} {
 		if err := e.playRecord(typ, short); err != nil {
 			t.Fatalf("short record %s: %v", RecordName(typ), err)
+		}
+	}
+
+	// Truncated clipping/state records are rejected strictly (and diagnosed,
+	// not applied, under the default compat policy); see clip_semantics_test.go.
+	for _, typ := range []uint32{EMR_RESTOREDC, EMR_INTERSECTCLIPRECT, EMR_EXCLUDECLIPRECT, EMR_OFFSETCLIPRGN, EMR_SELECTCLIPPATH} {
+		if err := e.playRecord(typ, short); err == nil {
+			t.Fatalf("strict short clipping record %s accepted", RecordName(typ))
 		}
 	}
 
@@ -196,7 +250,7 @@ func TestPlayRecordParams(t *testing.T) {
 func TestPlayRecordNoOps(t *testing.T) {
 	e := playHarness(ParseOptions{Strict: true, UnsupportedPolicy: UnsupportedIgnored})
 	for _, typ := range []uint32{
-		EMR_SETMETARGN, EMR_REALIZEPALETTE, EMR_COLORCORRECTPALETTE,
+		EMR_REALIZEPALETTE, EMR_COLORCORRECTPALETTE,
 		EMR_NAMEDESCAPE, EMR_DRAWESCAPE, EMR_EXTESCAPE,
 		EMR_GLSRECORD, EMR_GLSBOUNDEDRECORD, EMR_PIXELFORMAT,
 		EMR_FORCEUFIMAPPING, EMR_SETLINKEDUFIS, EMR_COLORMATCHTOTARGETW,
@@ -204,6 +258,22 @@ func TestPlayRecordNoOps(t *testing.T) {
 	} {
 		if err := e.playRecord(typ, rawRec(typ, bU32(0))); err != nil {
 			t.Fatalf("no-op %s: %v", RecordName(typ), err)
+		}
+	}
+}
+
+func TestPlayRecordSetMetargnNoOpFixture(t *testing.T) {
+	e := playHarness(ParseOptions{Strict: true, UnsupportedPolicy: UnsupportedIgnored})
+	if err := e.playRecord(EMR_SETMETARGN, []byte{28, 0, 0, 0, 8, 0, 0, 0}); err != nil || !e.dc.metaSet || e.dc.metaClip != nil {
+		t.Fatalf("8-byte SETMETARGN = err %v set=%v meta=%v", err, e.dc.metaSet, e.dc.metaClip)
+	}
+	for _, rec := range [][]byte{{28, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0}} {
+		e2 := playHarness(ParseOptions{Strict: true})
+		if err := e2.playRecord(EMR_SETMETARGN, rec); !errors.Is(err, ErrInvalidEMF) {
+			t.Fatalf("malformed SETMETARGN %d bytes = %v", len(rec), err)
+		}
+		if e2.dc.metaSet || len(e2.dc.stack) != 0 {
+			t.Fatalf("malformed SETMETARGN changed state: %+v", e2.dc)
 		}
 	}
 }
@@ -326,179 +396,6 @@ func TestExcludeClipRect(t *testing.T) {
 		if got := excludeClipRect(clip, r); len(got.rects) == 0 {
 			t.Fatalf("exclude %v produced empty region", r)
 		}
-	}
-}
-
-func TestPathRegionRectsAndSelectClipPath(t *testing.T) {
-	e := playHarness(ParseOptions{Strict: true, UnsupportedPolicy: UnsupportedIgnored})
-	if got := e.pathRegionRects(); len(got.rects) != 0 {
-		t.Fatalf("empty path rects=%v", got.rects)
-	}
-	// A degenerate path (fewer than 3 points) yields no rects.
-	e.dc.path.moveTo(PointL{0, 0})
-	e.dc.path.lineTo(PointL{0, 0})
-	if got := e.pathRegionRects(); len(got.rects) != 0 {
-		t.Fatalf("degenerate rects=%v", got.rects)
-	}
-	// A real polygon yields its bounding rect.
-	e.dc.path.reset()
-	e.dc.path.moveTo(PointL{10, 20})
-	e.dc.path.lineTo(PointL{30, 5})
-	e.dc.path.lineTo(PointL{50, 60})
-	e.dc.path.closeFigure()
-	// Exercise the Left/Top/Right/Bottom branches of the bounding rect loop.
-	e.dc.path.reset()
-	e.dc.path.moveTo(PointL{20, 30})
-	e.dc.path.lineTo(PointL{5, 5})
-	e.dc.path.lineTo(PointL{60, 70})
-	e.dc.path.closeFigure()
-	if got := e.pathRegionRects(); len(got.rects) != 1 || got.rects[0] != (RectL{5, 5, 60, 70}) {
-		t.Fatalf("max rects=%v", got.rects)
-	}
-	e.dc.path.reset()
-	e.dc.path.moveTo(PointL{10, 20})
-	e.dc.path.lineTo(PointL{30, 5})
-	e.dc.path.lineTo(PointL{50, 60})
-	e.dc.path.closeFigure()
-	e.playSelectClipPath(uint32(RgnCopy))
-	if e.dc.clip == nil || len(e.dc.clip.rects) != 1 {
-		t.Fatalf("clip=%v", e.dc.clip)
-	}
-	r := e.dc.clip.rects[0]
-	if r.Left != 10 || r.Top != 5 || r.Right != 50 || r.Bottom != 60 {
-		t.Fatalf("clip rect=%v", r)
-	}
-}
-
-func TestCombineRegionModes(t *testing.T) {
-	a := &regionObj{rects: []RectL{{0, 0, 10, 10}}}
-	b := &regionObj{rects: []RectL{{5, 5, 15, 15}}}
-
-	if got := combineRegion(nil, nil, uint32(RgnOr)); len(got.rects) != 0 {
-		t.Fatalf("nil or = %v", got.rects)
-	}
-	and := combineRegion(a, b, uint32(RgnAnd))
-	if len(and.rects) != 1 || and.rects[0] != (RectL{5, 5, 10, 10}) {
-		t.Fatalf("and = %v", and.rects)
-	}
-	if got := combineRegion(a, &regionObj{rects: []RectL{{20, 20, 30, 30}}}, uint32(RgnAnd)); len(got.rects) != 0 {
-		t.Fatalf("disjoint and = %v", got.rects)
-	}
-	or := combineRegion(a, b, uint32(RgnOr))
-	if len(or.rects) != 2 {
-		t.Fatalf("or = %v", or.rects)
-	}
-	xor := combineRegion(a, b, uint32(RgnXor))
-	if len(xor.rects) == 0 {
-		t.Fatalf("xor = %v", xor.rects)
-	}
-	diff := combineRegion(a, b, uint32(RgnDiff))
-	if len(diff.rects) == 0 {
-		t.Fatalf("diff = %v", diff.rects)
-	}
-	cp := combineRegion(a, b, uint32(RgnCopy))
-	if len(cp.rects) != 1 || cp.rects[0] != (RectL{5, 5, 15, 15}) {
-		t.Fatalf("copy = %v", cp.rects)
-	}
-	unk := combineRegion(a, b, 99)
-	if len(unk.rects) != 1 || unk.rects[0] != (RectL{5, 5, 15, 15}) {
-		t.Fatalf("unknown = %v", unk.rects)
-	}
-	// Nil operands normalize to empty regions in every mode.
-	if got := combineRegion(nil, b, uint32(RgnAnd)); len(got.rects) != 0 {
-		t.Fatalf("nil and = %v", got.rects)
-	}
-	if got := combineRegion(a, nil, uint32(RgnXor)); len(got.rects) != 1 {
-		t.Fatalf("nil xor = %v", got.rects)
-	}
-	if got := combineRegion(nil, nil, uint32(RgnCopy)); len(got.rects) != 0 {
-		t.Fatalf("nil copy = %v", got.rects)
-	}
-}
-
-func TestPlayExtSelectClipRgn(t *testing.T) {
-	e := playHarness(ParseOptions{Strict: true, UnsupportedPolicy: UnsupportedIgnored})
-	full := &regionObj{rects: []RectL{{0, 0, 100, 100}}}
-
-	// Too short: no change.
-	e.dc.clip = full
-	e.playExtSelectClipRgn(make([]byte, 12))
-	if len(e.dc.clip.rects) != 1 {
-		t.Fatalf("short changed clip: %v", e.dc.clip)
-	}
-	// cb == 0 with RgnCopy clears the clip.
-	e.playExtSelectClipRgn(rawRec(EMR_EXTSELECTCLIPRGN, bCat(bU32(uint32(RgnCopy)), bU32(0))))
-	if e.dc.clip != nil {
-		t.Fatalf("cb0 copy clip=%v", e.dc.clip)
-	}
-	// cb == 0 with a non-copy mode leaves the clip alone.
-	e.dc.clip = full
-	e.playExtSelectClipRgn(rawRec(EMR_EXTSELECTCLIPRGN, bCat(bU32(uint32(RgnAnd)), bU32(0))))
-	if e.dc.clip == nil || len(e.dc.clip.rects) != 1 {
-		t.Fatalf("cb0 and changed clip: %v", e.dc.clip)
-	}
-	// cb past the record end is ignored.
-	e.playExtSelectClipRgn(rawRec(EMR_EXTSELECTCLIPRGN, bCat(bU32(uint32(RgnAnd)), bU32(999))))
-	if e.dc.clip == nil {
-		t.Fatal("out-of-range cb changed clip")
-	}
-
-	// data shorter than 20 bytes: ignored.
-	data := make([]byte, 8)
-	e.playExtSelectClipRgn(rawRec(EMR_EXTSELECTCLIPRGN, bCat(bU32(uint32(RgnCopy)), bU32(uint32(len(data))), data)))
-	if e.dc.clip == nil {
-		t.Fatal("tiny data changed clip")
-	}
-
-	// 20 <= len(data) < 32: single rect at offset 4.
-	rect := bCat(bI32(10), bI32(20), bI32(30), bI32(40))
-	data = bCat(make([]byte, 4), rect, make([]byte, 4)) // len 24
-	e.dc.clip = nil
-	e.playExtSelectClipRgn(rawRec(EMR_EXTSELECTCLIPRGN, bCat(bU32(uint32(RgnCopy)), bU32(uint32(len(data))), data)))
-	if e.dc.clip == nil || len(e.dc.clip.rects) != 1 || e.dc.clip.rects[0] != (RectL{10, 20, 30, 40}) {
-		t.Fatalf("single rect clip=%v", e.dc.clip)
-	}
-
-	// >= 32 bytes without mode2: falls back to the first rect.
-	data = make([]byte, 36)
-	copy(data[4:], rect)
-	binary.LittleEndian.PutUint32(data[32:], 5) // count without mode2 (only 4 bytes available)
-	e.dc.clip = nil
-	e.playExtSelectClipRgn(rawRec(EMR_EXTSELECTCLIPRGN, bCat(bU32(uint32(RgnCopy)), bU32(uint32(len(data))), data)))
-	if e.dc.clip == nil || len(e.dc.clip.rects) != 1 {
-		t.Fatalf("no mode2 clip=%v", e.dc.clip)
-	}
-
-	// >= 40 bytes with a rectangle list.
-	rects := bCat(rect, rect)
-	data = bCat(make([]byte, 4), rect, make([]byte, 12), bU32(2), bU32(1), rects)
-	e.dc.clip = nil
-	e.playExtSelectClipRgn(rawRec(EMR_EXTSELECTCLIPRGN, bCat(bU32(uint32(RgnCopy)), bU32(uint32(len(data))), data)))
-	if e.dc.clip == nil || len(e.dc.clip.rects) != 2 {
-		t.Fatalf("rect list clip=%v", e.dc.clip)
-	}
-
-	// mode2 != 1 (RDH_RECTANGLES) falls back to the first rect.
-	data = bCat(make([]byte, 4), rect, make([]byte, 12), bU32(3), bU32(2), rects)
-	e.dc.clip = nil
-	e.playExtSelectClipRgn(rawRec(EMR_EXTSELECTCLIPRGN, bCat(bU32(uint32(RgnCopy)), bU32(uint32(len(data))), data)))
-	if e.dc.clip == nil || len(e.dc.clip.rects) != 1 {
-		t.Fatalf("mode2!=1 clip=%v", e.dc.clip)
-	}
-
-	// mode2 == 1 but count zero: falls back to the first rect.
-	data = bCat(make([]byte, 4), rect, make([]byte, 12), bU32(0), bU32(1), rects)
-	e.dc.clip = nil
-	e.playExtSelectClipRgn(rawRec(EMR_EXTSELECTCLIPRGN, bCat(bU32(uint32(RgnCopy)), bU32(uint32(len(data))), data)))
-	if e.dc.clip == nil || len(e.dc.clip.rects) != 1 {
-		t.Fatalf("count0 clip=%v", e.dc.clip)
-	}
-
-	// Empty data (cb == 0) combined with RgnOr keeps the existing clip.
-	e.dc.clip = full
-	e.playExtSelectClipRgn(rawRec(EMR_EXTSELECTCLIPRGN, bCat(bU32(uint32(RgnOr)), bU32(4), bU32(0))))
-	if e.dc.clip == nil {
-		t.Fatal("or with empty data cleared clip")
 	}
 }
 

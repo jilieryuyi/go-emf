@@ -135,43 +135,29 @@ func (e *EMF) playRecord(typ uint32, rec []byte) error {
 			e.applyModifyWorld(xf, mode)
 		}
 	case EMR_SAVEDC:
-		e.dc.saveDC()
+		return e.playRestoreDC(EMR_SAVEDC, rec)
 	case EMR_RESTOREDC:
-		if len(rec) >= 12 {
-			e.dc.restoreDC(int32(binary.LittleEndian.Uint32(rec[8:12])))
-		}
-	case EMR_INTERSECTCLIPRECT:
-		if len(rec) >= 24 {
-			r := readRectL(rec, 8)
-			e.dc.clip = intersectRegionRect(e.dc.clip, r)
-		}
-	case EMR_EXCLUDECLIPRECT:
-		if len(rec) >= 24 {
-			r := readRectL(rec, 8)
-			e.dc.clip = excludeClipRect(e.dc.clip, r)
-		}
-	case EMR_OFFSETCLIPRGN:
-		if len(rec) >= 16 {
-			off := readPointL(rec, 8)
-			if e.dc.clip != nil {
-				shifted := &regionObj{}
-				for _, r := range e.dc.clip.rects {
-					shifted.rects = append(shifted.rects, RectL{
-						Left: r.Left + off.X, Top: r.Top + off.Y,
-						Right: r.Right + off.X, Bottom: r.Bottom + off.Y,
-					})
-				}
-				e.dc.clip = shifted
-			}
-		}
-	case EMR_SETMETARGN:
-		// Metaregion is not modeled; keep the current clip.
+		return e.playRestoreDC(EMR_RESTOREDC, rec)
+	case EMR_INTERSECTCLIPRECT, EMR_EXCLUDECLIPRECT, EMR_OFFSETCLIPRGN,
+		EMR_SETMETARGN, EMR_EXTSELECTCLIPRGN:
+		return e.playClipRecord(typ, rec)
 	case EMR_SELECTCLIPPATH:
-		if len(rec) >= 12 {
-			e.playSelectClipPath(binary.LittleEndian.Uint32(rec[8:12]))
+		if len(rec) < 12 {
+			return e.clipSemanticFailure(typ, ErrTruncated, "SELECTCLIPPATH record truncated")
 		}
-	case EMR_EXTSELECTCLIPRGN:
-		e.playExtSelectClipRgn(rec)
+		if len(rec) != 12 {
+			return e.clipSemanticFailure(typ, ErrInvalidEMF, "SELECTCLIPPATH must have exactly a 12-byte header and mode")
+		}
+		if binary.LittleEndian.Uint32(rec[4:8]) != uint32(len(rec)) {
+			return e.clipSemanticFailure(typ, ErrInvalidEMF, "SELECTCLIPPATH Size does not match record length")
+		}
+		mode := binary.LittleEndian.Uint32(rec[8:12])
+		if mode < uint32(RgnAnd) || mode > uint32(RgnCopy) {
+			return e.clipSemanticFailure(typ, ErrInvalidEMF, "invalid SELECTCLIPPATH RegionCombineMode")
+		}
+		// Path geometry is not reduced to bounding boxes: arbitrary polygons
+		// cannot be represented by the rectangular region implementation.
+		return e.clipUnsupported(typ, "SELECTCLIPPATH requires non-rectangular path region geometry; not implemented")
 	case EMR_CREATEBRUSHINDIRECT:
 		if len(rec) >= 24 {
 			ih := binary.LittleEndian.Uint32(rec[8:12])
@@ -340,7 +326,7 @@ func (e *EMF) playRecord(typ uint32, rec []byte) error {
 	case EMR_EXTFLOODFILL:
 		return e.playExtFloodFill(rec)
 	case EMR_FILLRGN, EMR_FRAMERGN, EMR_INVERTRGN, EMR_PAINTRGN:
-		e.playRegionOp(typ, rec)
+		return e.playRegionOp(typ, rec)
 	case EMR_CREATEPALETTE:
 		if len(rec) >= 24 {
 			ih := binary.LittleEndian.Uint32(rec[8:12])
@@ -402,6 +388,267 @@ func (e *EMF) playRecord(typ uint32, rec []byte) error {
 		return e.unsupported(typ)
 	}
 	return nil
+}
+
+// playRestoreDC requires SAVEDC to have exactly its 8-byte generic header and
+// RESTOREDC to supply the signed negative relative selector mandated by MS-EMF.
+func (e *EMF) playRestoreDC(typ uint32, rec []byte) error {
+	if typ == EMR_SAVEDC {
+		if len(rec) != 8 {
+			return e.clipSemanticFailure(typ, ErrInvalidEMF, "SAVEDC must have an 8-byte header and no parameters")
+		}
+		e.dc.saveDC()
+		return nil
+	}
+	if len(rec) < 12 {
+		return e.clipSemanticFailure(typ, ErrTruncated, "RESTOREDC record truncated")
+	}
+	if len(rec) != 12 {
+		return e.clipSemanticFailure(typ, ErrInvalidEMF, "RESTOREDC must have exactly its 12-byte header and selector")
+	}
+	n := int32(binary.LittleEndian.Uint32(rec[8:12]))
+	// MS-EMF §2.3.11.6 RESTOREDC: SavedDC is a signed relative selector.
+	// The local DC stack accepts negative relative and negative absolute
+	// selectors; non-negative values are rejected here to avoid mixing the
+	// two conventions so that -1 always means the most recent saved state.
+	if n >= 0 {
+		return e.clipSemanticFailure(typ, ErrInvalidEMF, "RESTOREDC SavedDC must be negative")
+	}
+	if n == math.MinInt32 {
+		// Avoid int overflow on 32-bit targets while still rejecting it as a
+		// missing saved state below.
+		return e.clipSemanticFailure(typ, ErrInvalidEMF, "RESTOREDC refers to a missing saved state")
+	}
+	if !e.dc.restoreDC(n) {
+		return e.clipSemanticFailure(typ, ErrInvalidEMF, "RESTOREDC refers to a missing saved state")
+	}
+	return nil
+}
+
+func (e *EMF) clipSemanticFailure(typ uint32, kind error, msg string) error {
+	if !e.opts.Strict {
+		e.addDiagnostic(typ, msg)
+		return nil
+	}
+	return malformed(kind, e.off, e.idx, typ, msg)
+}
+
+// clipUnsupported reports a clipping operation this rectangular region model
+// cannot perform exactly. Unlike a malformed record, it follows the caller's
+// UnsupportedPolicy. Rejected operations never change the DC clip/meta state.
+func (e *EMF) clipUnsupported(typ uint32, msg string) error {
+	ue := &UnsupportedError{Feature: RecordName(typ), Offset: e.off, RecordIndex: e.idx, RecordType: typ}
+	switch e.opts.UnsupportedPolicy {
+	case UnsupportedFail:
+		return ue
+	case UnsupportedWarn:
+		e.addDiagnostic(typ, msg)
+	default:
+		// Ignored: unsupported clipping is not applied and leaves prior state.
+	}
+	return nil
+}
+
+// playClipRecord validates and applies clipping records atomically. Invalid
+// records never partially change either clipping or metaregion. In lenient
+// mode diagnostics are emitted and the old state survives.
+func (e *EMF) playClipRecord(typ uint32, rec []byte) error {
+	budget := e.opts.Limits.normalized().MaxRegionRects
+	fail := func(kind error, msg string) error { return e.clipSemanticFailure(typ, kind, msg) }
+	fixed := func(want int) (bool, error) {
+		if len(rec) < want {
+			return false, fail(ErrTruncated, "clipping record truncated")
+		}
+		// MS-EMF §2.3.2 (Clipping Record Buffer): the parameter buffer is
+		// 4-byte aligned. These records have fixed-size parameters, and their
+		// total Size is also a multiple of 4. Keep strict exact-size validation
+		// here rather than inventing an unaligned short padding convention.
+		extra := len(rec) - want
+		if extra < 0 || extra > 3 || len(rec)%4 != 0 {
+			return false, fail(ErrInvalidEMF, "invalid clipping record size or alignment padding")
+		}
+		return true, nil
+	}
+	failOp := func(msg string) error { return e.clipUnsupported(typ, msg) }
+	switch typ {
+	case EMR_EXCLUDECLIPRECT, EMR_INTERSECTCLIPRECT:
+		if ok, err := fixed(24); !ok || err != nil {
+			return err
+		}
+		r := readRectL(rec, 8)
+		if r.Left >= r.Right || r.Top >= r.Bottom {
+			return fail(ErrInvalidEMF, "clipping rectangle is empty or inverted")
+		}
+		// Implementation boundary: region geometry is half-open
+		// [left,right) x [top,bottom). INTERSECT explicitly excludes the
+		// lower/right edges. EXCLUDE's prose has conflicting intersection/
+		// exclusion wording about those edges, so this model is a documented
+		// conservative choice rather than a claim of exact GDI pixel parity.
+		// In particular, both operations treat the given rectangle as the
+		// half-open cell set above, with EXCLUDE removing exactly that set.
+		if typ == EMR_EXCLUDECLIPRECT {
+			if e.dc.clip == nil {
+				// The unbounded implementation default has no finite rectangle
+				// decomposition; its complement is also unbounded.
+				return failOp("excluding from the unbounded default clip is not representable")
+			}
+			out, err := combineRegion(e.dc.clip, &regionObj{rects: []RectL{r}}, uint32(RgnDiff), budget)
+			if err != nil {
+				return fail(ErrResourceLimit, "exclude clip exceeds region budget")
+			}
+			e.dc.clip = out
+			return nil
+		}
+		// Intersecting the unbounded implementation default with a finite
+		// rectangle yields that finite rectangle.
+		if e.dc.clip == nil {
+			out, err := canonicalRegion([]RectL{r}, budget)
+			if err != nil {
+				return fail(ErrResourceLimit, "intersect clip exceeds region budget")
+			}
+			e.dc.clip = out
+			return nil
+		}
+		out, err := combineRegion(e.dc.clip, &regionObj{rects: []RectL{r}}, uint32(RgnAnd), budget)
+		if err != nil {
+			return fail(ErrResourceLimit, "intersect clip exceeds region budget")
+		}
+		e.dc.clip = out
+		return nil
+	case EMR_OFFSETCLIPRGN:
+		if ok, err := fixed(16); !ok || err != nil {
+			return err
+		}
+		off := readPointL(rec, 8)
+		// offsetRegion preserves the unbounded default (nil) and explicit
+		// empty state; all coordinates are computed in int64 before commit.
+		shifted, err := offsetRegion(e.dc.clip, off.X, off.Y, budget)
+		if err != nil {
+			return fail(ErrResourceLimit, "offset clipping exceeds coordinate or rectangle budget")
+		}
+		e.dc.clip = shifted
+		return nil
+	case EMR_SETMETARGN:
+		// MS-EMF §2.3.2 (SETMETARGN): no parameters or alignment padding.
+		// Its entire record is the 8-byte header.
+		if len(rec) < 8 {
+			return fail(ErrTruncated, "SETMETARGN record truncated")
+		}
+		if len(rec) != 8 {
+			return fail(ErrInvalidEMF, "SETMETARGN record must have an 8-byte header and no parameters")
+		}
+		// The DC metaregion state is not part of MS-EMF Regions state until a
+		// record uses it. The first SETMETARGN seeds it from the current clip.
+		// Meta and clip are independently nullable (unbounded) or explicit.
+		// metaSet=true plus metaClip=nil is an unbounded metaregion.
+		if !e.dc.metaSet {
+			e.dc.metaSet = true
+			e.dc.metaClip = e.dc.clip
+			e.dc.clip = nil
+			return nil
+		}
+		meta := e.dc.metaClip
+		clip := e.dc.clip
+		switch {
+		case meta == nil && clip == nil:
+			// Intersection of two unbounded regions is unbounded: no commit.
+		case meta == nil:
+			// Unbounded meta requires no representation; keep the finite clip.
+			e.dc.metaClip = clip
+		case clip == nil:
+			// Unbounded clip does not shrink the existing finite meta.
+		default:
+			out, err := combineRegion(meta, clip, uint32(RgnAnd), budget)
+			if err != nil {
+				return fail(ErrResourceLimit, "metaregion exceeds MaxRegionRects or region complexity budget")
+			}
+			e.dc.metaClip = out
+		}
+		e.dc.clip = nil
+		return nil
+	case EMR_EXTSELECTCLIPRGN:
+		if len(rec) < 16 {
+			return fail(ErrTruncated, "EXTSELECTCLIPRGN record truncated")
+		}
+		// The generic header Size is validated by scanRecords; also check it
+		// here so direct playRecord callers receive the same guarantee.
+		size := binary.LittleEndian.Uint32(rec[4:8])
+		if uint64(size) != uint64(len(rec)) {
+			return fail(ErrInvalidEMF, "EXTSELECTCLIPRGN Size does not match record length")
+		}
+		if len(rec)%4 != 0 {
+			return fail(ErrInvalidEMF, "EXTSELECTCLIPRGN size is not 4-byte aligned")
+		}
+		rgnDataSize := binary.LittleEndian.Uint32(rec[8:12])
+		mode := binary.LittleEndian.Uint32(rec[12:16])
+		if mode < uint32(RgnAnd) || mode > uint32(RgnCopy) {
+			return fail(ErrInvalidEMF, "invalid EXTSELECTCLIPRGN RegionMode")
+		}
+		payload := rec[16:]
+		if rgnDataSize == 0 {
+			if mode != uint32(RgnCopy) {
+				return fail(ErrInvalidEMF, "empty EXTSELECTCLIPRGN RgnData is valid only with RGN_COPY")
+			}
+			// RgnData is variable; for an empty variable field, reject nonzero
+			// trailing bytes as malformed rather than silently ignoring data.
+			if len(payload) != 0 {
+				return fail(ErrInvalidEMF, "EXTSELECTCLIPRGN has RgnData bytes with RgnDataSize 0")
+			}
+			// RGN_COPY with omitted data sets the default clipping region.
+			// Here the default is the unbounded implementation region.
+			// Other modes require a region to combine; omission is not an empty set.
+			e.dc.clip = nil
+			return nil
+		}
+		if uint64(rgnDataSize) > uint64(len(payload)) {
+			return fail(ErrTruncated, "EXTSELECTCLIPRGN RgnData is truncated")
+		}
+		// MS-EMF §2.3.2.6 (EXTSELECTCLIPRGN): the variable RgnData field is
+		// aligned to a 4-byte boundary and its length is RgnDataSize. RegionData
+		// itself has length 32+16*n, already a multiple of 4, and the fixed
+		// prefix is 16 bytes. The strict wire check therefore requires exact
+		// lengths here. Any trailing bytes do not silently extend the region.
+		trailing := len(payload) - int(rgnDataSize)
+		if trailing != 0 {
+			return fail(ErrInvalidEMF, "EXTSELECTCLIPRGN invalid RgnDataSize or trailing alignment padding")
+		}
+		reg, err := parseRegionData(payload, budget)
+		if err != nil {
+			if errors.Is(err, ErrResourceLimit) {
+				return fail(ErrResourceLimit, "EXTSELECTCLIPRGN exceeds MaxRegionRects or region complexity budget")
+			}
+			return fail(ErrInvalidEMF, "invalid EXTSELECTCLIPRGN RegionData: "+err.Error())
+		}
+		// Combine against the current finite region. The unbounded default
+		// is handled explicitly: AND/Copy produce a finite result; subtract
+		// has no finite representation; OR/XOR are unsupported rather than
+		// incorrectly treating nil as an empty finite region.
+		current := e.dc.clip
+		var out *regionObj
+		if current == nil {
+			switch mode {
+			case uint32(RgnAnd), uint32(RgnCopy):
+				out = reg
+			case uint32(RgnDiff):
+				return failOp("subtracting a region from the unbounded default clip is not representable")
+			case uint32(RgnOr), uint32(RgnXor):
+				return failOp("RGN_OR/RGN_XOR with the unbounded default clip is not representable as a finite rectangular region")
+			}
+		} else {
+			out, err = combineRegion(current, reg, mode, budget)
+			if err != nil {
+				if errors.Is(err, ErrResourceLimit) {
+					return fail(ErrResourceLimit, "EXTSELECTCLIPRGN exceeds MaxRegionRects or region complexity budget")
+				}
+				return fail(ErrInvalidEMF, "invalid EXTSELECTCLIPRGN RegionMode")
+			}
+		}
+		// Commit only after validation and composition succeed.
+		e.dc.clip = out
+		return nil
+	default:
+		return fail(ErrInvalidEMF, "unknown clipping record")
+	}
 }
 
 func (e *EMF) limitError(typ uint32, msg string) error {
@@ -533,8 +780,10 @@ func excludeClipRect(clip *regionObj, r RectL) *regionObj {
 	return out
 }
 
-// pathRegionRects approximates the current path as clipping rectangles.
-func (e *EMF) pathRegionRects() *regionObj {
+// legacyPathRegionRectsBBox approximates the current path as its polygon
+// bounding boxes. It is intentionally not used by record playback: it is kept
+// only for the historical helper test and must not be treated as geometry.
+func (e *EMF) legacyPathRegionRectsBBox() *regionObj {
 	out := &regionObj{}
 	for _, poly := range e.dc.path.polygons() {
 		r := RectL{Left: poly[0].X, Top: poly[0].Y, Right: poly[0].X, Bottom: poly[0].Y}
@@ -557,88 +806,6 @@ func (e *EMF) pathRegionRects() *regionObj {
 		}
 	}
 	return out
-}
-
-func combineRegion(a, b *regionObj, mode uint32) *regionObj {
-	if a == nil {
-		a = &regionObj{}
-	}
-	if b == nil {
-		b = &regionObj{}
-	}
-	switch RegionCombineMode(mode) {
-	case RgnAnd:
-		out := &regionObj{}
-		for _, ra := range a.rects {
-			for _, rb := range b.rects {
-				if ir := intersectRect(&ra, &rb); !ir.Empty() {
-					out.rects = append(out.rects, *ir)
-				}
-			}
-		}
-		return out
-	case RgnOr:
-		return &regionObj{rects: append(append([]RectL(nil), a.rects...), b.rects...)}
-	case RgnXor, RgnDiff:
-		out := &regionObj{rects: append([]RectL(nil), a.rects...)}
-		for _, rb := range b.rects {
-			out = excludeClipRect(out, rb)
-		}
-		return out
-	default: // RgnCopy / unknown
-		return &regionObj{rects: append([]RectL(nil), b.rects...)}
-	}
-}
-
-func (e *EMF) playSelectClipPath(mode uint32) {
-	pr := e.pathRegionRects()
-	e.dc.clip = combineRegion(e.dc.clip, pr, mode)
-}
-
-func (e *EMF) playExtSelectClipRgn(rec []byte) {
-	if len(rec) < 16 {
-		return
-	}
-	mode := binary.LittleEndian.Uint32(rec[8:12])
-	cb := uint64(binary.LittleEndian.Uint32(rec[12:16]))
-	if cb == 0 || 16+cb > uint64(len(rec)) {
-		if RegionCombineMode(mode) == RgnCopy {
-			e.dc.clip = nil
-		}
-		return
-	}
-	data := rec[16 : 16+cb]
-	if len(data) < 32 {
-		if len(data) < 20 {
-			return
-		}
-		r := readRectL(data, 4)
-		e.dc.clip = combineRegion(e.dc.clip, &regionObj{rects: []RectL{r}}, mode)
-		return
-	}
-	r := readRectL(data, 4)
-	reg := &regionObj{}
-	if len(data) >= 40 {
-		n := uint64(binary.LittleEndian.Uint32(data[32:36]))
-		mode2 := binary.LittleEndian.Uint32(data[36:40])
-		if mode2 == 1 { // RDH_RECTANGLES
-			lim := e.opts.Limits.normalized().MaxPoints
-			for i := uint64(0); i < n; i++ {
-				if lim > 0 && len(reg.rects) >= lim {
-					break
-				}
-				off := 40 + i*16
-				if off+16 > uint64(len(data)) {
-					break
-				}
-				reg.rects = append(reg.rects, readRectL(data, int(off)))
-			}
-		}
-	}
-	if len(reg.rects) == 0 {
-		reg.rects = []RectL{r}
-	}
-	e.dc.clip = combineRegion(e.dc.clip, reg, mode)
 }
 
 func (e *EMF) playFlattenPath() {
@@ -1687,21 +1854,6 @@ func (e *EMF) playSmallTextOut(rec []byte) {
 	}
 	text := decodeSmallTextLimits(rec, textOff, nChars, opts, e.opts.Limits)
 	e.drawTextRecord(text, ref, opts, rect, nil, gm, ex, ey)
-}
-
-func (e *EMF) playRegionOp(typ uint32, rec []byte) {
-	if len(rec) < 36 {
-		return
-	}
-	r := readRectL(rec, 8)
-	switch typ {
-	case EMR_INVERTRGN:
-		e.dev.invertRect(r)
-	default:
-		if e.dc.hasBrush() {
-			e.dev.fillRect(r)
-		}
-	}
 }
 
 const maxPaletteEntries = 1 << 16

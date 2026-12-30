@@ -834,39 +834,45 @@ func TestDecodeEMFString(t *testing.T) {
 // ---------- regions / palettes / gradients ----------
 
 func TestPlayRegionOp(t *testing.T) {
-	e := playHarness(ParseOptions{Strict: true})
-	dev := e.dev.(*recDevice)
+	data := encodeTestRegion([]RectL{{1, 2, 3, 4}})
+	for _, typ := range []uint32{EMR_FILLRGN, EMR_FRAMERGN, EMR_INVERTRGN, EMR_PAINTRGN} {
+		t.Run(RecordName(typ)+"/non-raster Fail", func(t *testing.T) {
+			e := playHarness(ParseOptions{Strict: true, UnsupportedPolicy: UnsupportedFail})
+			dev := e.dev.(*recDevice)
+			e.off, e.idx = 96, 7
+			before := e.dc.clone()
+			rec := regionRecordAuto(typ, stockObjectFlag|4, 1, 1, data)
+			if err := e.playRecord(typ, rec); err == nil {
+				t.Fatal("expected unsupported error")
+			} else {
+				regionNeedUnsupported(t, err, e.off, e.idx, typ)
+			}
+			if len(dev.rects) != 0 || dev.inverts != 0 || len(e.Diagnostics()) != 0 {
+				t.Fatalf("unsupported region drew or diagnosed: rects=%d inverts=%d diags=%v", len(dev.rects), dev.inverts, e.Diagnostics())
+			}
+			if !regionDCEqual(e.dc, before) {
+				t.Fatal("unsupported region changed DC")
+			}
+		})
 
-	e.playRegionOp(EMR_FILLRGN, nil)
-	if len(dev.rects) != 0 || dev.inverts != 0 {
-		t.Fatal("short region op drew")
+		t.Run(RecordName(typ)+"/non-raster Ignored", func(t *testing.T) {
+			e := playHarness(ParseOptions{Strict: true, UnsupportedPolicy: UnsupportedIgnored})
+			dev := e.dev.(*recDevice)
+			rec := regionRecordAuto(typ, stockObjectFlag|4, 1, 1, data)
+			if err := e.playRecord(typ, rec); err != nil {
+				t.Fatal(err)
+			}
+			if len(dev.rects) != 0 || dev.inverts != 0 || len(e.Diagnostics()) != 0 {
+				t.Fatalf("skipped region used rectangular fallback: rects=%d inverts=%d diags=%v", len(dev.rects), dev.inverts, e.Diagnostics())
+			}
+		})
 	}
 
-	r := RectL{1, 2, 3, 4}
-	body := bCat(bI32(r.Left), bI32(r.Top), bI32(r.Right), bI32(r.Bottom), make([]byte, 16))
-	rec := rawRec(EMR_FILLRGN, body)
-	e.playRegionOp(EMR_FILLRGN, rec)
-	if len(dev.rects) != 1 || dev.rects[0] != r {
-		t.Fatalf("fillrgn rects=%v", dev.rects)
-	}
-	e.playRegionOp(EMR_FRAMERGN, rec)
-	if len(dev.rects) != 2 {
-		t.Fatalf("framergn rects=%v", dev.rects)
-	}
-	e.playRegionOp(EMR_PAINTRGN, rec)
-	if len(dev.rects) != 3 {
-		t.Fatalf("paintrgn rects=%v", dev.rects)
-	}
-	e.playRegionOp(EMR_INVERTRGN, rec)
-	if dev.inverts != 1 {
-		t.Fatalf("invertrgn inverts=%d", dev.inverts)
-	}
-	// Null brush suppresses fill.
-	e.dc.brush = stockBrush(5)
-	e.playRegionOp(EMR_FILLRGN, rec)
-	if len(dev.rects) != 3 {
-		t.Fatal("null brush fillrgn drew")
-	}
+	// Malformed geometry is an error even for an ignored unsupported device.
+	e := playHarness(ParseOptions{Strict: true, UnsupportedPolicy: UnsupportedIgnored})
+	e.off, e.idx = 31, 4
+	bad := regionRecord(EMR_FILLRGN, RectL{0, 0, 3, 3}, stockObjectFlag|4, 0, 0, encodeTestRegion([]RectL{{0, 0, 2, 2}, {1, 1, 3, 3}}))
+	regionNeedParseError(t, e.playRecord(EMR_FILLRGN, bad), ErrInvalidEMF, e.off, e.idx, EMR_FILLRGN)
 }
 
 func TestPlaySetPaletteEntries(t *testing.T) {
@@ -985,7 +991,7 @@ func TestPlayRecordClipAndState(t *testing.T) {
 	if err := e.playRecord(EMR_SETBKCOLOR, rawRec(EMR_SETBKCOLOR, []byte{1, 2, 3, 0})); err != nil {
 		t.Fatalf("bkcolor: %v", err)
 	}
-	if err := e.playRecord(EMR_SAVEDC, nil); err != nil {
+	if err := e.playRecord(EMR_SAVEDC, []byte{33, 0, 0, 0, 8, 0, 0, 0}); err != nil {
 		t.Fatalf("savedc: %v", err)
 	}
 	if err := e.playRecord(EMR_SETBKCOLOR, rawRec(EMR_SETBKCOLOR, []byte{9, 9, 9, 0})); err != nil {
@@ -1032,17 +1038,20 @@ func TestPlayRecordClipAndState(t *testing.T) {
 	e.dc.path.lineTo(PointL{10, 0})
 	e.dc.path.lineTo(PointL{10, 10})
 	e.dc.path.closeFigure()
+	// SELECTCLIPPATH is parsed but explicitly unsupported: do not substitute
+	// the path's bounding box, and leave clip/meta unchanged under Ignored.
 	if err := e.playRecord(EMR_SELECTCLIPPATH, rawRec(EMR_SELECTCLIPPATH, bU32(uint32(RgnCopy)))); err != nil {
-		t.Fatalf("selectclippath: %v", err)
+		t.Fatalf("selectclippath ignored: %v", err)
 	}
-	if e.dc.clip == nil {
-		t.Fatal("selectclippath did not set clip")
+	if e.dc.clip != nil || e.dc.metaSet {
+		t.Fatalf("unsupported SELECTCLIPPATH changed state: clip=%v meta=%v/%v", e.dc.clip, e.dc.metaSet, e.dc.metaClip)
 	}
-	if err := e.playRecord(EMR_EXTSELECTCLIPRGN, rawRec(EMR_EXTSELECTCLIPRGN, bCat(bU32(uint32(RgnCopy)), bU32(0)))); err != nil {
+	// EXTSELECTCLIPRGN body order is [RgnDataSize, RegionMode, RgnData].
+	if err := e.playRecord(EMR_EXTSELECTCLIPRGN, rawRec(EMR_EXTSELECTCLIPRGN, bCat(bU32(0), bU32(uint32(RgnCopy))))); err != nil {
 		t.Fatalf("extselectcliprgn: %v", err)
 	}
 	if e.dc.clip != nil {
-		t.Fatal("extselectcliprgn copy did not clear clip")
+		t.Fatal("extselectcliprgn copy omitted data did not restore unbounded default")
 	}
 }
 
@@ -1262,14 +1271,17 @@ func TestPlayRecordDrawingDispatch(t *testing.T) {
 		t.Fatalf("flood fill must not use drawPixel: %v", dev.pixels)
 	}
 
-	// Region ops.
-	r := bCat(bI32(0), bI32(0), bI32(10), bI32(10), make([]byte, 16))
-	e.playRecord(EMR_FILLRGN, rawRec(EMR_FILLRGN, r))
-	e.playRecord(EMR_FRAMERGN, rawRec(EMR_FRAMERGN, r))
-	e.playRecord(EMR_INVERTRGN, rawRec(EMR_INVERTRGN, r))
-	e.playRecord(EMR_PAINTRGN, rawRec(EMR_PAINTRGN, r))
-	if dev.inverts != 1 || len(dev.rects) != 3 {
-		t.Fatalf("region dispatch inverts=%d rects=%d", dev.inverts, len(dev.rects))
+	// Region ops require real canonical geometry and a region-capable Raster
+	// backend. A generic device must not substitute bounding-box callbacks.
+	regionBefore := len(dev.rects)
+	for _, typ := range []uint32{EMR_FILLRGN, EMR_FRAMERGN, EMR_INVERTRGN, EMR_PAINTRGN} {
+		rec := regionRecordAuto(typ, stockObjectFlag|4, 1, 1, encodeTestRegion([]RectL{{0, 0, 10, 10}}))
+		if err := e.playRecord(typ, rec); err != nil {
+			t.Fatalf("%s on non-raster Ignored policy: %v", RecordName(typ), err)
+		}
+	}
+	if dev.inverts != 0 || len(dev.rects) != regionBefore || len(e.Diagnostics()) != 0 {
+		t.Fatalf("region dispatch inverts=%d addedRects=%d diags=%v", dev.inverts, len(dev.rects)-regionBefore, e.Diagnostics())
 	}
 
 	// Gradient fill.
@@ -1350,9 +1362,10 @@ func TestPlayRecordDrawingDispatch(t *testing.T) {
 	if err := e.playRecord(EMR_ANGLEARC, rawRec(EMR_ANGLEARC, bCat(bI32(50), bI32(50), bU32(20), bF32(0), bF32(90)))); err != nil {
 		t.Fatalf("anglearc: %v", err)
 	}
-	// RoundRect needs 32 bytes.
+	// RoundRect needs 32 bytes and must independently contribute draw callbacks.
+	beforeRound := len(dev.rects)
 	e.playRecord(EMR_ROUNDRECT, rawRec(EMR_ROUNDRECT, bCat(bI32(0), bI32(0), bI32(20), bI32(20), bI32(5), bI32(5))))
-	if len(e.dev.(*recDevice).rects) < 4 {
+	if len(dev.rects) <= beforeRound {
 		t.Fatalf("roundrect not drawn: %v", dev.rects)
 	}
 }
