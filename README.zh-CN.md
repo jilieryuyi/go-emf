@@ -49,3 +49,8 @@ go get github.com/jilieryuyi/go-emf
 ```
 
 > 本模块为纯 Go 实现：`go.mod` 无任何外部依赖，也不需要 cgo。
+
+
+## 协议一致性路线图
+
+协议实现证据记录在 [docs/protocol-coverage.json](docs/protocol-coverage.json)；目标、范围边界、规范审计、测试策略、渲染一致性和发布门槛见 [docs/ROADMAP-100.md](docs/ROADMAP-100.md) 与 [文档索引](docs/README.md)。100% 目标指 MS-EMF；MS-EMF+ 单独跟踪。当前覆盖尚未达到 100%，只有全部发布验收条件通过后才能作此声明。
