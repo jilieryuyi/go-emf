@@ -505,25 +505,6 @@ func (e *EMF) playExtFloodFill(rec []byte) error {
 	return nil
 }
 
-// playComment handles EMR_COMMENT records: EMF+ payloads and plain comments.
-func (e *EMF) playComment(rec []byte) error {
-	if len(rec) < 16 {
-		return nil
-	}
-	dataSize := uint64(binary.LittleEndian.Uint32(rec[8:12]))
-	payload := rec[12:]
-	if dataSize > uint64(len(payload)) {
-		dataSize = uint64(len(payload))
-	}
-	if dataSize < 4 {
-		return nil
-	}
-	if binary.LittleEndian.Uint32(payload[:4]) == emfPlusCommentID {
-		return e.playEMFPlus(payload[:dataSize])
-	}
-	return nil
-}
-
 // excludeClipRect removes r from the clip region (which becomes a set of
 // rectangles surrounding r).
 func excludeClipRect(clip *regionObj, r RectL) *regionObj {

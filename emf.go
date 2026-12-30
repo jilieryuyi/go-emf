@@ -50,6 +50,16 @@ type EMF struct {
 	diags  []Diagnostic
 	idx    int
 	off    int64
+	// commentGroupDepth counts open EMR_COMMENT_BEGINGROUP markers and
+	// commentGroupFirst remembers the outermost unclosed one.
+	commentGroupDepth int
+	commentGroupFirst commentGroupMark
+}
+
+// commentGroupMark locates an EMR_COMMENT_BEGINGROUP record for diagnostics.
+type commentGroupMark struct {
+	off int64
+	idx int
 }
 
 // IsEMF reports whether data carries a MS-EMF signature at the EMR_HEADER
@@ -128,6 +138,8 @@ func (e *EMF) Play() error {
 	e.dc = *newDeviceContext()
 	e.dc.path.limit = e.opts.Limits.normalized().MaxPathPoints
 	e.plus = newPlusState()
+	e.commentGroupDepth = 0
+	e.commentGroupFirst = commentGroupMark{}
 	dev.beginPlayback(e)
 	defer dev.endPlayback()
 	if e.opts.Strict {
@@ -135,7 +147,7 @@ func (e *EMF) Play() error {
 			return err
 		}
 	}
-	return scanRecords(e.data, e.opts, func(idx int, off int64, typ uint32, rec []byte) error {
+	if err := scanRecords(e.data, e.opts, func(idx int, off int64, typ uint32, rec []byte) error {
 		e.idx = idx
 		e.off = off
 		if typ == EMR_HEADER || typ == EMR_EOF {
@@ -146,7 +158,30 @@ func (e *EMF) Play() error {
 			return nil
 		}
 		return e.playRecord(typ, rec)
-	})
+	}); err != nil {
+		return err
+	}
+	if e.commentGroupDepth != 0 {
+		// §2.3.3.4.1: BEGINGROUP MUST be followed by a corresponding ENDGROUP.
+		// Playback stops at EMR_EOF or the first failing record without having
+		// played the rest of the stream, so only a completed pass can tell that
+		// a group was left open. The report points at the outermost unclosed
+		// BEGINGROUP rather than at the end of the stream.
+		const msg = "EMR_COMMENT_BEGINGROUP is not closed by EMR_COMMENT_ENDGROUP"
+		first := e.commentGroupFirst
+		e.commentGroupDepth = 0
+		e.commentGroupFirst = commentGroupMark{}
+		if e.opts.Strict {
+			return malformed(ErrInvalidEMF, first.off, first.idx, EMR_COMMENT, msg)
+		}
+		e.diags = append(e.diags, Diagnostic{
+			Offset:      first.off,
+			RecordIndex: first.idx,
+			RecordType:  EMR_COMMENT,
+			Message:     msg,
+		})
+	}
+	return nil
 }
 
 func (e *EMF) addDiagnostic(typ uint32, msg string) {
@@ -293,6 +328,9 @@ func scanRecords(data []byte, opts ParseOptions, fn func(idx int, off int64, typ
 }
 
 func recordVariableDataError(typ uint32, rec []byte, lim Limits) (error, string) {
+	if kind, msg := commentRecordError(typ, rec); msg != "" {
+		return kind, msg
+	}
 	if kind, msg := polyRecordError(typ, rec, lim); msg != "" {
 		return kind, msg
 	}

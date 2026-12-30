@@ -43,24 +43,33 @@
       "constant": "EMR_HEADER",
       "name": "EMR_HEADER",
       "spec": {
-        "chapter": "§2.1.1",
-        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+        "chapter": "§2.3.4.2 EMR_HEADER Record Types",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/de081cd7-351f-4cc2-830b-d03fb55e89ab"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "emf.go"
       ],
       "testFiles": [
         "core_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestHeaderFigure3AndStrictValidation",
+        "TestReadHeaderErrors",
+        "TestValidateAndInspectHeaderErrors",
+        "TestValidateStrictScanErrors",
+        "TestParseStrictRejectsBrokenStream",
+        "TestPlayStrictPreScanFailure",
+        "TestSummaryAndRecordInspection",
+        "TestIsEMFRejectsNonHeaderRecord"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "按 MS-EMF 18.0 §2.3.4.2（含 §2.3.4.2.1–§2.3.4.2.3）补齐既有 P1 文件头实现的台账结构证据（本批不改其生产代码）。`readHeader` 按 Figure 3 由可变数据的偏移/长度判定 HeaderSize：EmfHeader 固定 80 字节，基础头 88 字节、带 OpenGL/像素格式偏移的 Extension1 100 字节、带 MicrometerSize 的 Extension2 108 字节；解码 Bounds/Frame/Signature/Version/nBytes/nRecords/nHandles/nReserved/nDescription/nOffDescription/nPalEntries/DeviceSize/MillimeterSize/PixelFormat/PixelFormatOffset/bOpenGL/MicrometerSize 与描述字符串。严格 `validateHeader`：Version 须为 0x00010000、Reserved 须为 0、bOpenGL 仅拒绝 >1、PixelFormat 与 PixelFormatOffset 须成对且描述符位于 HeaderSize 内、DescriptionLen 与 DescriptionOffset 须成对且描述不越界、描述区间与像素格式描述符不得重叠、nHandles 不得超过 MaxObjects（ErrResourceLimit）；nBytes 不超实有数据在非严格模式亦检查。严格扫描拒绝重复 EMR_HEADER，要求记录流含 EMR_EOF 且 nBytes 等于到 EOF 的流长度、nRecords 等于记录总数；描述按 MaxDescriptionLen 与剩余字节宽松截断，遇 UTF-16 NUL 停止。非严格 Parse 跳过 validateHeader 以及 EOF/尾随/nBytes/nRecords 一致性检查；Play 中 EMR_HEADER 不修改 DC、不绘制。保留缺口：Bounds/Frame/Device/Millimeters/Micrometers 之间的几何/单位一致性未校验；Version 规范为 MAY 而实现仅接受 0x00010000；bOpenGL 仅拒绝 >1；nHandles 仅作上限检查、不构建句柄表。语义/测试状态保留未审计。"
     },
     {
       "id": "MS-EMF:record:2",
@@ -558,24 +567,30 @@
       "constant": "EMR_EOF",
       "name": "EMR_EOF",
       "spec": {
-        "chapter": "§2.1.1",
-        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+        "chapter": "§2.3.4.1 EMR_EOF Record",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/3f47fde0-0e6b-40c1-87f3-f4129af03aa1"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "emf.go"
       ],
       "testFiles": [
         "core_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestEMREofValidation",
+        "TestValidateStrictScanErrors",
+        "TestParseStrictRejectsBrokenStream",
+        "TestPlayStrictPreScanFailure",
+        "TestValidateAndInspectHeaderErrors"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "按 MS-EMF 18.0 §2.3.4.1 补齐既有 P1 EMR_EOF 实现的台账结构证据（本批不改其生产代码）。EMR_EOF 最小 20 字节（16 字节固定字段 + 末 4 字节 SizeLast），SizeLast 须等于记录 Size；nPalEntries 与 offPalEntries：nPalEntries==0 时 offPalEntries 须为 0 或 ≥16、4 字节对齐且 ≤Size-4；nPalEntries>0 时 offPalEntries 须 ≥16、4 字节对齐且 offPalEntries+nPalEntries×4（uint64）≤Size-4；存在文件头时 nPalEntries 须与 EMR_HEADER 的 nPalEntries 一致；UndefinedSpace 忽略。严格扫描要求流中存在 EMR_EOF（缺失为 ErrInvalidEMF）、遇 EOF 停止扫描、EOF 之后仅允许全零尾随（AllowTrailing 时允许任意尾随）、到 EOF 的字节数与记录总数分别匹配 EMR_HEADER 的 nBytes/nRecords；EOF 字段错误在严格 Parse/Validate/Records/Iterate 定位拒绝，非严格模式跳过 EOF 字段、EOF 存在性、尾随及 nBytes/nRecords 一致性检查。Play 中 EMR_EOF 不改变 DC、不绘制。保留缺口：PaletteBuffer 中的 LogPaletteEntry 仅做范围/对齐检查，不复制、不消费其内容；语义/测试状态保留未审计。"
     },
     {
       "id": "MS-EMF:record:15",
@@ -2526,24 +2541,44 @@
       "constant": "EMR_COMMENT",
       "name": "EMR_COMMENT",
       "spec": {
-        "chapter": "§2.1.1",
-        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+        "chapter": "§2.3.3.1 EMR_COMMENT Record",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/e081b202-429d-4c34-b21c-a0ad501858a6"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_comment.go",
+        "emf.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "emfplus_play_test.go",
+        "records_comment_test.go",
+        "records_comment_wire_test.go",
+        "records_play_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestPlayCommentVariants",
+        "TestCommentRecordFramingDirect",
+        "TestCommentEmfSpoolDirect",
+        "TestCommentPublicDirect",
+        "TestCommentBeginEndGroupDirect",
+        "TestCommentMultiFormatsDirect",
+        "TestCommentWinMetafileDirect",
+        "TestCommentWirePolicies",
+        "TestCommentWireDefaultNoOpAndReplay",
+        "TestCommentWireGroupPairing",
+        "TestCommentWireMalformed",
+        "TestCommentWireEMFPlusRegression",
+        "TestPlayEMFPlusSplitAcrossComments",
+        "TestPlayPlusCommentAndModeRecords"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "按 MS-EMF 18.0 §2.3.3、§2.3.3.1–§2.3.3.4.4、§2.1.10、§2.1.14、§2.2.4、§2.2.6 补齐 EMR_COMMENT 全族本地结构与策略证据：新增 `records_play_comment.go`，`emf.go` 的 `recordVariableDataError` 无状态钩子与 Play 的 `playComment` 共用同一判定，旧静默 `playComment` 已删除。framing：12 字节固定字段 Type/Size/DataSize；声明 Size 须 4 字节对齐、≥12、不超出实有数据且 DataSize≤Size-12；DataSize 仅计 CommentIdentifier+CommentRecordParm，不含自身与 AlignmentPadding；处理返回精确 DataSize 字节且不复制调用方数据，padding 与 Size 内未归属尾字节忽略。标识派发：负载不足 4 字节或首字为任意非预定义私有值时为合法、无副作用的 no-op，在 Fail/Warn/Ignored 全部策略下均接受且不诊断（不视为 Unsupported）；首字 0x2B464D45 交既有 `playEMFPlus` 流式缓冲/上限/Header/GetDC GDI 挂起恢复，EMF+ 内部结构不在无状态扫描解析，其畸形仅在 Play 定位（外层 EMR_COMMENT 偏移/索引 + EMF+ 记录类型），EMF+ 语义未审计。EMR_COMMENT_EMFSPOOL：需 ≥8 字节、EMFSpoolRecordIdentifier 为 0x544F4E46（\"TONE\"）且至少含一条内嵌记录（恰 8 字节拒绝），内嵌 EMFSPOOL 字体定义记录不解析；良构按 UnsupportedPolicy 明示未实现。EMR_COMMENT_PUBLIC：需 ≥8 字节；BEGINGROUP 固定 28 字节（PublicCommentIdentifier + RectL + nDescription），仅检查 UTF-16 描述 n×2 不越过声明 Size，不解释 Rectangle 与描述内容；ENDGROUP 无文档化参数、尾字节忽略；BEGINGROUP/ENDGROUP 可嵌套计数配对，状态仅由 Play 维护而不属无状态扫描：未匹配的 ENDGROUP 立即定位拒绝（严格 malformed，兼容一条定位诊断），未闭合的 BEGINGROUP 仅在完整 Play 至 EOF 后报告最外层；平衡关闭后深度归零，最外层标记为仅用于诊断的暂存状态并保留至下次 Play 重置。MULTIFORMATS 固定 28 字节（OutputRect + CountFormats），CountFormats×16 以 uint64 防溢出；offData 相对 PUBLIC payload 起点（PublicCommentIdentifier 字段）须 4 字节对齐；EPS EmrFormat.Version 仅 EPS 签名须为 1 且先于 sizeData==0 判定；EPS sizeData==0 或缺 32 字节 EpsData 为 ErrTruncated；非 EPS 的 sizeData==0 只校验对齐、不占区间且 Version 不解释；各数据区间不得覆盖格式头、超出声明 Size 或彼此重叠；仅 EPS 进一步校验 EpsData.SizeData∈[32, sizeData] 与 EpsData.Version==1，Points 与 PostScriptData 不解释；ENHMETA_SIGNATURE（\"FME \"）与未知签名数据 opaque。WINDOWS_METAFILE 固定 24 字节：Reserved(u16) 与 Flags(u32) 按规范写入方 MUST 为零强制校验（读者不解释这些字节，属本地取舍），WinMetafileSize 不越过声明 Size；Version、Checksum 与嵌入 WMF 不解释。保留公共类型 0x40 UNICODE_STRING 与 0x80 UNICODE_END 按 MUST NOT be used 拒绝；未知 PublicCommentIdentifier framing 合法后走 Unsupported。良构 EMFSPOOL、MULTIFORMATS、WINDOWS_METAFILE 与未知公共类型按 UnsupportedPolicy Fail/Warn/Ignored 明示，不属于规范 no-op，不改 DC/对象表/调色板/快照/栈。畸形：raw scanner 先按既有规则拒绝 Size<8、非对齐、超 MaxRecordBytes 等；其余在严格 Parse/Validate/Records/Iterate 定位 ParseError 拒绝且不返回部分结果（与策略无关）；兼容模式由 handler 输出一条定位诊断后整条跳过、不提交部分效果并继续后续记录；兼容 raw scanner 旧限制保留（对 raw 级错误静默停止，不进入 handler）。不实现嵌入 EMFSPOOL 字体、多格式图像或嵌入 WMF 回放/渲染，EMF+ 仅沿用既有委派；语义/测试状态保留未审计。"
     },
     {
       "id": "MS-EMF:record:71",

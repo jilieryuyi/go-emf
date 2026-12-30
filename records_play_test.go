@@ -399,14 +399,16 @@ func TestLimitErrorStrictAndLax(t *testing.T) {
 
 func TestPlayCommentVariants(t *testing.T) {
 	e := playHarness(ParseOptions{Strict: true, UnsupportedPolicy: UnsupportedIgnored})
-	// Record too short to carry a DataSize field.
-	if err := e.playComment([]byte{0, 0, 0, 0, 0, 0, 0, 0}); err != nil {
-		t.Fatalf("short comment: %v", err)
-	}
-	// dataSize larger than the remaining payload is clamped.
+	e.idx, e.off = 4, 56
+	// Strict framing requires the 12-byte fixed header; the old clamp is gone.
+	err := e.playComment([]byte{0, 0, 0, 0, 0, 0, 0, 0})
+	stateTestExpectError(t, err, ErrTruncated, 56, 4, EMR_COMMENT)
+	// A dataSize larger than Size minus the fixed fields is rejected, not clamped.
 	rec := rawRec(EMR_COMMENT, bCat(bU32(9999), bU32(1)))
-	if err := e.playComment(rec); err != nil {
-		t.Fatalf("oversized dataSize: %v", err)
+	err = e.playComment(rec)
+	stateTestExpectError(t, err, ErrTruncated, 56, 4, EMR_COMMENT)
+	if len(e.Diagnostics()) != 0 {
+		t.Fatalf("strict framing rejection emitted diagnostics: %+v", e.Diagnostics())
 	}
 	// dataSize smaller than the EMF+ signature is ignored.
 	rec = rawRec(EMR_COMMENT, bCat(bU32(2), bU32(1)))
