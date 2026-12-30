@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"reflect"
 	"testing"
 )
 
@@ -698,7 +699,7 @@ func TestPlayExtCreatePenResourceAndLifecycle(t *testing.T) {
 		t.Fatalf("compat over limit objects=%d diags=%+v", len(compat.dc.objects), compat.Diagnostics())
 	}
 
-	// 选中扩展笔后可删除其他未选笔；删除当前选中笔拒绝；改变选择后可删。
+	// 允许删除当前选中的对象，并立即恢复该类型的默认笔。
 	life := playHarness(ParseOptions{Strict: true})
 	if err := life.playRecord(EMR_EXTCREATEPEN, full); err != nil {
 		t.Fatal(err)
@@ -715,14 +716,23 @@ func TestPlayExtCreatePenResourceAndLifecycle(t *testing.T) {
 	if selected == oldPen || selected.width != 3 || selected.color.Red != 9 {
 		t.Fatalf("selected pen=%+v", selected)
 	}
+	if !life.dc.deleteObject(1) {
+		t.Fatal("delete currently selected ext pen failed")
+	}
+	if _, exists := life.dc.objects[1]; exists || life.dc.pen == selected || !reflect.DeepEqual(life.dc.pen, stockPen(7)) {
+		t.Fatalf("deleting selected pen did not restore black stock pen: pen=%+v", life.dc.pen)
+	}
+	if life.dc.pen.width != 1 || life.dc.pen.style != PS_SOLID || life.dc.pen.extended || life.dc.pen.brushStyle != 0 || life.dc.pen.hatch != 0 || life.dc.pen.styleEntries != nil || life.dc.pen.pattern != nil {
+		t.Fatalf("restored default pen contains extended fields: %+v", life.dc.pen)
+	}
 	if life.dc.deleteObject(1) {
-		t.Fatal("deleted currently selected ext pen")
+		t.Fatal("deleted pen handle a second time")
 	}
 	if life.dc.selectObject(7|stockObjectFlag) != true {
 		t.Fatal("select stock black pen failed")
 	}
-	if !life.dc.deleteObject(1) || life.dc.objects[1] != nil {
-		t.Fatal("old ext pen not deletable after deselection")
+	if _, exists := life.dc.objects[2]; !exists || life.dc.nextHandle != 2 {
+		t.Fatalf("deleting handle 1 changed other objects/nextHandle: objects=%d next=%d", len(life.dc.objects), life.dc.nextHandle)
 	}
 	if !life.dc.deleteObject(2) {
 		t.Fatal("unselected ext pen not deletable")
@@ -736,6 +746,10 @@ func TestPlayExtCreatePenResourceAndLifecycle(t *testing.T) {
 	if !sr.dc.selectObject(1) {
 		t.Fatal("select before save")
 	}
+	savedPen := sr.dc.pen
+	if savedPen == nil || savedPen.width != 3 || savedPen.color.Red != 9 {
+		t.Fatalf("selected ext pen before save=%+v", savedPen)
+	}
 	sr.dc.saveDC()
 	if err := sr.playRecord(EMR_EXTCREATEPEN, other); err != nil {
 		t.Fatal(err)
@@ -746,8 +760,18 @@ func TestPlayExtCreatePenResourceAndLifecycle(t *testing.T) {
 	if !sr.dc.restoreDC(-1) {
 		t.Fatal("restore failed")
 	}
-	if sr.dc.pen == nil || sr.dc.pen.width != 3 || sr.dc.objects[1] == nil || sr.dc.objects[2] != nil {
-		t.Fatalf("restored DC pen=%+v objects keys=%v", sr.dc.pen, sr.dc.objects)
+	restoredPen, ok := sr.dc.objects[1].(*penObj)
+	if !ok || sr.dc.pen != restoredPen || restoredPen == savedPen {
+		t.Fatalf("restored DC pen/table links: pen=%p table=%p saved=%p", sr.dc.pen, restoredPen, savedPen)
+	}
+	if !reflect.DeepEqual(restoredPen, savedPen) || restoredPen.width != 3 || restoredPen.color.Red != 9 {
+		t.Fatalf("restored ext pen=%+v want %+v", restoredPen, savedPen)
+	}
+	if _, exists := sr.dc.objects[2]; exists {
+		t.Fatal("post-save pen unexpectedly present in restored table")
+	}
+	if sr.dc.stack != nil {
+		t.Fatalf("restored DC kept snapshot stack: %+v", sr.dc.stack)
 	}
 }
 

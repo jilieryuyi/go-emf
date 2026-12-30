@@ -820,8 +820,8 @@ func TestClipRecordsSaveRestoreAtomicity(t *testing.T) {
 		if err := e.dc.createObject(33, &brushObj{}, 0); err != nil {
 			t.Fatal(err)
 		}
-		// Selected brush cannot be deleted. Deleting a non-current object only
-		// changes the map; GDI selected object handles remain valid.
+		// 删除选中对象的默认恢复由专门测试覆盖；这里删除已取消选择的
+		// seed brush，仅改变实时 map，保留快照中的对象图作为对照。
 		if err := e.playRecord(EMR_OFFSETCLIPRGN, clipOffsetRec(30, 0)); err != nil {
 			t.Fatal(err)
 		}
@@ -840,8 +840,12 @@ func TestClipRecordsSaveRestoreAtomicity(t *testing.T) {
 		if e.dc.windowExt.CX != 7 || !e.dc.inPath || len(e.dc.path.pts) != 2 || e.dc.path.pts[0].P != (PointL{X: 1, Y: 2}) || e.dc.path.pts[1].P != (PointL{X: 4, Y: 2}) || e.dc.textDx[2] != 2 {
 			t.Fatalf("second snapshot not restored or shared with later mutation: window=%+v path=%+v dx=%v", e.dc.windowExt, e.dc.path.pts, e.dc.textDx)
 		}
-		if e.dc.pen != savedPen || e.dc.brush != brush {
-			t.Fatal("second snapshot did not restore selected pen/brush")
+		restoredBrush, ok := e.dc.objects[17].(*brushObj)
+		if !ok || e.dc.brush != restoredBrush || restoredBrush == brush || !reflect.DeepEqual(restoredBrush, brush) {
+			t.Fatal("second snapshot brush is not an independent copy linked to the restored table")
+		}
+		if e.dc.pen == nil || e.dc.pen == savedPen || !reflect.DeepEqual(e.dc.pen, savedPen) {
+			t.Fatal("second snapshot did not independently restore the default selected pen")
 		}
 		// Restoring discards later handle-table changes, including newly
 		// created objects, rather than reverting object mutation by handle.
@@ -861,14 +865,21 @@ func TestClipRecordsSaveRestoreAtomicity(t *testing.T) {
 		if len(e.dc.stack) != 0 || e.dc.world != (XForm{M11: 2, M22: 3, Dx: 4, Dy: -5}) || !e.dc.hasWorld || e.dc.windowExt.CX != 3 || e.dc.viewExt.CX != 5 {
 			t.Fatalf("first snapshot transform/world not restored: %+v / %+v / %+v / %d", e.dc.world, e.dc.windowExt, e.dc.viewExt, len(e.dc.stack))
 		}
-		if e.dc.brush != brush || e.dc.pen != savedPen || e.dc.nextHandle != 17 || len(e.dc.objects) != 1 || e.dc.path.pts[1].P != (PointL{X: 4, Y: 2}) || e.dc.textDx[2] != 2 {
+		if e.dc.brush == nil || e.dc.brush == brush || e.dc.nextHandle != 17 || len(e.dc.objects) != 1 || e.dc.path.pts[1].P != (PointL{X: 4, Y: 2}) || e.dc.textDx[2] != 2 {
 			t.Fatalf("first snapshot drawing state not restored: brush=%p next=%d objects=%d path=%+v dx=%v", e.dc.brush, e.dc.nextHandle, len(e.dc.objects), e.dc.path.pts, e.dc.textDx)
+		}
+		if e.dc.pen == nil || e.dc.pen == savedPen || !reflect.DeepEqual(e.dc.pen, savedPen) {
+			t.Fatal("first snapshot did not independently restore the default pen")
 		}
 		if _, ok := e.dc.objects[17]; !ok {
 			t.Fatal("restored snapshot lost its objects map entry")
 		}
-		if e.dc.brush != brush || e.dc.brush != e.dc.objects[17] {
+		if e.dc.brush != e.dc.objects[17] {
 			t.Fatal("restored selected object is not linked to the restored map")
+		}
+		firstBrush := e.dc.objects[17].(*brushObj)
+		if firstBrush == restoredBrush || !reflect.DeepEqual(firstBrush, brush) {
+			t.Fatal("restored brush was not cloned from its own snapshot")
 		}
 		// Mutating a restored slice/map must not leak into the remaining stack.
 		e.dc.path.pts[1].P.X = 1234

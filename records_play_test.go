@@ -100,25 +100,24 @@ func TestPlayRecordParams(t *testing.T) {
 		t.Fatalf("eof: %v", err)
 	}
 
-	// Short records must be ignored without panic.
+	// Other short records retain their legacy best-effort behavior; the
+	// fixed-width DC state and palette record families are rejected strictly
+	// (see TestStateRecordsRejectFraming and TestPlayRecordPaletteFraming).
 	short := []byte{0, 0, 0, 0}
 	for _, typ := range []uint32{
-		EMR_SETMAPMODE, EMR_SETWINDOWEXTEX, EMR_SETWINDOWORGEX,
-		EMR_SETVIEWPORTEXTEX, EMR_SETVIEWPORTORGEX, EMR_SCALEWINDOWEXTEX,
-		EMR_SCALEVIEWPORTEXTEX, EMR_SETBKCOLOR, EMR_SETTEXTCOLOR, EMR_SETBKMODE,
-		EMR_SETPOLYFILLMODE, EMR_SETTEXTALIGN, EMR_SETROP2, EMR_SETSTRETCHBLTMODE,
-		EMR_SETMITERLIMIT, EMR_SETMAPPERFLAGS,
-		EMR_SETBRUSHORGEX, EMR_SETWORLDTRANSFORM,
-		EMR_MODIFYWORLDTRANSFORM,
 		EMR_CREATEBRUSHINDIRECT, EMR_SELECTOBJECT, EMR_DELETEOBJECT,
 		EMR_MOVETOEX, EMR_LINETO, EMR_RECTANGLE, EMR_ELLIPSE, EMR_ROUNDRECT,
-		EMR_SETPIXELV, EMR_CREATEPALETTE, EMR_SELECTPALETTE,
-		EMR_RESIZEPALETTE, EMR_SETLAYOUT, EMR_SETTEXTJUSTIFICATION, EMR_SETICMMODE,
+		EMR_SETPIXELV,
 		EMR_CREATECOLORSPACE, EMR_CREATECOLORSPACEW, EMR_SETCOLORSPACE,
 		EMR_DELETECOLORSPACE,
 	} {
 		if err := e.playRecord(typ, short); err != nil {
 			t.Fatalf("short record %s: %v", RecordName(typ), err)
+		}
+	}
+	for _, typ := range []uint32{EMR_CREATEPALETTE, EMR_SELECTPALETTE, EMR_SETPALETTEENTRIES, EMR_RESIZEPALETTE, EMR_REALIZEPALETTE} {
+		if err := e.playRecord(typ, short); !errors.Is(err, ErrTruncated) {
+			t.Fatalf("strict short palette record %s err=%v", RecordName(typ), err)
 		}
 	}
 
@@ -130,69 +129,83 @@ func TestPlayRecordParams(t *testing.T) {
 		}
 	}
 
-	// Full-width parameter records.
+	// Structurally valid records pay alone; state validation lives in the
+	// handlers, so well-sized illegal enum values reach this stage.
 	full := rawRec(EMR_SETMAPMODE, bU32(1))
 	if err := e.playRecord(EMR_SETMAPMODE, full); err != nil || e.dc.mapMode != 1 {
 		t.Fatalf("setmapmode: %v %d", err, e.dc.mapMode)
 	}
-	e.playRecord(EMR_SETWINDOWEXTEX, rawRec(EMR_SETWINDOWEXTEX, bCat(bI32(100), bI32(200))))
-	if e.dc.windowExt != (SizeL{100, 200}) {
-		t.Fatalf("windowExt=%v", e.dc.windowExt)
+	for _, step := range []struct {
+		name string
+		typ  uint32
+		body []byte
+	}{
+		{"windowExt", EMR_SETWINDOWEXTEX, bCat(bI32(100), bI32(200))},
+		{"windowOrg", EMR_SETWINDOWORGEX, bCat(bI32(3), bI32(4))},
+		{"viewExt", EMR_SETVIEWPORTEXTEX, bCat(bI32(50), bI32(60))},
+		{"viewOrg", EMR_SETVIEWPORTORGEX, bCat(bI32(7), bI32(8))},
+		// MM_TEXT has fixed scale: these legal values must leave extents unchanged.
+		{"scaleWindowFixedNoop", EMR_SCALEWINDOWEXTEX, bCat(bI32(2), bI32(1), bI32(3), bI32(1))},
+		{"scaleViewportFixedNoop", EMR_SCALEVIEWPORTEXTEX, bCat(bI32(1), bI32(2), bI32(1), bI32(3))},
+	} {
+		if err := e.playRecord(step.typ, rawRec(step.typ, step.body)); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
 	}
-	e.playRecord(EMR_SETWINDOWORGEX, rawRec(EMR_SETWINDOWORGEX, bCat(bI32(3), bI32(4))))
-	if e.dc.windowOrg != (PointL{3, 4}) {
-		t.Fatalf("windowOrg=%v", e.dc.windowOrg)
+	if e.dc.windowExt != (SizeL{100, 200}) || e.dc.viewExt != (SizeL{50, 60}) {
+		t.Fatalf("fixed-scale noop extents window=%v viewport=%v", e.dc.windowExt, e.dc.viewExt)
 	}
-	e.playRecord(EMR_SETVIEWPORTEXTEX, rawRec(EMR_SETVIEWPORTEXTEX, bCat(bI32(50), bI32(60))))
-	if e.dc.viewExt != (SizeL{50, 60}) {
-		t.Fatalf("viewExt=%v", e.dc.viewExt)
+	if err := e.playRecord(EMR_SETMAPMODE, rawRec(EMR_SETMAPMODE, bU32(MM_ANISOTROPIC))); err != nil {
+		t.Fatalf("setmapmode anisotropic: %v", err)
 	}
-	e.playRecord(EMR_SETVIEWPORTORGEX, rawRec(EMR_SETVIEWPORTORGEX, bCat(bI32(7), bI32(8))))
-	if e.dc.viewOrg != (PointL{7, 8}) {
-		t.Fatalf("viewOrg=%v", e.dc.viewOrg)
+	if err := e.playRecord(EMR_SCALEVIEWPORTEXTEX, rawRec(EMR_SCALEVIEWPORTEXTEX, bCat(bI32(1), bI32(2), bI32(1), bI32(3)))); err != nil {
+		t.Fatalf("scaleViewport: %v", err)
 	}
-	e.playRecord(EMR_SCALEWINDOWEXTEX, rawRec(EMR_SCALEWINDOWEXTEX, bCat(bI32(2), bI32(1), bI32(3), bI32(1))))
-	if e.dc.windowExt != (SizeL{200, 600}) {
-		t.Fatalf("scaleWindow=%v", e.dc.windowExt)
+	if err := e.playRecord(EMR_SCALEWINDOWEXTEX, rawRec(EMR_SCALEWINDOWEXTEX, bCat(bI32(2), bI32(1), bI32(3), bI32(1)))); err != nil {
+		t.Fatalf("scaleWindow: %v", err)
 	}
-	e.playRecord(EMR_SCALEVIEWPORTEXTEX, rawRec(EMR_SCALEVIEWPORTEXTEX, bCat(bI32(1), bI32(2), bI32(1), bI32(3))))
-	if e.dc.viewExt != (SizeL{25, 20}) {
-		t.Fatalf("scaleViewport=%v", e.dc.viewExt)
+	if e.dc.windowExt != (SizeL{200, 600}) || e.dc.viewExt != (SizeL{25, 20}) {
+		t.Fatalf("scaled extents window=%v viewport=%v", e.dc.windowExt, e.dc.viewExt)
 	}
-	// Zero denominators are ignored.
-	e.playRecord(EMR_SCALEWINDOWEXTEX, rawRec(EMR_SCALEWINDOWEXTEX, bCat(bI32(9), bI32(0), bI32(9), bI32(0))))
-	if e.dc.windowExt != (SizeL{200, 600}) {
-		t.Fatalf("zero denom window=%v", e.dc.windowExt)
+	if err := e.playRecord(EMR_SETBKCOLOR, rawRec(EMR_SETBKCOLOR, []byte{1, 2, 3, 0})); err != nil {
+		t.Fatalf("setbkcolor: %v", err)
 	}
-	e.playRecord(EMR_SCALEVIEWPORTEXTEX, rawRec(EMR_SCALEVIEWPORTEXTEX, bCat(bI32(9), bI32(0), bI32(9), bI32(0))))
-	if e.dc.viewExt != (SizeL{25, 20}) {
-		t.Fatalf("zero denom viewport=%v", e.dc.viewExt)
-	}
-	e.playRecord(EMR_SETBKCOLOR, rawRec(EMR_SETBKCOLOR, []byte{1, 2, 3, 0}))
 	if e.dc.bkColor.Red != 1 || e.dc.bkColor.Blue != 3 {
 		t.Fatalf("bkColor=%v", e.dc.bkColor)
 	}
-	e.playRecord(EMR_SETTEXTCOLOR, rawRec(EMR_SETTEXTCOLOR, []byte{4, 5, 6, 0}))
+	if err := e.playRecord(EMR_SETTEXTCOLOR, rawRec(EMR_SETTEXTCOLOR, []byte{4, 5, 6, 0})); err != nil {
+		t.Fatalf("settextcolor: %v", err)
+	}
 	if e.dc.textColor.Green != 5 {
 		t.Fatalf("textColor=%v", e.dc.textColor)
 	}
-	e.playRecord(EMR_SETBKMODE, rawRec(EMR_SETBKMODE, bU32(2)))
+	if err := e.playRecord(EMR_SETBKMODE, rawRec(EMR_SETBKMODE, bU32(2))); err != nil {
+		t.Fatalf("setbkmode: %v", err)
+	}
 	if e.dc.bkMode != 2 {
 		t.Fatalf("bkMode=%d", e.dc.bkMode)
 	}
-	e.playRecord(EMR_SETPOLYFILLMODE, rawRec(EMR_SETPOLYFILLMODE, bU32(WINDING)))
+	if err := e.playRecord(EMR_SETPOLYFILLMODE, rawRec(EMR_SETPOLYFILLMODE, bU32(WINDING))); err != nil {
+		t.Fatalf("setpolyfillmode: %v", err)
+	}
 	if e.dc.polyFillMode != WINDING {
 		t.Fatalf("polyFillMode=%d", e.dc.polyFillMode)
 	}
-	e.playRecord(EMR_SETTEXTALIGN, rawRec(EMR_SETTEXTALIGN, bU32(TA_UPDATECP)))
+	if err := e.playRecord(EMR_SETTEXTALIGN, rawRec(EMR_SETTEXTALIGN, bU32(TA_UPDATECP))); err != nil {
+		t.Fatalf("settextalign: %v", err)
+	}
 	if e.dc.textAlign != TA_UPDATECP {
 		t.Fatalf("textAlign=%d", e.dc.textAlign)
 	}
-	e.playRecord(EMR_SETROP2, rawRec(EMR_SETROP2, bU32(R2_XORPEN)))
+	if err := e.playRecord(EMR_SETROP2, rawRec(EMR_SETROP2, bU32(R2_XORPEN))); err != nil {
+		t.Fatalf("setrop2: %v", err)
+	}
 	if e.dc.rop2 != R2_XORPEN {
 		t.Fatalf("rop2=%d", e.dc.rop2)
 	}
-	e.playRecord(EMR_SETSTRETCHBLTMODE, rawRec(EMR_SETSTRETCHBLTMODE, bU32(3)))
+	if err := e.playRecord(EMR_SETSTRETCHBLTMODE, rawRec(EMR_SETSTRETCHBLTMODE, bU32(3))); err != nil {
+		t.Fatalf("setstretchbltmode: %v", err)
+	}
 	if e.dc.stretchMode != 3 {
 		t.Fatalf("stretchMode=%d", e.dc.stretchMode)
 	}
@@ -202,11 +215,15 @@ func TestPlayRecordParams(t *testing.T) {
 	if e.dc.arcDir != AD_CLOCKWISE {
 		t.Fatalf("arcDir=%d", e.dc.arcDir)
 	}
-	e.playRecord(EMR_SETMITERLIMIT, rawRec(EMR_SETMITERLIMIT, bF32(2.5)))
+	if err := e.playRecord(EMR_SETMITERLIMIT, rawRec(EMR_SETMITERLIMIT, bF32(2.5))); err != nil {
+		t.Fatalf("setmiterlimit: %v", err)
+	}
 	if e.dc.miterLimit != 2.5 {
 		t.Fatalf("miterLimit=%v", e.dc.miterLimit)
 	}
-	e.playRecord(EMR_SETMAPPERFLAGS, rawRec(EMR_SETMAPPERFLAGS, bU32(0x11)))
+	if err := e.playRecord(EMR_SETMAPPERFLAGS, rawRec(EMR_SETMAPPERFLAGS, bU32(0x11))); err != nil {
+		t.Fatalf("setmapperflags: %v", err)
+	}
 	if e.dc.mapperFlags != 0x11 {
 		t.Fatalf("mapperFlags=%d", e.dc.mapperFlags)
 	}
@@ -216,38 +233,56 @@ func TestPlayRecordParams(t *testing.T) {
 		ReferenceBlack: 4000, ReferenceWhite: 6000, Contrast: -100, Brightness: 100,
 		Colorfulness: -42, RedGreenTint: 37,
 	}
-	e.playRecord(EMR_SETCOLORADJUSTMENT, rawRec(EMR_SETCOLORADJUSTMENT, colorAdjustmentBytes(wantAdj)))
+	if err := e.playRecord(EMR_SETCOLORADJUSTMENT, rawRec(EMR_SETCOLORADJUSTMENT, colorAdjustmentBytes(wantAdj))); err != nil {
+		t.Fatalf("setcoloradjustment: %v", err)
+	}
 	if e.dc.colorAdjustment != wantAdj {
 		t.Fatalf("colorAdjustment=%+v, want %+v", e.dc.colorAdjustment, wantAdj)
 	}
-	e.playRecord(EMR_SETBRUSHORGEX, rawRec(EMR_SETBRUSHORGEX, bCat(bI32(9), bI32(10))))
+	if err := e.playRecord(EMR_SETBRUSHORGEX, rawRec(EMR_SETBRUSHORGEX, bCat(bI32(9), bI32(10)))); err != nil {
+		t.Fatalf("setbrushorgex: %v", err)
+	}
 	if e.dc.brushOrg != (PointL{9, 10}) {
 		t.Fatalf("brushOrg=%v", e.dc.brushOrg)
 	}
 	xf := bCat(bF32(2), bF32(0), bF32(0), bF32(2), bF32(5), bF32(6))
-	e.playRecord(EMR_SETWORLDTRANSFORM, rawRec(EMR_SETWORLDTRANSFORM, xf))
+	if err := e.playRecord(EMR_SETWORLDTRANSFORM, rawRec(EMR_SETWORLDTRANSFORM, xf)); err != nil {
+		t.Fatalf("setworldtransform: %v", err)
+	}
 	if !e.dc.hasWorld || e.dc.world.M11 != 2 || e.dc.world.Dx != 5 {
 		t.Fatalf("world=%v", e.dc.world)
 	}
-	e.playRecord(EMR_MODIFYWORLDTRANSFORM, rawRec(EMR_MODIFYWORLDTRANSFORM, bCat(xf, bU32(1))))
+	if err := e.playRecord(EMR_MODIFYWORLDTRANSFORM, rawRec(EMR_MODIFYWORLDTRANSFORM, bCat(xf, bU32(1)))); err != nil {
+		t.Fatalf("modifyworldtransform: %v", err)
+	}
 	if e.dc.hasWorld {
 		t.Fatal("modify world identity should clear hasWorld")
 	}
-	e.playRecord(EMR_SETLAYOUT, rawRec(EMR_SETLAYOUT, bU32(1)))
+	if err := e.playRecord(EMR_SETLAYOUT, rawRec(EMR_SETLAYOUT, bU32(1))); err != nil {
+		t.Fatalf("setlayout: %v", err)
+	}
 	if e.dc.layout != 1 {
 		t.Fatalf("layout=%d", e.dc.layout)
 	}
-	e.playRecord(EMR_SETTEXTJUSTIFICATION, rawRec(EMR_SETTEXTJUSTIFICATION, bCat(bU32(0), bU32(40))))
+	if err := e.playRecord(EMR_SETTEXTJUSTIFICATION, rawRec(EMR_SETTEXTJUSTIFICATION, bCat(bI32(0), bI32(40)))); err != nil {
+		t.Fatalf("settextjustification: %v", err)
+	}
 	if e.dc.textJustification != 40 {
 		t.Fatalf("textJustification=%d", e.dc.textJustification)
 	}
-	e.playRecord(EMR_SETICMMODE, rawRec(EMR_SETICMMODE, bU32(2)))
+	if err := e.playRecord(EMR_SETICMMODE, rawRec(EMR_SETICMMODE, bU32(2))); err != nil {
+		t.Fatalf("seticmmode: %v", err)
+	}
 	if e.dc.icmMode != 2 {
 		t.Fatalf("icmMode=%d", e.dc.icmMode)
 	}
 }
 
 func TestPlayRecordNoOps(t *testing.T) {
+	// Legacy smoke coverage only: the four-byte body is padded to 12 bytes
+	// here. REALIZEPALETTE only has a minimal length check; COLORCORRECTPALETTE
+	// is a placeholder no-op without payload validation. Neither performs
+	// mapping or WCS correction, and these are not conformance no-op assertions.
 	e := playHarness(ParseOptions{Strict: true, UnsupportedPolicy: UnsupportedIgnored})
 	for _, typ := range []uint32{
 		EMR_REALIZEPALETTE, EMR_COLORCORRECTPALETTE,

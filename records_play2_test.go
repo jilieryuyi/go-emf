@@ -4,6 +4,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"image/color"
+	"math"
+	"reflect"
 	"testing"
 )
 
@@ -876,75 +878,182 @@ func TestPlayRegionOp(t *testing.T) {
 }
 
 func TestPlaySetPaletteEntries(t *testing.T) {
-	e := playHarness(ParseOptions{Strict: true})
+	strict := playHarness(ParseOptions{Strict: true})
+	strict.off, strict.idx = 11, 3
 
-	e.playSetPaletteEntries(nil)
-	// start/n beyond the maximum are rejected.
-	big := rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(maxPaletteEntries+1), bU32(1)))
-	e.playSetPaletteEntries(big)
-	big = rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(0), bU32(maxPaletteEntries+1)))
-	e.playSetPaletteEntries(big)
-	big = rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(maxPaletteEntries), bU32(2)))
-	e.playSetPaletteEntries(big)
-
-	// Missing handle / wrong object type.
-	e.playSetPaletteEntries(rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(9), bU32(0), bU32(1), []byte{1, 2, 3, 0})))
-	e.dc.objects[2] = &penObj{}
-	e.playSetPaletteEntries(rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(2), bU32(0), bU32(1), []byte{1, 2, 3, 0})))
+	// Missing handle, zero handle and wrong object type are rejected strictly.
+	if err := strict.playSetPaletteEntries(nil); !errors.Is(err, ErrTruncated) {
+		t.Fatalf("nil err=%v", err)
+	}
+	strict.dc.objects[2] = &penObj{}
+	for _, rec := range [][]byte{
+		rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(0), bU32(0), bU32(1), []byte{1, 2, 3, 0})),
+		rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(9), bU32(0), bU32(1), []byte{1, 2, 3, 0})),
+		rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(2), bU32(0), bU32(1), []byte{1, 2, 3, 0})),
+	} {
+		err := strict.playSetPaletteEntries(rec)
+		var pe *ParseError
+		if !errors.As(err, &pe) || pe.Kind != ErrInvalidEMF || pe.Offset != 11 || pe.RecordIndex != 3 || pe.RecordType != EMR_SETPALETTEENTRIES || pe.Msg == "" {
+			t.Fatalf("err=%#v, want located invalid error", err)
+		}
+	}
 
 	pal := &paletteObj{}
-	e.dc.objects[1] = pal
+	strict.dc.objects[1] = pal
+	// Range limits are rejected before touching the palette.
+	for _, rec := range [][]byte{
+		rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(maxPaletteEntries+1), bU32(1))),
+		rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(0), bU32(maxPaletteEntries+1))),
+		rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(maxPaletteEntries), bU32(2))),
+	} {
+		err := strict.playSetPaletteEntries(rec)
+		var pe *ParseError
+		if !errors.As(err, &pe) || pe.Kind != ErrResourceLimit {
+			t.Fatalf("range err=%v", err)
+		}
+	}
+	if len(pal.entries) != 0 {
+		t.Fatalf("rejected range changed palette: %v", pal.entries)
+	}
+
 	// Write two entries starting at index 1; the slice is extended with opaque entries.
-	rec := rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(1), bU32(2), []byte{10, 20, 30, 0}, []byte{40, 50, 60, 0}))
-	e.playSetPaletteEntries(rec)
+	// LogPaletteEntry is Reserved, Blue, Green, Red; Reserved is ignored even if nonzero.
+	rec := rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(1), bU32(2), []byte{10, 20, 30, 40}, []byte{40, 50, 60, 70}))
+	if err := strict.playSetPaletteEntries(rec); err != nil {
+		t.Fatalf("set entries: %v", err)
+	}
 	if len(pal.entries) != 3 {
 		t.Fatalf("palette len=%d", len(pal.entries))
 	}
 	if pal.entries[0] != (color.RGBA{A: 255}) {
 		t.Fatalf("prepended entry=%v", pal.entries[0])
 	}
-	if pal.entries[1] != (color.RGBA{R: 10, G: 20, B: 30, A: 255}) ||
-		pal.entries[2] != (color.RGBA{R: 40, G: 50, B: 60, A: 255}) {
+	if pal.entries[1] != (color.RGBA{R: 40, G: 30, B: 20, A: 255}) ||
+		pal.entries[2] != (color.RGBA{R: 70, G: 60, B: 50, A: 255}) {
 		t.Fatalf("entries=%v", pal.entries)
 	}
+	// The Reserved byte is ignored rather than validated as zero.
+	rec = rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(0), bU32(1), []byte{1, 2, 3, 0xFF}))
+	if err := strict.playSetPaletteEntries(rec); err != nil {
+		t.Fatalf("nonzero Reserved: %v", err)
+	}
+	if pal.entries[0] != (color.RGBA{R: 255, G: 3, B: 2, A: 255}) {
+		t.Fatalf("entries[0]=%v", pal.entries[0])
+	}
 
-	// Fewer bytes than declared entries: only available entries are written.
+	// Fewer bytes than declared entries is rejected atomically.
+	before := append([]color.RGBA(nil), pal.entries...)
 	rec = rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(0), bU32(3), []byte{7, 8, 9, 0}))
-	e.playSetPaletteEntries(rec)
-	if pal.entries[0] != (color.RGBA{R: 7, G: 8, B: 9, A: 255}) {
-		t.Fatalf("partial write=%v", pal.entries[0])
+	if err := strict.playSetPaletteEntries(rec); !errors.Is(err, ErrTruncated) {
+		t.Fatalf("short payload err=%v", err)
+	}
+	if !reflect.DeepEqual(pal.entries, before) {
+		t.Fatalf("short payload partially wrote palette: %v", pal.entries)
+	}
+	// Size smaller than the fixed fields is invalid.
+	badSize := rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(0), bU32(0)))
+	binary.LittleEndian.PutUint32(badSize[4:8], 16)
+	if err := strict.playSetPaletteEntries(badSize); !errors.Is(err, ErrInvalidEMF) {
+		t.Fatalf("bad size err=%v", err)
+	}
+	// A zero entry count is a no-op at any in-range Start, including beyond
+	// the current length; it must not extend the palette or emit a diagnostic.
+	zeroBefore := append([]color.RGBA(nil), pal.entries...)
+	for _, start := range []uint32{0, 100} {
+		rec = rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(start), bU32(0)))
+		if err := strict.playSetPaletteEntries(rec); err != nil {
+			t.Fatalf("zero count at %d: %v", start, err)
+		}
+	}
+	if !reflect.DeepEqual(pal.entries, zeroBefore) || len(strict.Diagnostics()) != 0 {
+		t.Fatalf("zero count changed palette or diagnosed: entries=%v diags=%v", pal.entries, strict.Diagnostics())
+	}
+	if err := strict.playSetPaletteEntries(rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(maxPaletteEntries+1), bU32(0)))); !errors.Is(err, ErrResourceLimit) {
+		t.Fatalf("zero count out of local range err=%v", err)
+	}
+
+	// Non-strict mode diagnoses and leaves the palette untouched.
+	compat := playHarness(ParseOptions{Strict: false})
+	cpal := &paletteObj{entries: []color.RGBA{{R: 9, A: 255}}}
+	compat.dc.objects[1] = cpal
+	if err := compat.playSetPaletteEntries(rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(100), bU32(0)))); err != nil {
+		t.Fatalf("compat zero count err=%v", err)
+	}
+	if len(compat.Diagnostics()) != 0 || len(cpal.entries) != 1 {
+		t.Fatalf("compat zero count diags=%+v entries=%v", compat.Diagnostics(), cpal.entries)
+	}
+	if err := compat.playSetPaletteEntries(rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(0), bU32(2), []byte{1, 2, 3, 0}))); err != nil {
+		t.Fatalf("compat err=%v", err)
+	}
+	if len(compat.Diagnostics()) != 1 || cpal.entries[0] != (color.RGBA{R: 9, A: 255}) {
+		t.Fatalf("compat diags=%+v entries=%v", compat.Diagnostics(), cpal.entries)
 	}
 }
 
 func TestPlayResizePalette(t *testing.T) {
 	e := playHarness(ParseOptions{Strict: true})
+	e.off, e.idx = 17, 2
 
-	e.dc.objects[1] = &paletteObj{entries: make([]color.RGBA, 3)}
-	// Too large.
-	e.playResizePalette(rawRec(EMR_RESIZEPALETTE, bCat(bU32(1), bU32(maxPaletteEntries+1))))
+	e.dc.objects[1] = &paletteObj{entries: []color.RGBA{{R: 1, A: 255}, {R: 2, A: 255}, {R: 3, A: 255}}}
+	// Zero and above 0x400 are rejected and leave the palette unchanged.
+	for _, n := range []uint32{0, maxResizePaletteEntries + 1, math.MaxUint32} {
+		err := e.playResizePalette(rawRec(EMR_RESIZEPALETTE, bCat(bU32(1), bU32(n))))
+		var pe *ParseError
+		if !errors.As(err, &pe) || pe.Kind != ErrInvalidEMF || pe.Offset != 17 || pe.RecordIndex != 2 || pe.RecordType != EMR_RESIZEPALETTE || pe.Msg == "" {
+			t.Fatalf("resize n=%d err=%#v", n, err)
+		}
+	}
 	if len(e.dc.objects[1].(*paletteObj).entries) != 3 {
-		t.Fatal("oversized resize changed palette")
+		t.Fatal("invalid resize changed palette")
 	}
 	// Missing handle / wrong type.
-	e.playResizePalette(rawRec(EMR_RESIZEPALETTE, bCat(bU32(7), bU32(1))))
+	if err := e.playResizePalette(rawRec(EMR_RESIZEPALETTE, bCat(bU32(7), bU32(1)))); !errors.Is(err, ErrInvalidEMF) {
+		t.Fatalf("missing handle err=%v", err)
+	}
 	e.dc.objects[2] = &penObj{}
-	e.playResizePalette(rawRec(EMR_RESIZEPALETTE, bCat(bU32(2), bU32(1))))
+	if err := e.playResizePalette(rawRec(EMR_RESIZEPALETTE, bCat(bU32(2), bU32(1)))); !errors.Is(err, ErrInvalidEMF) {
+		t.Fatalf("wrong type err=%v", err)
+	}
 
-	// Shrink.
-	e.playResizePalette(rawRec(EMR_RESIZEPALETTE, bCat(bU32(1), bU32(2))))
-	if len(e.dc.objects[1].(*paletteObj).entries) != 2 {
-		t.Fatalf("shrink len=%d", len(e.dc.objects[1].(*paletteObj).entries))
+	// Shrink keeps the leading entries.
+	if err := e.playResizePalette(rawRec(EMR_RESIZEPALETTE, bCat(bU32(1), bU32(2)))); err != nil {
+		t.Fatal(err)
+	}
+	pal := e.dc.objects[1].(*paletteObj)
+	if len(pal.entries) != 2 || pal.entries[0].R != 1 || pal.entries[1].R != 2 {
+		t.Fatalf("shrink entries=%v", pal.entries)
 	}
 	// Equal size is a no-op resize.
-	e.playResizePalette(rawRec(EMR_RESIZEPALETTE, bCat(bU32(1), bU32(2))))
-	if len(e.dc.objects[1].(*paletteObj).entries) != 2 {
+	if err := e.playResizePalette(rawRec(EMR_RESIZEPALETTE, bCat(bU32(1), bU32(2)))); err != nil {
+		t.Fatal(err)
+	}
+	if len(pal.entries) != 2 {
 		t.Fatal("equal resize changed palette")
 	}
 	// Grow pads opaque entries.
-	e.playResizePalette(rawRec(EMR_RESIZEPALETTE, bCat(bU32(1), bU32(5))))
-	pal := e.dc.objects[1].(*paletteObj)
+	if err := e.playResizePalette(rawRec(EMR_RESIZEPALETTE, bCat(bU32(1), bU32(5)))); err != nil {
+		t.Fatal(err)
+	}
 	if len(pal.entries) != 5 || pal.entries[4] != (color.RGBA{A: 255}) {
 		t.Fatalf("grow entries=%v", pal.entries)
+	}
+	// Maximum accepted size.
+	if err := e.playResizePalette(rawRec(EMR_RESIZEPALETTE, bCat(bU32(1), bU32(maxResizePaletteEntries)))); err != nil {
+		t.Fatalf("max resize: %v", err)
+	}
+	if len(pal.entries) != maxResizePaletteEntries {
+		t.Fatalf("max resize len=%d", len(pal.entries))
+	}
+
+	// Non-strict mode diagnoses and leaves the palette unchanged.
+	compat := playHarness(ParseOptions{Strict: false})
+	cpal := &paletteObj{entries: make([]color.RGBA, 2)}
+	compat.dc.objects[1] = cpal
+	if err := compat.playResizePalette(rawRec(EMR_RESIZEPALETTE, bCat(bU32(1), bU32(0)))); err != nil {
+		t.Fatalf("compat err=%v", err)
+	}
+	if len(compat.Diagnostics()) != 1 || len(cpal.entries) != 2 {
+		t.Fatalf("compat diags=%+v entries=%d", compat.Diagnostics(), len(cpal.entries))
 	}
 }
 
@@ -1072,20 +1181,16 @@ func TestPlayRecordObjectsAndPaths(t *testing.T) {
 	if e.dc.brush != e.dc.objects[1].(*brushObj) {
 		t.Fatal("brush not selected")
 	}
-	// Deleting the selected brush is refused.
+	// Deleting the selected brush restores the default white stock brush and
+	// removes the handle (MS-EMF §2.3.8.3).
 	if err := e.playRecord(EMR_DELETEOBJECT, rawRec(EMR_DELETEOBJECT, bU32(1))); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
-	if _, ok := e.dc.objects[1]; !ok {
-		t.Fatal("selected brush was deleted")
+	if _, still := e.dc.objects[1]; still {
+		t.Fatal("selected brush was not deleted")
 	}
-	// Select the stock brush, then delete the created one.
-	e.playRecord(EMR_SELECTOBJECT, rawRec(EMR_SELECTOBJECT, bU32(stockObjectFlag|0)))
-	if err := e.playRecord(EMR_DELETEOBJECT, rawRec(EMR_DELETEOBJECT, bU32(1))); err != nil {
-		t.Fatalf("delete2: %v", err)
-	}
-	if _, ok := e.dc.objects[1]; ok {
-		t.Fatal("brush not deleted")
+	if e.dc.brush == nil || e.dc.brush.brush.Style != BS_SOLID || e.dc.brush.brush.Color != (ColorRef{Red: 255, Green: 255, Blue: 255, Reserved: 255}) {
+		t.Fatalf("default white brush not restored: %+v", e.dc.brush)
 	}
 
 	// MOVETOEX / LINETO in and out of path.
@@ -1184,7 +1289,8 @@ func TestPlayRecordObjectLimits(t *testing.T) {
 		{EMR_EXTCREATEPEN, extBody},
 		{EMR_CREATEDIBPATTERNBRUSHPT, make([]byte, 32)},
 		{EMR_CREATEMONOBRUSH, make([]byte, 32)},
-		{EMR_CREATEPALETTE, make([]byte, 16)},
+		// LogPalette Version 0x0300, one opaque entry at handle 1.
+		{EMR_CREATEPALETTE, bCat(bU32(1), bU16(logPaletteVersion), bU16(1), []byte{0, 1, 2, 3})},
 		{EMR_CREATECOLORSPACE, make([]byte, 12)},
 		{EMR_CREATECOLORSPACEW, make([]byte, 12)},
 	}
@@ -1205,11 +1311,18 @@ func TestPlayRecordObjectLimits(t *testing.T) {
 	// In non-strict mode limit errors are swallowed.
 	lax := playHarness(ParseOptions{Strict: false, Limits: Limits{MaxObjects: 1}})
 	lax.dc.objects[9] = &penObj{}
-	for _, c := range cases[:1] {
+	for _, c := range cases {
 		body := append([]byte(nil), c.body...)
 		binary.LittleEndian.PutUint32(body[0:], 1)
+		beforeNext := lax.dc.nextHandle
 		if err := lax.playRecord(c.typ, rawRec(c.typ, body)); err != nil {
 			t.Fatalf("lax %s: %v", RecordName(c.typ), err)
+		}
+		if _, ok := lax.dc.objects[1].(*penObj); ok || len(lax.dc.objects) != 1 || lax.dc.nextHandle != beforeNext {
+			t.Fatalf("lax %s modified table on rejected create", RecordName(c.typ))
+		}
+		if len(lax.Diagnostics()) != 0 {
+			t.Fatalf("lax %s emitted limit diagnostic: %+v", RecordName(c.typ), lax.Diagnostics())
 		}
 	}
 }
@@ -1287,17 +1400,30 @@ func TestPlayRecordDrawingDispatch(t *testing.T) {
 	// Gradient fill.
 	e.playRecord(EMR_GRADIENTFILL, gradientRec(EMR_GRADIENTFILL, 3, PointL{0, 0}, PointL{5, 0}, PointL{0, 5}))
 
-	// Palettes: create, select, entries, resize.
-	e.playRecord(EMR_CREATEPALETTE, rawRec(EMR_CREATEPALETTE, bCat(bU32(1), bU32(0), bU32(0), make([]byte, 4))))
-	if _, ok := e.dc.objects[1].(*paletteObj); !ok {
-		t.Fatalf("palette not created: %v", e.dc.objects)
+	// Palettes: create, select, entries, resize. Check every dispatched result
+	// and the stored values rather than only the presence of an object.
+	if err := e.playRecord(EMR_CREATEPALETTE, rawRec(EMR_CREATEPALETTE, bCat(bU32(1), bU16(logPaletteVersion), bU16(1), []byte{10, 20, 30, 40}))); err != nil {
+		t.Fatalf("create palette: %v", err)
 	}
-	e.playRecord(EMR_SELECTPALETTE, rawRec(EMR_SELECTPALETTE, bU32(1)))
-	if e.dc.palette == nil {
-		t.Fatal("palette not selected")
+	pal, ok := e.dc.objects[1].(*paletteObj)
+	if !ok || len(pal.entries) != 1 || pal.entries[0] != (color.RGBA{R: 40, G: 30, B: 20, A: 255}) {
+		t.Fatalf("palette not created with decoded Reserved/Blue/Green/Red entries: %#v", e.dc.objects[1])
 	}
-	e.playRecord(EMR_SETPALETTEENTRIES, rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(0), bU32(1), []byte{1, 2, 3, 0})))
-	e.playRecord(EMR_RESIZEPALETTE, rawRec(EMR_RESIZEPALETTE, bCat(bU32(1), bU32(3))))
+	if err := e.playRecord(EMR_SELECTPALETTE, rawRec(EMR_SELECTPALETTE, bU32(1))); err != nil || e.dc.palette != pal {
+		t.Fatalf("palette not selected: %v", err)
+	}
+	if err := e.playRecord(EMR_SETPALETTEENTRIES, rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(0), bU32(1), []byte{1, 2, 3, 4}))); err != nil {
+		t.Fatalf("set palette entries: %v", err)
+	}
+	if len(pal.entries) != 1 || pal.entries[0] != (color.RGBA{R: 4, G: 3, B: 2, A: 255}) {
+		t.Fatalf("palette entries not updated: %v", pal.entries)
+	}
+	if err := e.playRecord(EMR_RESIZEPALETTE, rawRec(EMR_RESIZEPALETTE, bCat(bU32(1), bU32(3)))); err != nil {
+		t.Fatalf("resize palette: %v", err)
+	}
+	if len(pal.entries) != 3 || pal.entries[0] != (color.RGBA{R: 4, G: 3, B: 2, A: 255}) || pal.entries[2] != (color.RGBA{A: 255}) {
+		t.Fatalf("palette not resized: %v", pal.entries)
+	}
 
 	// Color spaces: create, select, delete.
 	e.playRecord(EMR_CREATECOLORSPACE, rawRec(EMR_CREATECOLORSPACE, bCat(bU32(2), make([]byte, 12))))

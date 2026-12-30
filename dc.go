@@ -15,7 +15,8 @@ type deviceContext struct {
 	arcDir            uint32 // AD_COUNTERCLOCKWISE (default GDI) or AD_CLOCKWISE
 	miterLimit        float64
 	mapperFlags       uint32
-	textJustification uint32
+	textBreakExtra    int32 // SETTEXTJUSTIFICATION nBreakExtra, logical units
+	textJustification int32 // SETTEXTJUSTIFICATION nBreakCount
 	graphicsMode      uint32
 	layout            uint32
 	icmMode           uint32
@@ -82,11 +83,51 @@ func newDeviceContext() *deviceContext {
 	return dc
 }
 
+// clone 创建共享同一对象图规则的独立快照：同一旧对象的所有引用（对象表
+// 别名及当前选中字段）都映射到同一个克隆，快照内部链接保持一致。
+// 图案画刷/画笔的只读解码像素可共享；其余可变对象字段和切片均独立存储。
 func (dc *deviceContext) clone() deviceContext {
 	cp := *dc
 	cp.objects = make(map[uint32]gdiObject, len(dc.objects))
+	clones := make(map[gdiObject]gdiObject, len(dc.objects)+5)
+	clone := func(obj gdiObject) gdiObject {
+		if obj == nil {
+			return nil
+		}
+		if c, ok := clones[obj]; ok {
+			return c
+		}
+		c := cloneGDIObject(obj)
+		clones[obj] = c
+		return c
+	}
 	for k, v := range dc.objects {
-		cp.objects[k] = v
+		cp.objects[k] = clone(v)
+	}
+	if dc.brush != nil {
+		cp.brush = clone(dc.brush).(*brushObj)
+	} else {
+		cp.brush = nil
+	}
+	if dc.pen != nil {
+		cp.pen = clone(dc.pen).(*penObj)
+	} else {
+		cp.pen = nil
+	}
+	if dc.font != nil {
+		cp.font = clone(dc.font).(*fontObj)
+	} else {
+		cp.font = nil
+	}
+	if dc.palette != nil {
+		cp.palette = clone(dc.palette).(*paletteObj)
+	} else {
+		cp.palette = nil
+	}
+	if dc.colorSpace != nil {
+		cp.colorSpace = clone(dc.colorSpace).(*colorSpaceObj)
+	} else {
+		cp.colorSpace = nil
 	}
 	if dc.clip != nil {
 		cp.clip = dc.clip.clone()
@@ -158,10 +199,67 @@ func stockPen(id uint32) *penObj {
 		return &penObj{width: 1, color: ColorRef{255, 255, 255, 0}, style: PS_SOLID}
 	case 7: // BLACK_PEN
 		return &penObj{width: 1, color: ColorRef{0, 0, 0, 0}, style: PS_SOLID}
-	case 8: // NULL_PEN
+	case 8: // NULL_PEN: colour is irrelevant for a null pen.
 		return &penObj{width: 1, color: ColorRef{0, 0, 0, 0}, style: PS_NULL}
 	default:
 		return &penObj{width: 1, color: ColorRef{0, 0, 0, 0}, style: PS_SOLID}
+	}
+}
+
+// stockDefaultPalette 提供设备默认调色板的确定性本地替代（MS-EMF §2.1.31
+// 的 DEFAULT_PALETTE 值由输出设备定义）。这里使用 3/3/2 色立方的 256 项，
+// 不包含额外的系统颜色，也不代表完整设备调色板或默认颜色映射。
+func stockDefaultPalette() *paletteObj {
+	entries := make([]color.RGBA, 0, 256)
+	for r := 0; r < 8; r++ {
+		for g := 0; g < 8; g++ {
+			for b := 0; b < 4; b++ {
+				entries = append(entries, color.RGBA{
+					R: uint8(r * 255 / 7), G: uint8(g * 255 / 7), B: uint8(b * 255 / 3), A: 255,
+				})
+			}
+		}
+	}
+	return &paletteObj{entries: entries}
+}
+
+// cloneGDIObject 复制需要隔离的可变对象字段。brushObj/penObj 的 pattern
+// 仅作为只读的已解码像素读取，因此不复制其 backing。
+func cloneGDIObject(obj gdiObject) gdiObject {
+	switch v := obj.(type) {
+	case *regionObj:
+		return v.clone()
+	case *paletteObj:
+		if v == nil {
+			return v
+		}
+		return &paletteObj{entries: append([]color.RGBA(nil), v.entries...)}
+	case *colorSpaceObj:
+		if v == nil {
+			return v
+		}
+		return &colorSpaceObj{kind: v.kind, data: append([]byte(nil), v.data...)}
+	case *penObj:
+		if v == nil {
+			return v
+		}
+		cp := *v
+		cp.styleEntries = append([]uint32(nil), v.styleEntries...)
+		return &cp
+	case *brushObj:
+		if v == nil {
+			return v
+		}
+		cp := *v
+		return &cp
+	case *fontObj:
+		if v == nil {
+			return v
+		}
+		cp := *v
+		return &cp
+	default:
+		return obj
 	}
 }
 
@@ -184,18 +282,22 @@ func (dc *deviceContext) deleteObject(ih uint32) bool {
 	if !ok {
 		return false
 	}
-	// GDI does not allow deleting an object that is currently selected.
+	// MS-EMF §3.1.1.1 / §2.3.8.3: deleting the selected object restores the
+	// default stock object of that type instead of rejecting the deletion.
 	if dc.brush != nil && obj == gdiObject(dc.brush) {
-		return false
+		dc.brush = stockBrush(0)
 	}
 	if dc.pen != nil && obj == gdiObject(dc.pen) {
-		return false
+		dc.pen = stockPen(7)
 	}
 	if dc.font != nil && obj == gdiObject(dc.font) {
-		return false
+		dc.font = nil
 	}
 	if dc.palette != nil && obj == gdiObject(dc.palette) {
-		return false
+		dc.palette = nil
+	}
+	if dc.colorSpace != nil && obj == gdiObject(dc.colorSpace) {
+		dc.colorSpace = nil
 	}
 	delete(dc.objects, ih)
 	return true
@@ -213,6 +315,19 @@ func (dc *deviceContext) selectObject(ih uint32) bool {
 			return true
 		case 10: // SYSTEM_FONT approx
 			dc.font = &fontObj{height: 12, weight: 400, face: "Microsoft YaHei"}
+			return true
+		case defaultPaletteStockID:
+			pal := stockDefaultPalette()
+			dc.palette = pal
+			return true
+		case stockDCBrushID:
+			// DC_BRUSH 是独立于背景/文字颜色的纯色画刷；当前没有独立的
+			// DC 画刷颜色状态，默认值取 WHITE_BRUSH（§2.1.31）。
+			dc.brush = stockBrush(0)
+			return true
+		case stockDCPenID:
+			// DC_PEN 的默认值取 BLACK_PEN，不借用文字颜色。
+			dc.pen = stockPen(7)
 			return true
 		}
 		return false

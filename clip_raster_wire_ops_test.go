@@ -47,9 +47,6 @@ func patBlitOracle(dst *image.RGBA, box RectL, rop uint32, kind string, color co
 	if rop == ropD || !hasBrush && (rop == ropPATINVERT || rop == ropPATCOPY || rop != ropBLACKNESS && rop != ropWHITENESS && rop != ropDSTINVERT) {
 		return
 	}
-	if rop2 == 0 {
-		rop2 = R2_COPYPEN
-	}
 	left, top := int(box.Left), int(box.Top)
 	right, bottom := int(box.Right), int(box.Bottom)
 	if left < dst.Bounds().Min.X {
@@ -135,7 +132,7 @@ func TestClipRasterDIRECTWirePATBLT(t *testing.T) {
 		overlayAfterSel bool
 	}{
 		{"solid patcopy clipped", "solid", ropPATCOPY, R2_COPYPEN, 16, 12, -14, -10, true, false, false},
-		{"solid patcopy negative origin", "solid", ropPATCOPY, 0, 5, 4, 12, 9, true, false, false},
+		{"solid patcopy negative origin", "solid", ropPATCOPY, R2_COPYPEN, 5, 4, 12, 9, true, false, false},
 		{"solid patcopy outside", "solid", ropPATCOPY, R2_COPYPEN, -20, -9, 12, 8, false, false, false},
 		{"solid whiteness ignores rop2", "solid", ropWHITENESS, R2_XORPEN, 10, 6, 20, 20, true, false, false},
 		{"solid blackness clipped", "solid", ropBLACKNESS, R2_NOP, 1, -2, 22, 8, true, false, false},
@@ -156,8 +153,8 @@ func TestClipRasterDIRECTWirePATBLT(t *testing.T) {
 		{"null whiteness still applies", "null", ropWHITENESS, R2_COPYPEN, 8, 4, 9, 12, true, false, false},
 		{"null blackness still applies", "null", ropBLACKNESS, R2_COPYPEN, 0, -6, 13, 12, true, false, false},
 		{"pattern patcopy tiled and clipped", "pattern", ropPATCOPY, R2_COPYPEN, 15, 11, -17, -13, true, true, false},
-		{"pattern patcopy negative origin", "pattern", ropPATCOPY, 0, 3, 2, 16, 12, false, true, false},
-		{"pattern patinvert flat colour", "pattern", ropPATINVERT, 0, 4, 3, 14, 10, true, true, false},
+		{"pattern patcopy negative origin", "pattern", ropPATCOPY, R2_COPYPEN, 3, 2, 16, 12, false, true, false},
+		{"pattern patinvert flat colour", "pattern", ropPATINVERT, R2_COPYPEN, 4, 3, 14, 10, true, true, false},
 		{"pattern dstinvert ignores texture", "pattern", ropDSTINVERT, R2_COPYPEN, 8, 5, 10, 10, true, true, false},
 		{"pattern ropD noop", "pattern", ropD, R2_COPYPEN, 0, 0, 24, 18, false, false, false},
 		{"pattern unknown uses current rop2", "pattern", 0x00112233, R2_MASKPENNOT, 14, 10, -18, -12, true, true, false},

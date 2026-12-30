@@ -3,6 +3,7 @@ package emf
 import (
 	"image"
 	"image/color"
+	"reflect"
 	"testing"
 )
 
@@ -122,44 +123,85 @@ func TestDCObjectLifecycle(t *testing.T) {
 		t.Fatalf("nextHandle = %d", dc.nextHandle)
 	}
 
-	// deleteObject rejects unknown handles and selected objects.
+	// deleteObject rejects unknown handles but removes the object and restores
+	// the default stock object for that family when the selected object is deleted.
 	if dc.deleteObject(99) {
 		t.Fatal("deleted unknown handle")
 	}
 	br := &brushObj{brush: LogBrush{Style: BS_SOLID, Color: ColorRef{Red: 1}}}
 	dc.objects[10] = br
 	dc.selectObject(10)
-	if dc.deleteObject(10) {
-		t.Fatal("deleted selected brush")
+	if !dc.deleteObject(10) {
+		t.Fatal("delete selected brush failed")
+	}
+	if _, ok := dc.objects[10]; ok {
+		t.Fatal("selected brush still in table")
+	}
+	if dc.brush == br || dc.brush == nil || dc.brush.brush.Style != BS_SOLID || dc.brush.brush.Color.Red != 255 {
+		t.Fatalf("default white brush not restored: %+v", dc.brush)
 	}
 	pn := &penObj{width: 2, style: PS_SOLID}
 	dc.objects[11] = pn
 	dc.selectObject(11)
-	if dc.deleteObject(11) {
-		t.Fatal("deleted selected pen")
+	if !dc.deleteObject(11) {
+		t.Fatal("delete selected pen failed")
+	}
+	if dc.pen == pn || dc.pen == nil || dc.pen.style != PS_SOLID {
+		t.Fatalf("default black pen not restored: %+v", dc.pen)
 	}
 	fn := &fontObj{height: 10, face: "Arial"}
 	dc.objects[12] = fn
 	dc.selectObject(12)
-	if dc.deleteObject(12) {
-		t.Fatal("deleted selected font")
+	if !dc.deleteObject(12) {
+		t.Fatal("delete selected font failed")
+	}
+	if dc.font != nil {
+		t.Fatalf("default font not restored: %+v", dc.font)
 	}
 	pal := &paletteObj{}
 	dc.objects[13] = pal
 	dc.selectObject(13)
-	if dc.deleteObject(13) {
-		t.Fatal("deleted selected palette")
+	if !dc.deleteObject(13) {
+		t.Fatal("delete selected palette failed")
+	}
+	if dc.palette != nil {
+		t.Fatalf("default palette not restored: %+v", dc.palette)
 	}
 	cs := &colorSpaceObj{kind: EMR_CREATECOLORSPACE}
 	dc.objects[14] = cs
 	dc.selectObject(14)
 	if !dc.deleteObject(14) {
-		t.Fatal("delete color space failed")
+		t.Fatal("delete selected color space failed")
 	}
-	// An unselected object deletes cleanly.
+	if dc.colorSpace != nil {
+		t.Fatalf("default color space not restored: %+v", dc.colorSpace)
+	}
+	// A non-selected object deletes cleanly.
 	dc.objects[15] = &colorSpaceObj{}
 	if !dc.deleteObject(15) {
 		t.Fatal("delete unselected object failed")
+	}
+	// Selecting stock palette objects is supported; DC_BRUSH/DC_PEN use a
+	// fresh default white/black object, independent of background/text colors.
+	dc.bkColor = ColorRef{Red: 77, Green: 66, Blue: 55}
+	dc.textColor = ColorRef{Red: 88, Green: 99, Blue: 11}
+	const flag = stockObjectFlag
+	for _, c := range []struct {
+		id   uint32
+		want bool
+	}{
+		{flag | 0x0F, true},
+		{flag | 0x12, true},
+		{flag | 0x13, true},
+		{flag | 0x0B, false},
+		{flag | 0x0C, false},
+	} {
+		if got := dc.selectObject(c.id); got != c.want {
+			t.Fatalf("selectObject(%#x) = %v, want %v", c.id, got, c.want)
+		}
+	}
+	if !reflect.DeepEqual(dc.brush, stockBrush(0)) || !reflect.DeepEqual(dc.pen, stockPen(7)) {
+		t.Fatalf("DC stock defaults brush=%+v pen=%+v", dc.brush, dc.pen)
 	}
 }
 

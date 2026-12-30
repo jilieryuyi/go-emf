@@ -18,122 +18,17 @@ func (e *EMF) playRecord(typ uint32, rec []byte) error {
 		return nil
 	case EMR_COMMENT:
 		return e.playComment(rec)
-	case EMR_SETMAPMODE:
-		if len(rec) >= 12 {
-			e.dc.mapMode = binary.LittleEndian.Uint32(rec[8:12])
-		}
-	case EMR_SETWINDOWEXTEX:
-		if len(rec) >= 16 {
-			e.dc.windowExt = readSizeL(rec, 8)
-		}
-	case EMR_SETWINDOWORGEX:
-		if len(rec) >= 16 {
-			e.dc.windowOrg = readPointL(rec, 8)
-		}
-	case EMR_SETVIEWPORTEXTEX:
-		if len(rec) >= 16 {
-			e.dc.viewExt = readSizeL(rec, 8)
-		}
-	case EMR_SETVIEWPORTORGEX:
-		if len(rec) >= 16 {
-			e.dc.viewOrg = readPointL(rec, 8)
-		}
-	case EMR_SCALEWINDOWEXTEX:
-		if len(rec) >= 24 {
-			xNum := int32(binary.LittleEndian.Uint32(rec[8:12]))
-			xDenom := int32(binary.LittleEndian.Uint32(rec[12:16]))
-			yNum := int32(binary.LittleEndian.Uint32(rec[16:20]))
-			yDenom := int32(binary.LittleEndian.Uint32(rec[20:24]))
-			if xDenom != 0 {
-				e.dc.windowExt.CX = e.dc.windowExt.CX * xNum / xDenom
-			}
-			if yDenom != 0 {
-				e.dc.windowExt.CY = e.dc.windowExt.CY * yNum / yDenom
-			}
-		}
-	case EMR_SCALEVIEWPORTEXTEX:
-		if len(rec) >= 24 {
-			xNum := int32(binary.LittleEndian.Uint32(rec[8:12]))
-			xDenom := int32(binary.LittleEndian.Uint32(rec[12:16]))
-			yNum := int32(binary.LittleEndian.Uint32(rec[16:20]))
-			yDenom := int32(binary.LittleEndian.Uint32(rec[20:24]))
-			if xDenom != 0 {
-				e.dc.viewExt.CX = e.dc.viewExt.CX * xNum / xDenom
-			}
-			if yDenom != 0 {
-				e.dc.viewExt.CY = e.dc.viewExt.CY * yNum / yDenom
-			}
-		}
-	case EMR_SETBKCOLOR:
-		if len(rec) >= 12 {
-			e.dc.bkColor = readColorRef(rec, 8)
-		}
-	case EMR_SETTEXTCOLOR:
-		if len(rec) >= 12 {
-			e.dc.textColor = readColorRef(rec, 8)
-		}
-	case EMR_SETBKMODE:
-		if len(rec) >= 12 {
-			e.dc.bkMode = binary.LittleEndian.Uint32(rec[8:12])
-		}
-	case EMR_SETPOLYFILLMODE:
-		if len(rec) >= 12 {
-			e.dc.polyFillMode = binary.LittleEndian.Uint32(rec[8:12])
-		}
-	case EMR_SETTEXTALIGN:
-		if len(rec) >= 12 {
-			e.dc.textAlign = binary.LittleEndian.Uint32(rec[8:12])
-		}
-	case EMR_SETROP2:
-		if len(rec) >= 12 {
-			e.dc.rop2 = binary.LittleEndian.Uint32(rec[8:12])
-		}
-	case EMR_SETSTRETCHBLTMODE:
-		if len(rec) >= 12 {
-			e.dc.stretchMode = binary.LittleEndian.Uint32(rec[8:12])
-		}
-	case EMR_SETARCDIRECTION:
-		if len(rec) < 12 {
-			if e.opts.Strict {
-				return malformed(ErrTruncated, e.off, e.idx, EMR_SETARCDIRECTION, "SETARCDIRECTION record truncated")
-			}
-			e.addDiagnostic(EMR_SETARCDIRECTION, "SETARCDIRECTION record truncated")
-			break
-		}
-		dir := binary.LittleEndian.Uint32(rec[8:12])
-		if dir != AD_COUNTERCLOCKWISE && dir != AD_CLOCKWISE {
-			if e.opts.Strict {
-				return malformed(ErrInvalidEMF, e.off, e.idx, EMR_SETARCDIRECTION, "invalid ArcDirection")
-			}
-			e.addDiagnostic(EMR_SETARCDIRECTION, "invalid ArcDirection")
-			break
-		}
-		e.dc.arcDir = dir
-	case EMR_SETMITERLIMIT:
-		if len(rec) >= 12 {
-			e.dc.miterLimit = float64(math.Float32frombits(binary.LittleEndian.Uint32(rec[8:12])))
-		}
-	case EMR_SETMAPPERFLAGS:
-		if len(rec) >= 12 {
-			e.dc.mapperFlags = binary.LittleEndian.Uint32(rec[8:12])
-		}
+	case EMR_SETMAPMODE, EMR_SETWINDOWEXTEX, EMR_SETWINDOWORGEX,
+		EMR_SETVIEWPORTEXTEX, EMR_SETVIEWPORTORGEX, EMR_SCALEWINDOWEXTEX,
+		EMR_SCALEVIEWPORTEXTEX, EMR_SETBKCOLOR, EMR_SETTEXTCOLOR,
+		EMR_SETBKMODE, EMR_SETPOLYFILLMODE, EMR_SETTEXTALIGN, EMR_SETROP2,
+		EMR_SETSTRETCHBLTMODE, EMR_SETARCDIRECTION, EMR_SETMITERLIMIT,
+		EMR_SETMAPPERFLAGS, EMR_SETBRUSHORGEX, EMR_SETWORLDTRANSFORM,
+		EMR_MODIFYWORLDTRANSFORM, EMR_SETLAYOUT, EMR_SETTEXTJUSTIFICATION,
+		EMR_SETICMMODE:
+		return e.playStateRecord(typ, rec)
 	case EMR_SETCOLORADJUSTMENT:
 		return e.playSetColorAdjustment(rec)
-	case EMR_SETBRUSHORGEX:
-		if len(rec) >= 16 {
-			e.dc.brushOrg = readPointL(rec, 8)
-		}
-	case EMR_SETWORLDTRANSFORM:
-		if len(rec) >= 32 {
-			e.dc.world = readXForm(rec, 8)
-			e.dc.hasWorld = true
-		}
-	case EMR_MODIFYWORLDTRANSFORM:
-		if len(rec) >= 36 {
-			xf := readXForm(rec, 8)
-			mode := binary.LittleEndian.Uint32(rec[32:36])
-			e.applyModifyWorld(xf, mode)
-		}
 	case EMR_SAVEDC:
 		return e.playRestoreDC(EMR_SAVEDC, rec)
 	case EMR_RESTOREDC:
@@ -328,41 +223,27 @@ func (e *EMF) playRecord(typ uint32, rec []byte) error {
 	case EMR_FILLRGN, EMR_FRAMERGN, EMR_INVERTRGN, EMR_PAINTRGN:
 		return e.playRegionOp(typ, rec)
 	case EMR_CREATEPALETTE:
-		if len(rec) >= 24 {
-			ih := binary.LittleEndian.Uint32(rec[8:12])
-			if err := e.dc.createObject(ih, &paletteObj{}, lim.MaxObjects); err != nil {
-				return e.limitError(typ, "MaxObjects exceeded")
-			}
-		}
+		return e.playCreatePalette(rec, lim.MaxObjects)
 	case EMR_SELECTPALETTE:
-		if len(rec) >= 12 {
-			e.dc.selectObject(binary.LittleEndian.Uint32(rec[8:12]))
-		}
+		return e.playSelectPalette(rec)
 	case EMR_SETPALETTEENTRIES:
-		e.playSetPaletteEntries(rec)
+		return e.playSetPaletteEntries(rec)
 	case EMR_RESIZEPALETTE:
-		if len(rec) >= 16 {
-			e.playResizePalette(rec)
-		}
+		return e.playResizePalette(rec)
 	case EMR_REALIZEPALETTE:
-		// Palette realization only maps logical to system palette; no-op.
+		// 目前仅做最小长度检查，不执行逻辑调色板到设备调色板的映射。
+		if len(rec) < 8 {
+			if e.opts.Strict {
+				return malformed(ErrTruncated, e.off, e.idx, EMR_REALIZEPALETTE, "REALIZEPALETTE record truncated")
+			}
+			e.addDiagnostic(EMR_REALIZEPALETTE, "REALIZEPALETTE record truncated")
+		}
 	case EMR_COLORCORRECTPALETTE:
-		// Color correction ignored (no ICM); structurally accepted.
-	case EMR_SETLAYOUT:
-		if len(rec) >= 12 {
-			e.dc.layout = binary.LittleEndian.Uint32(rec[8:12])
-		}
-	case EMR_SETTEXTJUSTIFICATION:
-		if len(rec) >= 16 {
-			e.dc.textJustification = binary.LittleEndian.Uint32(rec[12:16])
-		}
-	case EMR_SETICMMODE:
-		if len(rec) >= 12 {
-			e.dc.icmMode = binary.LittleEndian.Uint32(rec[8:12])
-		}
+		// 当前仅为占位 no-op；尚未校验固定 16 字节负载或执行 WCS 色彩校正。
 	case EMR_CREATECOLORSPACE, EMR_CREATECOLORSPACEW:
 		if len(rec) >= 20 {
 			ih := binary.LittleEndian.Uint32(rec[8:12])
+			// 仅登记有限的颜色空间对象身份；不解析 LogColorSpace/W 或 ICC profile。
 			if err := e.dc.createObject(ih, &colorSpaceObj{kind: typ}, lim.MaxObjects); err != nil {
 				return e.limitError(typ, "MaxObjects exceeded")
 			}
@@ -1858,60 +1739,223 @@ func (e *EMF) playSmallTextOut(rec []byte) {
 
 const maxPaletteEntries = 1 << 16
 
-func (e *EMF) playSetPaletteEntries(rec []byte) {
-	if len(rec) < 20 {
-		return
+// Palette limits from MS-EMF §2.3.7.6, §2.3.8.4 and §2.3.8.8.
+const (
+	logPaletteVersion        = 0x0300
+	maxResizePaletteEntries  = 0x00000400
+	defaultPaletteStockID    = 0x0F
+	logPaletteEntryByteCount = 4
+	// stockDCBrushID 和 stockDCPenID 是 DC_BRUSH (0x80000012) 与
+	// DC_PEN (0x80000013) 的低位。当前只提供各自默认纯色对象，不保存
+	// 可由绘制记录修改的独立画刷/画笔颜色状态。
+	stockDCBrushID = 0x12
+	stockDCPenID   = 0x13
+)
+
+// playCreatePalette parses EMR_CREATEPALETTE (MS-EMF §2.3.7.6) and commits the
+// palette only after its LogPalette (Version/NumberOfEntries/entries) is valid.
+func (e *EMF) playCreatePalette(rec []byte, maxObjects int) error {
+	fail := func(kind error, msg string) error {
+		if !e.opts.Strict {
+			e.addDiagnostic(EMR_CREATEPALETTE, msg)
+			return nil
+		}
+		return malformed(kind, e.off, e.idx, EMR_CREATEPALETTE, msg)
 	}
+	if len(rec) < 16 {
+		return fail(ErrTruncated, "CREATEPALETTE record truncated")
+	}
+	declared := binary.LittleEndian.Uint32(rec[4:8])
+	if declared%4 != 0 {
+		return fail(ErrInvalidEMF, "CREATEPALETTE Size is not 4-byte aligned")
+	}
+	if declared < 16 {
+		return fail(ErrInvalidEMF, "CREATEPALETTE Size is smaller than its fixed fields")
+	}
+	if uint64(declared) > uint64(len(rec)) {
+		return fail(ErrTruncated, "CREATEPALETTE Size exceeds available data")
+	}
+	rec = rec[:int(declared)]
+	ih := binary.LittleEndian.Uint32(rec[8:12])
+	// LogPalette §2.2.17: Version (2 bytes), NumberOfEntries (2 bytes), then entries.
+	version := binary.LittleEndian.Uint16(rec[12:14])
+	n := uint32(binary.LittleEndian.Uint16(rec[14:16]))
+	if version != logPaletteVersion {
+		return fail(ErrInvalidEMF, "CREATEPALETTE LogPalette Version must be 0x0300")
+	}
+	if n == 0 {
+		return fail(ErrInvalidEMF, "CREATEPALETTE NumberOfEntries must not be zero")
+	}
+	if avail := uint64(len(rec)-16) / logPaletteEntryByteCount; uint64(n) > avail {
+		return fail(ErrTruncated, "CREATEPALETTE entries exceed record data")
+	}
+	entries := make([]color.RGBA, int(n))
+	for i := 0; i < int(n); i++ {
+		o := 16 + i*logPaletteEntryByteCount
+		// LogPaletteEntry.Reserved MUST be ignored; Blue, Green, Red follow it.
+		entries[i] = color.RGBA{R: rec[o+3], G: rec[o+2], B: rec[o+1], A: 255}
+	}
+	if err := e.dc.createObject(ih, &paletteObj{entries: entries}, maxObjects); err != nil {
+		if errors.Is(err, ErrResourceLimit) {
+			if !e.opts.Strict {
+				return nil
+			}
+			return malformed(ErrResourceLimit, e.off, e.idx, EMR_CREATEPALETTE, "MaxObjects exceeded")
+		}
+		return fail(ErrInvalidEMF, err.Error())
+	}
+	return nil
+}
+
+// playSelectPalette handles EMR_SELECTPALETTE (MS-EMF §2.3.8.6): exact 12-byte
+// record; ihPal is a palette table index or stock DEFAULT_PALETTE.
+func (e *EMF) playSelectPalette(rec []byte) error {
+	fail := func(kind error, msg string) error {
+		if !e.opts.Strict {
+			e.addDiagnostic(EMR_SELECTPALETTE, msg)
+			return nil
+		}
+		return malformed(kind, e.off, e.idx, EMR_SELECTPALETTE, msg)
+	}
+	if len(rec) < 12 {
+		return fail(ErrTruncated, "SELECTPALETTE record truncated")
+	}
+	declared := binary.LittleEndian.Uint32(rec[4:8])
+	if declared != 12 {
+		return fail(ErrInvalidEMF, "SELECTPALETTE Size must be exactly 12 bytes")
+	}
+	ih := binary.LittleEndian.Uint32(rec[8:12])
+	if ih == 0 {
+		return fail(ErrInvalidEMF, "SELECTPALETTE object index must not be zero")
+	}
+	if ih&stockObjectFlag != 0 {
+		if ih&^stockObjectFlag != defaultPaletteStockID {
+			return fail(ErrInvalidEMF, "SELECTPALETTE stock object is not DEFAULT_PALETTE")
+		}
+		e.dc.palette = stockDefaultPalette()
+		return nil
+	}
+	obj, ok := e.dc.objects[ih]
+	if !ok {
+		return fail(ErrInvalidEMF, "SELECTPALETTE references an unknown object")
+	}
+	pal, ok := obj.(*paletteObj)
+	if !ok {
+		return fail(ErrInvalidEMF, "SELECTPALETTE object is not a palette")
+	}
+	e.dc.palette = pal
+	return nil
+}
+
+// playSetPaletteEntries handles EMR_SETPALETTEENTRIES (MS-EMF §2.3.8.8): the
+// record is validated in full before the target palette is modified.
+func (e *EMF) playSetPaletteEntries(rec []byte) error {
+	fail := func(kind error, msg string) error {
+		if !e.opts.Strict {
+			e.addDiagnostic(EMR_SETPALETTEENTRIES, msg)
+			return nil
+		}
+		return malformed(kind, e.off, e.idx, EMR_SETPALETTEENTRIES, msg)
+	}
+	if len(rec) < 20 {
+		return fail(ErrTruncated, "SETPALETTEENTRIES record truncated")
+	}
+	declared := binary.LittleEndian.Uint32(rec[4:8])
+	if declared%4 != 0 {
+		return fail(ErrInvalidEMF, "SETPALETTEENTRIES Size is not 4-byte aligned")
+	}
+	if declared < 20 {
+		return fail(ErrInvalidEMF, "SETPALETTEENTRIES Size is smaller than its fixed fields")
+	}
+	if uint64(declared) > uint64(len(rec)) {
+		return fail(ErrTruncated, "SETPALETTEENTRIES Size exceeds available data")
+	}
+	rec = rec[:int(declared)]
 	ih := binary.LittleEndian.Uint32(rec[8:12])
 	start := uint64(binary.LittleEndian.Uint32(rec[12:16]))
 	n := uint64(binary.LittleEndian.Uint32(rec[16:20]))
+	if ih == 0 {
+		return fail(ErrInvalidEMF, "SETPALETTEENTRIES object index must not be zero")
+	}
 	if start > maxPaletteEntries || n > maxPaletteEntries || start+n > maxPaletteEntries {
-		return
+		return fail(ErrResourceLimit, "SETPALETTEENTRIES range exceeds palette limit")
+	}
+	if avail := uint64(len(rec)-20) / logPaletteEntryByteCount; n > avail {
+		return fail(ErrTruncated, "SETPALETTEENTRIES entries exceed record data")
 	}
 	obj, ok := e.dc.objects[ih]
 	if !ok {
-		return
+		return fail(ErrInvalidEMF, "SETPALETTEENTRIES references an unknown object")
 	}
 	pal, ok := obj.(*paletteObj)
 	if !ok {
-		return
+		return fail(ErrInvalidEMF, "SETPALETTEENTRIES object is not a palette")
+	}
+	// 零条设置不改变调色板，包括 Start 超过当前长度时不扩展条目。
+	if n == 0 {
+		return nil
 	}
 	need := int(start + n)
-	for len(pal.entries) < need {
-		pal.entries = append(pal.entries, color.RGBA{A: 255})
+	if need > len(pal.entries) {
+		growth := need - len(pal.entries)
+		entries := append([]color.RGBA(nil), pal.entries...)
+		for i := 0; i < growth; i++ {
+			entries = append(entries, color.RGBA{A: 255})
+		}
+		pal.entries = entries
 	}
-	maxEntries := uint64(len(rec)-20) / 4
-	writeN := n
-	if writeN > maxEntries {
-		writeN = maxEntries
+	for i := 0; i < int(n); i++ {
+		o := 20 + i*logPaletteEntryByteCount
+		// LogPaletteEntry.Reserved MUST be ignored; Blue, Green, Red follow it.
+		pal.entries[int(start)+i] = color.RGBA{R: rec[o+3], G: rec[o+2], B: rec[o+1], A: 255}
 	}
-	for i := uint64(0); i < writeN; i++ {
-		o := int(20 + i*4)
-		pal.entries[int(start+i)] = color.RGBA{R: rec[o], G: rec[o+1], B: rec[o+2], A: 255}
-	}
+	return nil
 }
 
-func (e *EMF) playResizePalette(rec []byte) {
+// playResizePalette handles EMR_RESIZEPALETTE (MS-EMF §2.3.8.4): the new
+// NumberOfEntries must be in (0, 0x400]; invalid values are rejected (per the
+// local strict policy) and leave the palette unchanged.
+func (e *EMF) playResizePalette(rec []byte) error {
+	fail := func(kind error, msg string) error {
+		if !e.opts.Strict {
+			e.addDiagnostic(EMR_RESIZEPALETTE, msg)
+			return nil
+		}
+		return malformed(kind, e.off, e.idx, EMR_RESIZEPALETTE, msg)
+	}
+	if len(rec) < 16 {
+		return fail(ErrTruncated, "RESIZEPALETTE record truncated")
+	}
+	declared := binary.LittleEndian.Uint32(rec[4:8])
+	if declared != 16 {
+		return fail(ErrInvalidEMF, "RESIZEPALETTE Size must be exactly 16 bytes")
+	}
 	ih := binary.LittleEndian.Uint32(rec[8:12])
-	n := int(binary.LittleEndian.Uint32(rec[12:16]))
-	if n > maxPaletteEntries {
-		return
+	n := binary.LittleEndian.Uint32(rec[12:16])
+	if ih == 0 {
+		return fail(ErrInvalidEMF, "RESIZEPALETTE object index must not be zero")
+	}
+	if n == 0 || n > uint32(maxResizePaletteEntries) {
+		return fail(ErrInvalidEMF, "RESIZEPALETTE NumberOfEntries must be within 1..0x400")
 	}
 	obj, ok := e.dc.objects[ih]
 	if !ok {
-		return
+		return fail(ErrInvalidEMF, "RESIZEPALETTE references an unknown object")
 	}
 	pal, ok := obj.(*paletteObj)
 	if !ok {
-		return
+		return fail(ErrInvalidEMF, "RESIZEPALETTE object is not a palette")
 	}
-	if n <= len(pal.entries) {
-		pal.entries = pal.entries[:n]
-		return
+	entries := append([]color.RGBA(nil), pal.entries...)
+	if int(n) <= len(entries) {
+		pal.entries = entries[:int(n)]
+		return nil
 	}
-	for len(pal.entries) < n {
-		pal.entries = append(pal.entries, color.RGBA{A: 255})
+	for len(entries) < int(n) {
+		entries = append(entries, color.RGBA{A: 255})
 	}
+	pal.entries = entries
+	return nil
 }
 
 func (e *EMF) playGradientFill(rec []byte) {

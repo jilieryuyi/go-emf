@@ -603,30 +603,34 @@ func (e *EMF) readDescription(nDesc, offDesc int) {
 
 // applyModifyWorld 按 MS-EMF §2.1.24 ModifyWorldTransformMode 更新世界变换：
 // MWT_IDENTITY=1、MWT_LEFTMULTIPLY=2、MWT_RIGHTMULTIPLY=3、MWT_SET=4。
-func (e *EMF) applyModifyWorld(xf XForm, mode uint32) {
+// 未定义模式不修改状态并返回 false。
+func (e *EMF) applyModifyWorld(xf XForm, mode uint32) bool {
+	identity := XForm{M11: 1, M12: 0, M21: 0, M22: 1, Dx: 0, Dy: 0}
 	switch mode {
 	case 1: // MWT_IDENTITY：忽略 XForm，复位为单位阵
-		e.dc.world = XForm{M11: 1, M12: 0, M21: 0, M22: 1, Dx: 0, Dy: 0}
+		e.dc.world = identity
 		e.dc.hasWorld = false
-	case 2: // MWT_LEFTMULTIPLY：新矩阵左乘当前变换
+	case 2: // MWT_LEFTMULTIPLY：先应用指定变换，再应用当前变换
+		current := e.dc.world
 		if !e.dc.hasWorld {
-			e.dc.world = XForm{M11: 1, M12: 0, M21: 0, M22: 1, Dx: 0, Dy: 0}
+			current = identity
 		}
-		e.dc.world = multiplyXForm(xf, e.dc.world)
+		e.dc.world = multiplyXForm(current, xf)
 		e.dc.hasWorld = true
-	case 3: // MWT_RIGHTMULTIPLY：新矩阵右乘当前变换
+	case 3: // MWT_RIGHTMULTIPLY：先应用当前变换，再应用指定变换
+		current := e.dc.world
 		if !e.dc.hasWorld {
-			e.dc.world = XForm{M11: 1, M12: 0, M21: 0, M22: 1, Dx: 0, Dy: 0}
+			current = identity
 		}
-		e.dc.world = multiplyXForm(e.dc.world, xf)
+		e.dc.world = multiplyXForm(xf, current)
 		e.dc.hasWorld = true
 	case 4: // MWT_SET：等同 SETWORLDTRANSFORM
 		e.dc.world = xf
 		e.dc.hasWorld = true
 	default:
-		e.dc.world = xf
-		e.dc.hasWorld = true
+		return false
 	}
+	return true
 }
 
 func readRectL(b []byte, off int) RectL {
@@ -692,13 +696,19 @@ func readPoints16(b []byte, off, n int) []PointL {
 }
 
 func multiplyXForm(a, b XForm) XForm {
+	// toDevice evaluates X' = M11*X + M21*Y + Dx and
+	// Y' = M12*X + M22*Y + Dy. The returned product applies b first, then a.
+	// These operand orders are pinned by Windows GDI GetWorldTransform
+	// measurements. With A={1,2,3,4,5,6}, B={7,8,9,10,11,12}:
+	// MWT_LEFTMULTIPLY(A, B) stores {31,46,39,58,52,76}; RIGHT stores
+	// {25,28,57,64,100,112}. See TestStateRecordsModifyWorldAffine.
 	return XForm{
-		M11: a.M11*b.M11 + a.M12*b.M21,
-		M12: a.M11*b.M12 + a.M12*b.M22,
-		M21: a.M21*b.M11 + a.M22*b.M21,
-		M22: a.M21*b.M12 + a.M22*b.M22,
-		Dx:  a.M11*b.Dx + a.M12*b.Dy + a.Dx,
-		Dy:  a.M21*b.Dx + a.M22*b.Dy + a.Dy,
+		M11: a.M11*b.M11 + a.M21*b.M12,
+		M12: a.M12*b.M11 + a.M22*b.M12,
+		M21: a.M11*b.M21 + a.M21*b.M22,
+		M22: a.M12*b.M21 + a.M22*b.M22,
+		Dx:  a.M11*b.Dx + a.M21*b.Dy + a.Dx,
+		Dy:  a.M12*b.Dx + a.M22*b.Dy + a.Dy,
 	}
 }
 

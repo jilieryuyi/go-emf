@@ -62,6 +62,9 @@ func regionDCEqual(a, b deviceContext) bool {
 				*v = 0
 			}
 		}
+		if math.IsNaN(dc.miterLimit) {
+			dc.miterLimit = 0
+		}
 		if math.IsNaN(dc.pixelScale) {
 			dc.pixelScale = 0
 		}
@@ -357,15 +360,22 @@ func TestRegionBrushesWire(t *testing.T) {
 		regionOracleApply(want, rs, regionOracleStyle{ox: 0, oy: 0, sx: 1, sy: 1, brush: regionSolidBrush(color.RGBA{211, 19, 73, 255}), ink: true, rop: R2_COPYPEN})
 		crdCheck(t, "selected paint", img, want)
 
-		// 选中对象不可删除，删除是成功的空操作。
+		// The selected brush is restored to the default white stock brush
+		// when deleted (MS-EMF §3.1.1.1 / §2.3.8.3).
 		if err := e.playRecord(EMR_DELETEOBJECT, crdDelete(41)); err != nil {
 			t.Fatal(err)
+		}
+		if _, still := e.dc.objects[41]; still {
+			t.Fatal("deleted brush remains in object table")
+		}
+		if e.dc.brush == nil || e.dc.brush.brush.Style != BS_SOLID || e.dc.brush.brush.Color.Red != 255 || e.dc.brush.brush.Color.Green != 255 || e.dc.brush.brush.Color.Blue != 255 {
+			t.Fatalf("deleting selected brush did not restore default white: %+v", e.dc.brush)
 		}
 		if err := e.playRecord(EMR_PAINTRGN, rec); err != nil {
 			t.Fatalf("paint after deleting selected brush: %v", err)
 		}
-		regionOracleApply(want, rs, regionOracleStyle{ox: 0, oy: 0, sx: 1, sy: 1, brush: regionSolidBrush(color.RGBA{211, 19, 73, 255}), ink: true, rop: R2_COPYPEN})
-		crdCheck(t, "selected brush survives delete", img, want)
+		regionOracleApply(want, rs, regionOracleStyle{ox: 0, oy: 0, sx: 1, sy: 1, brush: regionSolidBrush(color.RGBA{255, 255, 255, 255}), ink: true, rop: R2_COPYPEN})
+		crdCheck(t, "delete selected brush restores default white", img, want)
 	})
 
 	t.Run("nil and NULL current brush suppress paint", func(t *testing.T) {
@@ -577,7 +587,7 @@ func TestRegionFrameOracle(t *testing.T) {
 func TestRegionROP2AndInvert(t *testing.T) {
 	rs := []RectL{{1, 1, 7, 5}}
 	pen := color.RGBA{R: 43, G: 173, B: 109, A: 255}
-	modes := []uint32{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 20, 99}
+	modes := []uint32{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
 	for _, typ := range []uint32{EMR_FILLRGN, EMR_FRAMERGN, EMR_PAINTRGN} {
 		for _, mode := range modes {
 			t.Run(RecordName(typ)+"/ROP"+uintString(mode), func(t *testing.T) {

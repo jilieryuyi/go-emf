@@ -384,21 +384,30 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_state.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go",
+        "state_render_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields",
+        "TestStateRecordsRenderSVGViewportScaleSaveRestore",
+        "TestStateRecordsRenderRasterMappingSaveRestore"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "窗口范围：16 字节有符号 PointL-wire (X,Y) 解码为 SizeL{CX,CY}，负值及 int32 极值按位保真，只改 windowExt。统一固定 framing 对截断、非对齐或过短声明 Size 严格拒绝，兼容模式定位诊断且不提交，合法真实 wire 往返与全字段快照恢复通过；有限真实 SVG 非均匀映射、Raster 手算像素回归及恢复读取该状态。生产 toDevice 以 float64 读取范围并映射。语义/测试未审计：未证明所有映射模式精度、零/负范围或 GDI parity。"
     },
     {
       "id": "MS-EMF:record:10",
@@ -411,21 +420,30 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_state.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go",
+        "state_render_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields",
+        "TestStateRecordsRenderSVGViewportScaleSaveRestore",
+        "TestStateRecordsRenderRasterMappingSaveRestore"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "窗口原点：16 字节有符号 PointL 解码为 windowOrg(X,Y)，负值及 int32 极值保真，只改窗口原点。统一固定 framing 的截断/非法声明 Size 在 strict 拒绝或 compat 定位诊断且不提交，真实 wire 往返与全字段快照恢复通过；有限真实 SVG 非均匀映射、Raster 手算像素回归及恢复读取该原点。生产 toDevice 以 float64 读取窗口/视口原点。语义/测试未审计：未证明任意原点、零范围或 GDI parity。"
     },
     {
       "id": "MS-EMF:record:11",
@@ -438,21 +456,30 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_state.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go",
+        "state_render_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields",
+        "TestStateRecordsRenderSVGViewportScaleSaveRestore",
+        "TestStateRecordsRenderRasterMappingSaveRestore"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "视口范围：16 字节有符号 PointL-wire (X,Y) 解码为 SizeL{CX,CY}，负值及 int32 极值按位保真，只改 viewExt。统一固定 framing 对截断、非对齐或过小声明 Size 严格拒绝或兼容定位诊断且不提交，合法真实 wire 往返与全字段快照恢复通过；有限真实 SVG 非均匀映射、Raster 手算像素回归及恢复读取该状态。生产 toDevice 以 float64 读取范围并映射。语义/测试未审计：未证明所有映射模式精度、零/负范围或 GDI parity。"
     },
     {
       "id": "MS-EMF:record:12",
@@ -465,21 +492,30 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_state.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go",
+        "state_render_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields",
+        "TestStateRecordsRenderSVGViewportScaleSaveRestore",
+        "TestStateRecordsRenderRasterMappingSaveRestore"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "视口原点：16 字节有符号 PointL 解码为 viewOrg(X,Y)，负值及 int32 极值保真，只改视口原点。统一固定 framing 的截断/非法声明 Size 在 strict 拒绝或 compat 定位诊断且不提交，真实 wire 往返与全字段快照恢复通过；有限真实 SVG 非均匀映射、Raster 手算像素回归及恢复读取该原点。生产 toDevice 以 float64 读取窗口/视口原点。语义/测试未审计：未证明任意原点、零范围或 GDI parity。"
     },
     {
       "id": "MS-EMF:record:13",
@@ -492,21 +528,27 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_state.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "画刷原点：16 字节有符号 PointL 解码为 brushOrg(X,Y)，负值及 int32 极值保真，只改画刷原点。统一固定 framing 的截断/非法声明 Size 在 strict 拒绝或 compat 定位诊断且不提交，合法真实 wire 往返与全字段快照恢复通过。既有 dc.brushColorAt 以 modPositive 平铺图案、regionRasterStyle 传递该原点，但本批未新增真实 wire 图案原点像素专项回归。语义/测试未审计，不宣称图案/区域绘制已完成全部原点或 GDI 行为。"
     },
     {
       "id": "MS-EMF:record:14",
@@ -573,21 +615,28 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_state.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields",
+        "TestStateRecordsSoftValues"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "字体映射器标志：12 字节 u32 的 mapperFlags 原样保存/恢复，不硬掩码；真实 wire 覆盖含高位及全 1 等软值。统一固定 framing 的截断/非法声明 Size 在 strict 拒绝或 compat 定位诊断且不提交，全字段快照保真。当前仅有状态保存/恢复与快照，无字体映射消费者；语义/测试未审计，不宣称字体映射器功能。"
     },
     {
       "id": "MS-EMF:record:17",
@@ -600,21 +649,28 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_state.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields",
+        "TestStateRecordsHardEnumsAndColors"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "映射模式：12 字节 u32，严格只接受连续 MM_TEXT..MM_ANISOTROPIC(0..8)，非法值不提交全部 DC；软/硬拒绝及所有合法值有真实 wire 校验。统一 framing 的截断/非法声明 Size 原子拒绝或兼容诊断；全字段快照恢复。当前 mapMode 仅保存/校验并作为 SCALE 的本地门控，toDevice 并不按 mapMode 选择固定精度映射表；未完成各固定模式的规范语义/测试审计。"
     },
     {
       "id": "MS-EMF:record:18",
@@ -627,21 +683,28 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_state.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields",
+        "TestStateRecordsHardEnumsAndColors"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "背景模式：12 字节 u32，严格只接受 TRANSPARENT(1)/OPAQUE(2)，非法值不提交全部 DC，兼容模式定位诊断且不改变状态；合法/非法值、真实 wire 及全字段快照恢复有回归。当前 bkMode 仅有状态保存/恢复与快照，无背景模式绘制消费者；不要与有文本背景消费者且独立保存的 bkColor 混淆。语义/测试未审计。"
     },
     {
       "id": "MS-EMF:record:19",
@@ -654,21 +717,30 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_state.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go",
+        "state_render_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields",
+        "TestStateRecordsHardEnumsAndColors",
+        "TestStateRecordsRenderSVGStyleSaveRestore"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "多边形填充模式：12 字节 u32，严格只接受 ALTERNATE(1)/WINDING(2)，非法值不提交全部 DC，兼容诊断且不改变状态；合法/非法值、真实 wire 与全字段快照恢复有回归。真实 SVG 路径填充有限回归核对 WINDING/ALTERNATE 属性、切换与 SAVE/RESTORE；Raster/后端已有扫描线/填充规则消费者，本批新像素回归不是 even-odd 边界专项。语义/测试未审计，不宣称全部几何/GDI parity。"
     },
     {
       "id": "MS-EMF:record:20",
@@ -681,21 +753,30 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_state.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go",
+        "state_render_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields",
+        "TestStateRecordsHardEnumsAndColors",
+        "TestStateRecordsRenderRasterROPAndBrushSaveRestore"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "二元光栅操作：12 字节 u32，严格只接受 R2_BLACK..R2_WHITE(1..16)，逐合法值真实 wire 保存及非法值原子拒绝有回归，兼容模式诊断且不改变状态，全字段快照可恢复。既有 applyROP2/Raster/区域绘制读取 rop2；本批新增真实 Raster 像素仅独立验证 R2_COPYPEN 与 R2_XORPEN（保存恢复及重复 XOR），不构成 16 项逐值像素或 GDI 验证。语义/测试未审计。"
     },
     {
       "id": "MS-EMF:record:21",
@@ -708,21 +789,28 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_state.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields",
+        "TestStateRecordsSoftValues"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "拉伸位图模式：12 字节 u32 的 stretchMode 原样保存/恢复，不硬掩码；真实 wire 软值覆盖含高位及全 1。统一 fixed framing、非法声明 Size 原子拒绝/兼容定位诊断及全字段快照保真。当前仅有状态保存/恢复与快照，无 StretchBlt/模式消费者；语义/测试未审计，不宣称 HALFTONE 或拉伸位图支持。"
     },
     {
       "id": "MS-EMF:record:22",
@@ -735,21 +823,28 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_state.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields",
+        "TestStateRecordsSoftValues"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "文本对齐：12 字节 u32 的 textAlign 任意 bit 原样保真与恢复，不假定合法掩码；真实 wire 含高位及全 1 的软值通过。统一 framing、非法声明 Size 拒绝/兼容诊断与全字段快照恢复通过。既有 SVG/Raster 文本读取水平/垂直掩码，ETO_UPDATECP 由文本记录消费；本批未新增真实文本布局/渲染回归，也未证明任意位组合的对齐语义。语义/测试未审计。"
     },
     {
       "id": "MS-EMF:record:23",
@@ -797,21 +892,28 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_state.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields",
+        "TestStateRecordsHardEnumsAndColors"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "文本颜色：12 字节负载 [R,G,B,Reserved]，Reserved MUST 0，非零 1..255 严格拒绝且旧状态不变；合法 RGB（黑/白/偏色）真实 wire 原样保存，兼容模式定位诊断且不提交，非法声明 Size 原子拒绝，SAVE/RESTORE 独立恢复 textColor。既有 RenderBackend/Raster 文本绘制读取该颜色；本批新增的是状态/快照证据，未新增文本绘制消费者像素回归。语义/测试未审计。"
     },
     {
       "id": "MS-EMF:record:25",
@@ -824,21 +926,28 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_state.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields",
+        "TestStateRecordsHardEnumsAndColors"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "背景颜色：12 字节负载 [R,G,B,Reserved]，Reserved MUST 0，非零 1..255 严格拒绝且旧状态不变；合法 RGB 真实 wire 原样保存，兼容模式定位诊断且不提交，非法声明 Size 原子拒绝，SAVE/RESTORE 独立恢复 bkColor。既有 ETO_OPAQUE/背景绘制读取该颜色，与本批仅存储且无消费者的 bkMode 不同；本批未新增文本背景像素回归。语义/测试未审计。"
     },
     {
       "id": "MS-EMF:record:26",
@@ -1023,21 +1132,35 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_state.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go",
+        "state_records_transforms_test.go",
+        "state_render_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields",
+        "TestStateRecordsScaleZeroFactorPriority",
+        "TestStateRecordsScaleInvalidInternalMapMode",
+        "TestStateRecordsScaleFixedModesAreNoOps",
+        "TestStateRecordsScaleTargetsAndTruncation",
+        "TestStateRecordsScaleOverflowIsAtomic",
+        "TestStateRecordsRenderSVGViewportScaleSaveRestore"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "缩放视口范围：24 字节固定记录，负载四个有符号 int32 (xNum,xDenom,yNum,yDenom)，仅操作 viewExt。任一因子为 0 首先拒绝（优先于 mapMode 检查）；合法 MM_TEXT..MM_TWIPS(0..6) 为本地 no-op，仅 MM_ISOTROPIC/MM_ANISOTROPIC 计算，内部其他 mapMode 拒绝。本地政策以 int64 乘除、向零截断并检查 signed32 范围，任何轴溢出严格或兼容拒绝且两轴/其他状态均不提交。真实 wire、独立变换与有限 SVG 缩放映射/恢复通过；该舍入/溢出是本地实现政策，未完成完整规范语义/测试审计。"
     },
     {
       "id": "MS-EMF:record:32",
@@ -1050,21 +1173,35 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_state.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go",
+        "state_records_transforms_test.go",
+        "state_render_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields",
+        "TestStateRecordsScaleZeroFactorPriority",
+        "TestStateRecordsScaleInvalidInternalMapMode",
+        "TestStateRecordsScaleFixedModesAreNoOps",
+        "TestStateRecordsScaleTargetsAndTruncation",
+        "TestStateRecordsScaleOverflowIsAtomic",
+        "TestStateRecordsRenderSVGViewportScaleSaveRestore"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "缩放窗口范围：24 字节固定记录，负载四个有符号 int32 (xNum,xDenom,yNum,yDenom)，仅操作 windowExt。任一因子为 0 首先拒绝（优先于 mapMode 检查）；合法 MM_TEXT..MM_TWIPS(0..6) 为本地 no-op，仅 MM_ISOTROPIC/MM_ANISOTROPIC 计算，内部其他 mapMode 拒绝。本地政策以 int64 乘除、向零截断并检查 signed32 范围，任何轴溢出严格或兼容拒绝且两轴/其他状态均不提交。真实 wire、独立变换与有限 SVG 缩放映射/恢复通过；该舍入/溢出是本地实现政策，未完成完整规范语义/测试审计。"
     },
     {
       "id": "MS-EMF:record:33",
@@ -1091,7 +1228,9 @@
         "core_test.go",
         "clip_records_test.go",
         "dc_test.go",
-        "records_play2_test.go"
+        "records_play2_test.go",
+        "palette_records_test.go",
+        "state_records_snapshot_test.go"
       ],
       "testNames": [
         "TestRecordNames",
@@ -1099,9 +1238,11 @@
         "TestClipRecordsSaveRestoreValidation",
         "TestClipRecordsFullStream",
         "TestDCCloneSaveRestore",
-        "TestPlayRecordClipAndState"
+        "TestPlayRecordClipAndState",
+        "TestPlayRecordPaletteSaveRestoreLifecycle",
+        "TestStateRecordsSaveRestoreNestedStack"
       ],
-      "notes": "本地实现登记：记录须恰为 8 字节头、无参数；回放通过 dc.saveDC() 把独立快照压入 DC 栈。clone 复制对象表 map，深拷贝裁剪与元区域、路径点及文本间距切片，并保存当前 struct 中已实现的画笔/画刷选择、变换、对象句柄计数等 DC 状态。定向测试覆盖连续保存的栈深度、保存后修改世界变换/窗口范围/对象/path/textDx 不污染旧快照、裁剪/元区域不共享指针、恢复后对象表及新分配存储隔离，以及畸形长度/额外字节在严格和兼容模式的诊断与零状态修改、不绘制；真实全流测试覆盖 SAVEDC 与后续偏移和 RESTOREDC 的交互。该状态模型不完全等价于规范中所有 DC 槽位，未宣称每个字段或规范逐句已经审计。本轮新增的完整裁剪流种子参与 FuzzIsEMFAndValidate 的 25s、parallel=1 有界运行（该 target 实际 307269 次执行，PASS），新增 1 条单记录体种子参与 FuzzRecordStream 的 25s、parallel=1 有界运行（该 target 实际 80982 次执行，PASS）；未观察到 crash/hang，仅为健壮性证据，非完整语义审计或长期/全矩阵 fuzz。结构、语义、测试状态保守保持“未审计”。"
+      "notes": "本地实现登记：记录须恰为 8 字节头、无参数；回放通过 dc.saveDC() 把独立快照压入 DC 栈。clone 复制对象表 map，深拷贝裁剪与元区域、路径点及文本间距切片，并保存当前 struct 中已实现的画笔/画刷选择、变换、对象句柄计数等 DC 状态。定向测试覆盖连续保存的栈深度、保存后修改世界变换/窗口范围/对象/path/textDx 不污染旧快照、裁剪/元区域不共享指针、恢复后对象表及新分配存储隔离，以及畸形长度/额外字节在严格和兼容模式的诊断与零状态修改、不绘制；真实全流测试覆盖 SAVEDC 与后续偏移和 RESTOREDC 的交互。该状态模型不完全等价于规范中所有 DC 槽位，未宣称每个字段或规范逐句已经审计。本轮新增的完整裁剪流种子参与 FuzzIsEMFAndValidate 的 25s、parallel=1 有界运行（该 target 实际 307269 次执行，PASS），新增 1 条单记录体种子参与 FuzzRecordStream 的 25s、parallel=1 有界运行（该 target 实际 80982 次执行，PASS）；未观察到 crash/hang，仅为健壮性证据，非完整语义审计或长期/全矩阵 fuzz。结构、语义、测试状态保守保持“未审计”。 追加有限内部对象图证据：TestPlayRecordPaletteSaveRestoreLifecycle 用真实 wire 验证 SAVE 后 live 修改/扩容/删除选中不污染独立克隆，RESTORE(-1) 命中嵌套较新/较旧快照并恢复调色板对象/entries/选中指针、默认调色板本地替代与对象表计数；TestStateRecordsSaveRestoreNestedStack 按独立克隆契约改为深拷贝值 oracle，并显式断言失败前后原始 live 选中指针、对象 map/值及栈结构不变。两者不推广到设备调色板映射、视觉渲染、完整 GDI 状态或全部记录；继承有界 fuzz 与三状态未审计保持。"
     },
     {
       "id": "MS-EMF:record:34",
@@ -1128,7 +1269,9 @@
         "core_test.go",
         "clip_records_test.go",
         "dc_test.go",
-        "records_play2_test.go"
+        "records_play2_test.go",
+        "palette_records_test.go",
+        "state_records_snapshot_test.go"
       ],
       "testNames": [
         "TestRecordNames",
@@ -1136,9 +1279,11 @@
         "TestClipRecordsSaveRestoreValidation",
         "TestClipRecordsFullStream",
         "TestDCCloneSaveRestore",
-        "TestPlayRecordClipAndState"
+        "TestPlayRecordClipAndState",
+        "TestPlayRecordPaletteSaveRestoreLifecycle",
+        "TestStateRecordsSaveRestoreNestedStack"
       ],
-      "notes": "本地记录层实现登记：须恰为含 12 字节头的有符号 SavedDC 选择器；接受有效负相对选择器（-1 为最近快照），拒绝 0、正值、MinInt32、无状态或越界。恢复以深拷贝快照替换当前 DC 的裁剪/元区域、对象表、选中对象、路径、文本间距及已保存的其他 DC 状态，并丢弃目标位置及其后的栈项；失败不修改栈或 DC。定向测试覆盖嵌套相对恢复、裁剪/meta 非别名及深拷贝、对象表与路径切片隔离、变换/范围/画笔恢复、合法 -1、非正/极小/越界选择器、截断/额外字节/对齐、严格报错与兼容诊断且零状态副作用、不绘制，以及整段流中语义错误的记录索引/偏移；已有旧测试覆盖 SAVEDC/RESTOREDC 对背景色与基本裁剪的回放。非负绝对索引只在其他测试直接调用 DC helper 时出现，记录层不接受；不据此宣称规范全部索引/边界语义或所有 DC 槽位已审计。本轮新增的完整裁剪流种子参与 FuzzIsEMFAndValidate 的 25s、parallel=1 有界运行（该 target 实际 307269 次执行，PASS），新增 1 条单记录体种子参与 FuzzRecordStream 的 25s、parallel=1 有界运行（该 target 实际 80982 次执行，PASS）；未观察到 crash/hang，仅为健壮性证据，非完整语义审计或长期/全矩阵 fuzz。结构、语义、测试状态保守保持“未审计”。"
+      "notes": "本地记录层实现登记：须恰为含 12 字节头的有符号 SavedDC 选择器；接受有效负相对选择器（-1 为最近快照），拒绝 0、正值、MinInt32、无状态或越界。恢复以深拷贝快照替换当前 DC 的裁剪/元区域、对象表、选中对象、路径、文本间距及已保存的其他 DC 状态，并丢弃目标位置及其后的栈项；失败不修改栈或 DC。定向测试覆盖嵌套相对恢复、裁剪/meta 非别名及深拷贝、对象表与路径切片隔离、变换/范围/画笔恢复、合法 -1、非正/极小/越界选择器、截断/额外字节/对齐、严格报错与兼容诊断且零状态副作用、不绘制，以及整段流中语义错误的记录索引/偏移；已有旧测试覆盖 SAVEDC/RESTOREDC 对背景色与基本裁剪的回放。非负绝对索引只在其他测试直接调用 DC helper 时出现，记录层不接受；不据此宣称规范全部索引/边界语义或所有 DC 槽位已审计。本轮新增的完整裁剪流种子参与 FuzzIsEMFAndValidate 的 25s、parallel=1 有界运行（该 target 实际 307269 次执行，PASS），新增 1 条单记录体种子参与 FuzzRecordStream 的 25s、parallel=1 有界运行（该 target 实际 80982 次执行，PASS）；未观察到 crash/hang，仅为健壮性证据，非完整语义审计或长期/全矩阵 fuzz。结构、语义、测试状态保守保持“未审计”。 追加有限内部对象图证据：TestPlayRecordPaletteSaveRestoreLifecycle 用真实 wire 验证 SAVE 后 live 修改/扩容/删除选中不污染独立克隆，RESTORE(-1) 命中嵌套较新/较旧快照并恢复调色板对象/entries/选中指针、默认调色板本地替代与对象表计数；TestStateRecordsSaveRestoreNestedStack 按独立克隆契约改为深拷贝值 oracle，并显式断言失败前后原始 live 选中指针、对象 map/值及栈结构不变。两者不推广到设备调色板映射、视觉渲染、完整 GDI 状态或全部记录；继承有界 fuzz 与三状态未审计保持。"
     },
     {
       "id": "MS-EMF:record:35",
@@ -1151,21 +1296,33 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_state.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go",
+        "state_records_transforms_test.go",
+        "state_render_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields",
+        "TestStateRecordsWorldAssignmentPreservesFloatBits",
+        "TestStateRecordsSaveRestorePreservesSpecialBits",
+        "TestStateRecordsRenderSVGWorldOrder",
+        "TestStateRecordsRenderRasterMappingSaveRestore"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "世界变换赋值：32 字节 XForm 六个 float32 按存储顺序 M11,M12,M21,M22,Dx,Dy 小端解码，SETWORLDTRANSFORM 逐 raw bits 保存并启用 hasWorld，工具矩阵特殊值（正负零、次正规、正负无穷、quiet/signalling NaN 等）逐系数覆盖，SAVE/RESTORE 后六系数位型与 hasWorld 精确保持。有限矩阵经独立仿射 oracle、真实 SVG/Raster 手算像素回归，toDevice 以 float64 读取世界矩阵再映射。保存位型不等于任意非有限矩阵可安全渲染；舍入/GDI parity 未全审计，语义/测试未审计。"
     },
     {
       "id": "MS-EMF:record:36",
@@ -1178,21 +1335,34 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_state.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go",
+        "state_records_transforms_test.go",
+        "state_render_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields",
+        "TestStateRecordsModifyWorldAffine",
+        "TestStateRecordsModifyWorldIdentityIgnoresPayload",
+        "TestStateRecordsSaveRestorePreservesSpecialBits",
+        "TestStateRecordsRenderSVGWorldOrder",
+        "TestStateRecordsRenderRasterMappingSaveRestore"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "组合世界变换：36 字节记录，负载六 float32 XForm 加尾部 u32 模式，仅允许 IDENTITY(1)/LEFT(2)/RIGHT(3)/SET(4)，非法值不提交。IDENTITY 完全忽略 float payload 并用规范 identity bits 且 hasWorld=false；LEFT/RIGHT 首次无 world 直接采用输入，之后 LEFT 存储 incoming×current（点先输入后当前）、RIGHT 存储 current×incoming（点先当前后输入），以非对角矩阵、独立 row-vector/GDI 坐标 oracle 和真实 SVG 回归核对；SET 等同赋值并保 raw bits。全字段快照、特殊位恢复与有限 Raster 映射通过；任意非有限矩阵渲染、乘法舍入及完整规范语义/测试审计未完成。"
     },
     {
       "id": "MS-EMF:record:37",
@@ -1202,7 +1372,7 @@
       "constant": "EMR_SELECTOBJECT",
       "name": "EMR_SELECTOBJECT",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.8.5",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
       "structureStatus": "未审计",
@@ -1211,15 +1381,21 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "dc.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "dc_test.go",
+        "state_records_snapshot_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestDCObjectLifecycle",
+        "TestSelectObjectVariants",
+        "TestStateRecordsSaveRestoreObjectTable"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "仅部分 DC helper：有限对象族/stock 选择进入对应字段；真实 wire 对象表 SAVE/RESTORE 恢复表、选择及 nextHandle。wire dispatch 仍 len>=12 宽松调用且忽略 bool，未严格审计 framing、非法句柄/类型/失败原子性或完整图形消费者；不标记录级完成，三状态保守未审计。"
     },
     {
       "id": "MS-EMF:record:38",
@@ -1283,7 +1459,7 @@
       "constant": "EMR_DELETEOBJECT",
       "name": "EMR_DELETEOBJECT",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.8.3",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
       "structureStatus": "未审计",
@@ -1292,15 +1468,23 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "dc.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "dc_test.go",
+        "palette_records_test.go",
+        "state_records_snapshot_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestDCObjectLifecycle",
+        "TestDCCloneDeleteSelectedAndAliases",
+        "TestPlayRecordPaletteSaveRestoreLifecycle",
+        "TestStateRecordsSaveRestoreObjectTable"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "仅部分内部 helper：删除选中 brush 恢复白刷、pen 恢复黑实笔为本地默认，font/palette/colorSpace 清空选择；重复/未知删除返回 false。别名与选中对象共享实例时按指针身份解除选择，属有限模型，不等同完整 GDI 句柄级寿命。真实 wire 删除选中 palette 后不改变已保存快照且 RESTORE 恢复；记录层仍 len>=12 宽松并忽略 bool，未完整审计 framing/句柄/对象族，三状态保守未审计。"
     },
     {
       "id": "MS-EMF:record:41",
@@ -1555,7 +1739,7 @@
       "constant": "EMR_SELECTPALETTE",
       "name": "EMR_SELECTPALETTE",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.8.6",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
       "structureStatus": "未审计",
@@ -1564,15 +1748,23 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "dc.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "palette_records_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStockDefaultPaletteLocalSubstitute",
+        "TestPlayRecordPaletteFraming",
+        "TestPlayRecordPaletteWireOperations",
+        "TestPlayRecordPaletteSaveRestoreLifecycle",
+        "TestDCCloneDeleteSelectedAndAliases",
+        "TestDCCloneObjectGraphIsolation"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "有限内部选择：SELECTPALETTE 校验固定负载/声明 Size=12，拒绝非法对齐或截断；ihPal 非零且为表内调色板或 DEFAULT_PALETTE，其他 stock 或非 palette 类型拒绝；严格/兼容失败在提交前处理。仅保存 dc.palette，没有设备调色板映射或绘制消费者读取 entries。DEFAULT_PALETTE 是每次新分配的本地 256 项 3/3/2 位截断整数色立方（A=255），不是 Windows/GDI 设备默认调色板。真实 wire SET/RESIZE/删除选中/SAVE/RESTORE 验证选择和独立克隆；三状态保守未审计，不宣称完整规范/GDI。"
     },
     {
       "id": "MS-EMF:record:49",
@@ -1582,7 +1774,7 @@
       "constant": "EMR_CREATEPALETTE",
       "name": "EMR_CREATEPALETTE",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.7.6",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
       "structureStatus": "未审计",
@@ -1591,15 +1783,25 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "dc.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "palette_records_test.go",
+        "state_records_snapshot_test.go",
+        "records_play2_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestPlayRecordPaletteWireOperations",
+        "TestPlayRecordPaletteFraming",
+        "TestPlayRecordPaletteSaveRestoreLifecycle",
+        "TestPlayRecordObjectLimits",
+        "TestDCCloneObjectGraphIsolation",
+        "TestStateRecordsSaveRestoreObjectTable"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "有限本地对象状态：固定部分至少 16 字节，校验对齐/声明 Size 与容量、Version=0x0300、非零 NumberOfEntries，Reserved 忽略且后续按 B/G/R 解码为 A=255 RGBA；Count 限解码数。对象容量满严格资源错误、兼容保留原状态。真实 wire SAVE 后修改/扩容/删除不污染独立快照，RESTORE 恢复对象及 entries；未实现设备调色板实例化/索引映射/视觉输出，三状态保守未审计。"
     },
     {
       "id": "MS-EMF:record:50",
@@ -1609,7 +1811,7 @@
       "constant": "EMR_SETPALETTEENTRIES",
       "name": "EMR_SETPALETTEENTRIES",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.8.8",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
       "structureStatus": "未审计",
@@ -1618,15 +1820,25 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "dc.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "palette_records_test.go",
+        "records_play2_test.go",
+        "state_records_snapshot_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestPlaySetPaletteEntries",
+        "TestPlayRecordPaletteWireOperations",
+        "TestPlayRecordPaletteFraming",
+        "TestPlayRecordPaletteSaveRestoreLifecycle",
+        "TestDCCloneObjectGraphIsolation",
+        "TestStateRecordsSaveRestoreObjectTable"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "有限内部修改：固定头 20 字节，完整验证边界/对齐/目标 palette 类型/Start 与 Count/容量后按 wire B/G/R 解码（A=255）更新目标，严格畸形原子拒绝且兼容诊断不部分写。Count=0 不改不增长、越界有界增长补 opaque white 及最大范围属本地政策，非规范指定填充色或设备映射。真实 wire SAVE 后 SET、删除选中、RESTORE 验证克隆/值/选择恢复；无 REALIZE、索引输出或颜色消费者，三状态保守未审计。"
     },
     {
       "id": "MS-EMF:record:51",
@@ -1636,7 +1848,7 @@
       "constant": "EMR_RESIZEPALETTE",
       "name": "EMR_RESIZEPALETTE",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.8.4",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
       "structureStatus": "未审计",
@@ -1645,15 +1857,25 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "dc.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "palette_records_test.go",
+        "records_play2_test.go",
+        "state_records_snapshot_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestPlayResizePalette",
+        "TestPlayRecordPaletteWireOperations",
+        "TestPlayRecordPaletteFraming",
+        "TestPlayRecordPaletteSaveRestoreLifecycle",
+        "TestDCCloneObjectGraphIsolation",
+        "TestStateRecordsSaveRestoreObjectTable"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "有限内部大小修改：恰 16 字节记录，目标须为表内 palette，n 范围 (0,0x400]；先完整验证后改。缩小保留前缀、扩大补 opaque white 是本地政策，规范未指定填充色。真实 wire SAVE、扩容及嵌套 RESTORE 恢复旧长度与值并隔离 live 修改；不序列化供绘制的 LogPalette、无设备映射或渲染，三状态保守未审计。"
     },
     {
       "id": "MS-EMF:record:52",
@@ -1663,7 +1885,7 @@
       "constant": "EMR_REALIZEPALETTE",
       "name": "EMR_REALIZEPALETTE",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.11",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
       "structureStatus": "未审计",
@@ -1675,12 +1897,17 @@
         "records_play.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "records_play_test.go",
+        "records_play2_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestPlayRecordParams",
+        "TestPlayRecordNoOps",
+        "TestPlayRecordObjectLimits"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "未实现：仅最小长度/截断处理，无逻辑调色板到系统设备的映射、完整结构语义或绘制消费者。12 字节历史烟雾占位不是规范 conformance no-op，不登记任何完成态；三状态保守未审计。"
     },
     {
       "id": "MS-EMF:record:53",
@@ -1837,7 +2064,8 @@
         "records.go",
         "names.go",
         "records_play.go",
-        "dc.go"
+        "dc.go",
+        "records_play_state.go"
       ],
       "testFiles": [
         "arc_playback_test.go",
@@ -1845,14 +2073,20 @@
         "arc_render_test.go",
         "records_play_test.go",
         "raster_test.go",
-        "render_backend_test.go"
+        "render_backend_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go"
       ],
       "testNames": [
         "TestSetArcDirectionCompatDiagnostics",
         "TestSetArcDirectionDefaultsAndValidation",
-        "TestSetArcDirectionStream"
+        "TestSetArcDirectionStream",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields",
+        "TestStateRecordsHardEnumsAndColors"
       ],
-      "notes": "结构：严格模式校验最小 12 字节且方向值仅允许 AD_COUNTERCLOCKWISE(1)/AD_CLOCKWISE(2)；兼容模式对非法值与截断生成诊断且不改变 DC 方向。已实现并测试：默认方向、合法切换、SaveDC/RestoreDC 复制恢复，以及 ARC/ARCTO/CHORD/PIE 的采样方向。语义/测试未标完成：仍未将 arcDir 接入 ELLIPSE/RECTANGLE/ROUNDRECT 的采样/填充边界，GraphicsMode 弧 MUST 及其他方向相关记录（ERASE 等）尚未逐条审计。"
+      "notes": "结构：严格模式校验最小 12 字节且方向值仅允许 AD_COUNTERCLOCKWISE(1)/AD_CLOCKWISE(2)；兼容模式对非法值与截断生成诊断且不改变 DC 方向。已实现并测试：默认方向、合法切换、SaveDC/RestoreDC 复制恢复，以及 ARC/ARCTO/CHORD/PIE 的采样方向。语义/测试未标完成：仍未将 arcDir 接入 ELLIPSE/RECTANGLE/ROUNDRECT 的采样/填充边界，GraphicsMode 弧 MUST 及其他方向相关记录（ERASE 等）尚未逐条审计。 本次扩证：纳入统一固定宽度状态派发，按声明 Size 做对齐/最小宽度/截断校验；非法方向与畸形 framing 在严格模式定位拒绝、兼容模式定位诊断且不提交，合法 1/2 真实 wire、软字段位保真及全字段快照恢复有回归。仍保留上述 arcDir 未接入 ELLIPSE/RECTANGLE/ROUNDRECT 及 GraphicsMode/其他方向记录的缺口，语义/测试未审计。"
     },
     {
       "id": "MS-EMF:record:58",
@@ -1865,21 +2099,31 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_state.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go",
+        "state_render_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields",
+        "TestStateRecordsSoftValues",
+        "TestStateRecordsSaveRestorePreservesSpecialBits",
+        "TestStateRecordsRenderSVGStyleSaveRestore"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "Miter limit：12 字节 u32 经 float32 位型转 float64 保存，软值覆盖正负零、次正规、正负无穷、有限极值、quiet/signalling NaN，未设有限/正值范围拒绝；真实 wire、SAVE/RESTORE 后 float64 位型及全字段快照保真。真实 SVG 有限正值 2.5/4.5 描边属性与恢复通过；既有消费者仅在 miterLimit>0 时下发（默认 10 可省略），非正值/NaN 等不保证完整绘制输出。存储位型保真不等于所有值有效渲染，语义/测试未审计。"
     },
     {
       "id": "MS-EMF:record:59",
@@ -3171,21 +3415,28 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_state.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields",
+        "TestStateRecordsHardEnumsAndColors"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "ICM 模式：12 字节 u32，严格仅接受 1..4，其中 4 为 ICM_DONE_OUTSIDEDC 而非 ICM_CMYK；逐合法值真实 wire 保存，非法值严格拒绝且不提交全部 DC、兼容模式定位诊断且不改变状态，全字段快照恢复。统一 fixed framing 原子拒绝/兼容诊断。当前仅有状态保存/恢复，无 ICM 色彩管理/profile 消费者；语义/测试未审计，不宣称颜色管理支持。"
     },
     {
       "id": "MS-EMF:record:99",
@@ -3195,7 +3446,7 @@
       "constant": "EMR_CREATECOLORSPACE",
       "name": "EMR_CREATECOLORSPACE",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.7.2",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
       "structureStatus": "未审计",
@@ -3204,15 +3455,26 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "dc.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "records_play_test.go",
+        "records_play2_test.go",
+        "palette_records_test.go",
+        "dc_test.go",
+        "state_records_snapshot_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestPlayRecordObjectLimits",
+        "TestPlayRecordParams",
+        "TestPlayRecordNoOps",
+        "TestDCCloneObjectGraphIsolation",
+        "TestStateRecordsSaveRestoreObjectTable"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "有限占位身份：仅 len>=20 宽松分支登记 kind=EMR_CREATECOLORSPACE、data 为空的 colorSpaceObj，不解析 LogColorSpace/ASCII profile 名称/ICC Data，无 WCS/ICM 消费者，未完成严格结构或容量失败策略审计。内部 data 深克隆/对象表测试仅证明空 data 字段隔离，不是 profile 支持，三状态保守未审计。"
     },
     {
       "id": "MS-EMF:record:100",
@@ -3222,7 +3484,7 @@
       "constant": "EMR_SETCOLORSPACE",
       "name": "EMR_SETCOLORSPACE",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.8.7",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
       "structureStatus": "未审计",
@@ -3231,15 +3493,22 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "dc.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "records_play_test.go",
+        "records_play2_test.go",
+        "state_records_snapshot_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestPlayRecordParams",
+        "TestPlayRecordNoOps",
+        "TestStateRecordsSaveRestoreObjectTable"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "有限内部选择：仅 len>=12 宽松调用 selectObject 更新 dc.colorSpace 并忽略失败返回；未严格审计完整 framing、非法类型或颜色设置语义，无色彩变换/profile/渲染消费者。wire 对象表 SAVE/RESTORE 仅验证本地选择字段恢复，三状态保守未审计。"
     },
     {
       "id": "MS-EMF:record:101",
@@ -3249,7 +3518,7 @@
       "constant": "EMR_DELETECOLORSPACE",
       "name": "EMR_DELETECOLORSPACE",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.8.2",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
       "structureStatus": "未审计",
@@ -3258,15 +3527,26 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "dc.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "records_play_test.go",
+        "records_play2_test.go",
+        "dc_test.go",
+        "palette_records_test.go",
+        "state_records_snapshot_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestPlayRecordObjectLimits",
+        "TestPlayRecordNoOps",
+        "TestDCObjectLifecycle",
+        "TestStateRecordsSaveRestoreObjectTable",
+        "TestDCCloneObjectGraphIsolation"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "有限内部 helper：记录层仅 len>=12 宽松删除并忽略 bool，保留空 data 占位对象；删除选中 colorSpace 清空选择是本地行为，未证明规范完整默认颜色空间生命周期、失败原子性或真实 wire 色彩空间删除/RESTORE。内部对象表测试不等同 ICC 生命周期，三状态保守未审计。"
     },
     {
       "id": "MS-EMF:record:102",
@@ -3492,7 +3772,7 @@
       "constant": "EMR_COLORCORRECTPALETTE",
       "name": "EMR_COLORCORRECTPALETTE",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.8.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
       "structureStatus": "未审计",
@@ -3504,12 +3784,16 @@
         "records_play.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "records_play_test.go",
+        "records_play2_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestPlayRecordNoOps",
+        "TestPlayRecordParams"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "未实现：dispatch 无条件占位 no-op，未校验规范固定 24 字节结构/Size 0x18、ihPalette/nFirstEntry/nPalEntries/nReserved、范围或 WCS 校正，也没有真正合法校正记录测试。只为历史宽松烟雾占位；不登记规范 no-op 或任何完成态，三状态保守未审计。"
     },
     {
       "id": "MS-EMF:record:112",
@@ -3603,21 +3887,28 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_state.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields",
+        "TestStateRecordsSoftValues"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "布局：12 字节 u32 的 layout 原样保存/恢复，不硬掩码；真实 wire 软值覆盖含高位及全 1，统一 framing 的非法声明 Size 原子拒绝/兼容诊断，全字段快照保真。当前仅有状态保存/恢复，布局方向、左右镜像或文本重排未接入渲染消费者；语义/测试未审计，不宣称布局镜像支持。"
     },
     {
       "id": "MS-EMF:record:116",
@@ -3711,21 +4002,28 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_state.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "state_records_test.go",
+        "state_records_snapshot_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestStateRecordsWireRoundTrip",
+        "TestStateRecordsRejectFraming",
+        "TestStateRecordsSaveRestoreAllFields",
+        "TestStateRecordsSoftValues"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "文本对齐间距：固定记录负载为两个有符号 int32 textBreakExtra、textJustification，原样保存负值及 int32 极值，真实 wire 与全字段快照恢复保真。统一 framing 对截断/非对齐/过短声明 Size 原子拒绝，兼容模式定位诊断且不提交。当前仅有状态保存/恢复与快照，无文本间距/断行布局消费者；语义/测试未审计，不宣称两端对齐或字距已实现。"
     },
     {
       "id": "MS-EMF:record:121",
@@ -3762,7 +4060,7 @@
       "constant": "EMR_CREATECOLORSPACEW",
       "name": "EMR_CREATECOLORSPACEW",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.7.3",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
       "structureStatus": "未审计",
@@ -3774,12 +4072,18 @@
         "records_play.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "records_play_test.go",
+        "records_play2_test.go",
+        "palette_records_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestPlayRecordObjectLimits",
+        "TestPlayRecordParams",
+        "TestPlayRecordNoOps"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "有限占位身份：与 ANSI 共用 len>=20 宽松创建 kind=EMR_CREATECOLORSPACEW、data 为空的对象，不解析 LogColorSpaceW/lcs、Unicode profile 名、dwFlags（含 Data 标志位）或 cbData/Data；无色彩管理消费者。内部对象克隆不证明解析完成，三状态保守未审计。"
     },
     {
       "id": "MS-EMFPLUS:objectType:0",

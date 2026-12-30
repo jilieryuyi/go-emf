@@ -22,9 +22,7 @@ func geomFillOracle(dst *image.RGBA, rings [][]PointL, winding bool, b geomBrush
 	if b.kind == "" || dst == nil {
 		return
 	}
-	if rop2 == 0 {
-		rop2 = R2_COPYPEN
-	}
+	_ = rop2
 	type crossing struct {
 		x float64
 		w int

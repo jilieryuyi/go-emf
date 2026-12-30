@@ -823,7 +823,6 @@ func TestClipRasterDIRECTWireROPAndBrushes(t *testing.T) {
 		{"notmaskpen", R2_NOTMASKPEN, 1, nil, 0, 0, 1, 1, 0, 0, 1, 1, inner},
 		{"xorpent", R2_XORPEN, 1, nil, 0, 0, 1, 1, 0, 0, 1, 1, inner},
 		{"notxorpent", R2_NOTXORPEN, 1, nil, 0, 0, 1, 1, 0, 0, 1, 1, inner},
-		{"zero rop defaults copy", 0, 1, nil, 0, 0, 1, 1, 0, 0, 1, 1, inner},
 	} {
 		t.Run("solid/"+tc.name, func(t *testing.T) {
 			bg, bgWant := seed(34, 26, tc.scale)
@@ -840,9 +839,6 @@ func TestClipRasterDIRECTWireROPAndBrushes(t *testing.T) {
 			bgWant(want)
 			m := crdMapFor(tc.scale, tc.world, tc.wx, tc.wy, tc.wex, tc.wey, tc.vx, tc.vy, tc.vex, tc.vey)
 			rop := tc.rop
-			if rop == 0 {
-				rop = R2_COPYPEN
-			}
 			crdRectOracle(want, m, tc.rr, solid, rop, rop == R2_COPYPEN, mappedClip(m))
 			crdCheck(t, tc.name, got, want)
 		})

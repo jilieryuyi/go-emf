@@ -1004,7 +1004,8 @@ func TestValidateAndInspectHeaderErrors(t *testing.T) {
 }
 
 func TestModifyWorldTransformModes(t *testing.T) {
-	run := func(mode uint32, pre ...[]byte) *deviceContext {		xf := bCat(bF32(2), bF32(0), bF32(0), bF32(3), bF32(5), bF32(7))
+	run := func(mode uint32, pre ...[]byte) *deviceContext {
+		xf := bCat(bF32(2), bF32(0), bF32(0), bF32(3), bF32(5), bF32(7))
 		recs := append([][]byte{}, pre...)
 		recs = append(recs, emfRec(EMR_MODIFYWORLDTRANSFORM, bCat(xf, bU32(mode))))
 		data := buildEMF(recs...)
@@ -1030,21 +1031,77 @@ func TestModifyWorldTransformModes(t *testing.T) {
 	if dc := run(3); !dc.hasWorld || dc.world.M11 != 2 || dc.world.M22 != 3 || dc.world.Dx != 5 || dc.world.Dy != 7 {
 		t.Fatalf("right seed = %#v", dc.world)
 	}
-	// Right multiply with an existing transform.
+	// LEFTMULTIPLY and RIGHTMULTIPLY with an existing transform. The expected
+	// offsets were measured with Windows GDI for this specified XForm;
+	// non-diagonal golden cases live in TestStateRecordsModifyWorldAffine.
 	setWorld := emfRec(EMR_SETWORLDTRANSFORM, bCat(bF32(1), bF32(0), bF32(0), bF32(1), bF32(10), bF32(20)))
-	if dc := run(3, setWorld); !dc.hasWorld || dc.world.M11 != 2 || dc.world.Dx != 15 || dc.world.Dy != 27 {
-		t.Fatalf("right existing = %#v", dc.world)
-	}
-	// Left multiply with an existing transform.
-	if dc := run(2, setWorld); dc.world.M11 != 2 || dc.world.Dx != 25 || dc.world.Dy != 67 {
+	if dc := run(2, setWorld); dc.world.M11 != 2 || dc.world.Dx != 15 || dc.world.Dy != 27 {
 		t.Fatalf("left existing = %#v", dc.world)
 	}
-	// MWT_SET and unknown modes assign directly.
+	if dc := run(3, setWorld); !dc.hasWorld || dc.world.M11 != 2 || dc.world.Dx != 25 || dc.world.Dy != 67 {
+		t.Fatalf("right existing = %#v", dc.world)
+	}
+	// MWT_SET assigns directly.
 	if dc := run(4); dc.world.M11 != 2 || dc.world.Dx != 5 {
 		t.Fatalf("set = %#v", dc.world)
 	}
-	if dc := run(99); dc.world.M11 != 2 || dc.world.Dx != 5 {
-		t.Fatalf("default = %#v", dc.world)
+	// Undefined modes are neither SET nor identity; see
+	// TestModifyWorldTransformInvalidMode for strict and compat behavior.
+}
+
+func TestModifyWorldTransformInvalidMode(t *testing.T) {
+	for _, mode := range []uint32{0, 5, 99, math.MaxUint32} {
+		rec := emfRec(EMR_MODIFYWORLDTRANSFORM, bCat(bCat(bF32(2), bF32(0), bF32(0), bF32(3), bF32(5), bF32(7)), bU32(mode)))
+		data := buildEMF(rec)
+		// Well-sized bodies are structurally parseable regardless of enum.
+		if _, err := Parse(data, nil); err != nil {
+			t.Fatalf("structural Parse mode %d: %v", mode, err)
+		}
+		e, err := Parse(data, &recDevice{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		prior := XForm{M11: 4, M12: 1, M21: 2, M22: 5, Dx: 11, Dy: 13}
+		e.dc.world = prior
+		e.dc.hasWorld = true
+		e.idx, e.off = 7, 111
+		err = e.playRecord(EMR_MODIFYWORLDTRANSFORM, rec)
+		if !errors.Is(err, ErrInvalidEMF) || len(e.Diagnostics()) != 0 {
+			t.Fatalf("strict mode %d err=%v diagnostics=%+v", mode, err, e.Diagnostics())
+		}
+		var pe *ParseError
+		if !errors.As(err, &pe) || pe.Kind != ErrInvalidEMF || pe.RecordType != EMR_MODIFYWORLDTRANSFORM || pe.RecordIndex != 7 || pe.Offset != 111 {
+			t.Fatalf("mode %d error location=%+v err=%v", mode, pe, err)
+		}
+		if !e.dc.hasWorld || e.dc.world != prior {
+			t.Fatalf("strict mode %d changed existing world=%+v has=%v", mode, e.dc.world, e.dc.hasWorld)
+		}
+		// Strict Play on a fresh context rejects rather than applying the mode.
+		fresh, err := Parse(data, &recDevice{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := fresh.Play(); !errors.Is(err, ErrInvalidEMF) {
+			t.Fatalf("fresh strict mode %d err=%v", mode, err)
+		}
+		if fresh.dc.hasWorld || fresh.dc.world != (XForm{}) {
+			t.Fatalf("fresh strict mode %d committed world=%+v has=%v", mode, fresh.dc.world, fresh.dc.hasWorld)
+		}
+
+		compat, err := ParseWithOptions(data, &recDevice{}, ParseOptions{UnsupportedPolicy: UnsupportedIgnored})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := compat.Play(); err != nil {
+			t.Fatalf("compat mode %d err=%v", mode, err)
+		}
+		if compat.dc.hasWorld || compat.dc.world != (XForm{}) {
+			t.Fatalf("compat mode %d committed world=%+v has=%v", mode, compat.dc.world, compat.dc.hasWorld)
+		}
+		ds := compat.Diagnostics()
+		if len(ds) != 1 || ds[0].RecordType != EMR_MODIFYWORLDTRANSFORM || ds[0].Message == "" || ds[0].Offset <= 0 || ds[0].RecordIndex != 2 {
+			t.Fatalf("compat mode %d diagnostics=%+v", mode, ds)
+		}
 	}
 }
 
@@ -1217,11 +1274,11 @@ func TestDIBPatternBrushDataRanges(t *testing.T) {
 		}
 
 		cases := []struct {
-			name                   string
-			offBmi, cbBmi          uint32
-			offBits, cbBits        uint32
-			payload                []byte
-			want                   string
+			name            string
+			offBmi, cbBmi   uint32
+			offBits, cbBits uint32
+			payload         []byte
+			want            string
 		}{
 			{"headerBeyondRecord", 32, 8, 0, 0, make([]byte, 4), "DIB header range"},
 			{"overlap", 32, 8, 36, 4, make([]byte, 8), "overlaps DIB bits"},
@@ -1271,12 +1328,12 @@ func TestExtCreatePenVariableDataRanges(t *testing.T) {
 	}
 
 	cases := []struct {
-		name                   string
-		numEntries             uint32
-		offBmi, cbBmi          uint32
-		offBits, cbBits        uint32
-		styleEntries, payload  []byte
-		want                   string
+		name                  string
+		numEntries            uint32
+		offBmi, cbBmi         uint32
+		offBits, cbBits       uint32
+		styleEntries, payload []byte
+		want                  string
 	}{
 		{"styleArrayTruncated", 2, 0, 0, 0, 0, bU32(3), nil, "style entries exceed record size"},
 		{"dibOverlapsStyleArray", 1, 52, 4, 0, 0, bU32(3), make([]byte, 8), "DIB header range"},
@@ -1325,4 +1382,3 @@ func TestEMREofValidation(t *testing.T) {
 		t.Fatalf("valid palette EOF: %v", err)
 	}
 }
-
