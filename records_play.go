@@ -18,6 +18,11 @@ func (e *EMF) playRecord(typ uint32, rec []byte) error {
 		return nil
 	case EMR_COMMENT:
 		return e.playComment(rec)
+	case EMR_SETPIXELV, EMR_MOVETOEX, EMR_LINETO, EMR_ELLIPSE, EMR_RECTANGLE,
+		EMR_ROUNDRECT, EMR_FILLPATH, EMR_STROKEANDFILLPATH, EMR_STROKEPATH,
+		EMR_BEGINPATH, EMR_ENDPATH, EMR_CLOSEFIGURE, EMR_FLATTENPATH,
+		EMR_WIDENPATH, EMR_ABORTPATH:
+		return e.playFixedGeomRecord(typ, rec)
 	case EMR_SETMAPMODE, EMR_SETWINDOWEXTEX, EMR_SETWINDOWORGEX,
 		EMR_SETVIEWPORTEXTEX, EMR_SETVIEWPORTORGEX, EMR_SCALEWINDOWEXTEX,
 		EMR_SCALEVIEWPORTEXTEX, EMR_SETBKCOLOR, EMR_SETTEXTCOLOR,
@@ -53,21 +58,8 @@ func (e *EMF) playRecord(typ uint32, rec []byte) error {
 		// Path geometry is not reduced to bounding boxes: arbitrary polygons
 		// cannot be represented by the rectangular region implementation.
 		return e.clipUnsupported(typ, "SELECTCLIPPATH requires non-rectangular path region geometry; not implemented")
-	case EMR_CREATEBRUSHINDIRECT:
-		if len(rec) >= 24 {
-			ih := binary.LittleEndian.Uint32(rec[8:12])
-			if err := e.dc.createObject(ih, &brushObj{brush: LogBrush{
-				Style: binary.LittleEndian.Uint32(rec[12:16]),
-				Color: readColorRef(rec, 16),
-				Hatch: binary.LittleEndian.Uint32(rec[20:24]),
-			}}, lim.MaxObjects); err != nil {
-				return e.limitError(typ, "MaxObjects exceeded")
-			}
-		}
-	case EMR_CREATEPEN:
-		if err := e.playCreatePen(rec, lim.MaxObjects); err != nil {
-			return e.limitError(typ, "MaxObjects exceeded")
-		}
+	case EMR_CREATEBRUSHINDIRECT, EMR_CREATEPEN, EMR_SELECTOBJECT, EMR_DELETEOBJECT:
+		return e.playObjectRecord(typ, rec)
 	case EMR_EXTCREATEPEN:
 		if err := e.playExtCreatePen(rec, lim.MaxObjects); err != nil {
 			if errors.Is(err, ErrResourceLimit) {
@@ -85,89 +77,6 @@ func (e *EMF) playRecord(typ uint32, rec []byte) error {
 		}
 	case EMR_EXTCREATEFONTINDIRECTW:
 		return e.playExtCreateFont(rec, lim)
-	case EMR_SELECTOBJECT:
-		if len(rec) >= 12 {
-			e.dc.selectObject(binary.LittleEndian.Uint32(rec[8:12]))
-		}
-	case EMR_DELETEOBJECT:
-		if len(rec) >= 12 {
-			e.dc.deleteObject(binary.LittleEndian.Uint32(rec[8:12]))
-		}
-	case EMR_MOVETOEX:
-		if len(rec) >= 16 {
-			e.dc.current = readPointL(rec, 8)
-			if e.dc.inPath {
-				e.dc.path.moveTo(e.dc.current)
-			}
-		}
-	case EMR_LINETO:
-		if len(rec) >= 16 {
-			pt := readPointL(rec, 8)
-			if e.dc.inPath {
-				e.dc.path.lineTo(pt)
-			} else {
-				e.dev.strokePolyline([]PointL{e.dc.current, pt})
-			}
-			e.dc.current = pt
-		}
-	case EMR_BEGINPATH:
-		e.dc.inPath = true
-		e.dc.path.reset()
-	case EMR_ENDPATH:
-		e.dc.inPath = false
-	case EMR_ABORTPATH:
-		e.dc.path.reset()
-		e.dc.inPath = false
-	case EMR_CLOSEFIGURE:
-		e.dc.path.closeFigure()
-	case EMR_FLATTENPATH:
-		e.playFlattenPath()
-	case EMR_WIDENPATH:
-		e.playWidenPath()
-	case EMR_FILLPATH:
-		e.dev.fillPath(&e.dc)
-		e.dc.path.reset()
-		e.dc.inPath = false
-	case EMR_STROKEANDFILLPATH:
-		e.dev.fillPath(&e.dc)
-		e.dev.strokePath(&e.dc)
-		e.dc.path.reset()
-		e.dc.inPath = false
-	case EMR_STROKEPATH:
-		e.dev.strokePath(&e.dc)
-		e.dc.path.reset()
-		e.dc.inPath = false
-	case EMR_RECTANGLE:
-		if len(rec) >= 24 {
-			r := readRectL(rec, 8)
-			if e.dc.hasBrush() {
-				e.dev.fillRect(r)
-			}
-			if e.dc.hasPen() {
-				e.dev.strokeRect(r)
-			}
-		}
-	case EMR_ELLIPSE:
-		if len(rec) >= 24 {
-			r := readRectL(rec, 8)
-			if e.dc.hasBrush() {
-				e.dev.fillEllipse(r)
-			}
-			if e.dc.hasPen() {
-				e.dev.strokeEllipse(r)
-			}
-		}
-	case EMR_ROUNDRECT:
-		if len(rec) >= 32 {
-			r := readRectL(rec, 8)
-			c := readSizeL(rec, 24)
-			if e.dc.hasBrush() {
-				e.dev.fillRoundRect(r, c)
-			}
-			if e.dc.hasPen() {
-				e.dev.strokeRoundRect(r, c)
-			}
-		}
 	case EMR_ARC:
 		return e.playArc(rec, arcOpen)
 	case EMR_CHORD:
@@ -211,13 +120,6 @@ func (e *EMF) playRecord(typ uint32, rec []byte) error {
 		e.playPolyTextOut(rec, typ == EMR_POLYTEXTOUTW)
 	case EMR_SMALLTEXTOUT:
 		e.playSmallTextOut(rec)
-	case EMR_SETPIXELV:
-		if len(rec) >= 20 {
-			pt := readPointL(rec, 8)
-			col := readColorRef(rec, 16)
-			x, y := e.dc.toDevicePoint(pt)
-			e.dev.drawPixel(x, y, col)
-		}
 	case EMR_EXTFLOODFILL:
 		return e.playExtFloodFill(rec)
 	case EMR_FILLRGN, EMR_FRAMERGN, EMR_INVERTRGN, EMR_PAINTRGN:
@@ -230,16 +132,8 @@ func (e *EMF) playRecord(typ uint32, rec []byte) error {
 		return e.playSetPaletteEntries(rec)
 	case EMR_RESIZEPALETTE:
 		return e.playResizePalette(rec)
-	case EMR_REALIZEPALETTE:
-		// 目前仅做最小长度检查，不执行逻辑调色板到设备调色板的映射。
-		if len(rec) < 8 {
-			if e.opts.Strict {
-				return malformed(ErrTruncated, e.off, e.idx, EMR_REALIZEPALETTE, "REALIZEPALETTE record truncated")
-			}
-			e.addDiagnostic(EMR_REALIZEPALETTE, "REALIZEPALETTE record truncated")
-		}
-	case EMR_COLORCORRECTPALETTE:
-		// 当前仅为占位 no-op；尚未校验固定 16 字节负载或执行 WCS 色彩校正。
+	case EMR_REALIZEPALETTE, EMR_COLORCORRECTPALETTE:
+		return e.playPaletteEffectRecord(typ, rec)
 	case EMR_CREATECOLORSPACE, EMR_CREATECOLORSPACEW:
 		if len(rec) >= 20 {
 			ih := binary.LittleEndian.Uint32(rec[8:12])
@@ -1754,6 +1648,45 @@ const (
 
 // playCreatePalette parses EMR_CREATEPALETTE (MS-EMF §2.3.7.6) and commits the
 // palette only after its LogPalette (Version/NumberOfEntries/entries) is valid.
+// playPaletteEffectRecord validates the fixed wire fields of REALIZEPALETTE
+// (MS-EMF §2.3.11, 8 bytes) and COLORCORRECTPALETTE (§2.3.8.1, 24 bytes)
+// before reporting that their device effects are unimplemented. Neither
+// record modifies the palette or DC. nReserved is undefined and unused.
+func (e *EMF) playPaletteEffectRecord(typ uint32, rec []byte) error {
+	required := 8
+	if typ == EMR_COLORCORRECTPALETTE {
+		required = 24
+	}
+	name := RecordName(typ)
+	fail := func(kind error, msg string) error {
+		if !e.opts.Strict {
+			e.addDiagnostic(typ, msg)
+			return nil
+		}
+		return malformed(kind, e.off, e.idx, typ, msg)
+	}
+	if len(rec) < required {
+		return fail(ErrTruncated, name+" record truncated")
+	}
+	declared := binary.LittleEndian.Uint32(rec[4:8])
+	if declared%4 != 0 {
+		return fail(ErrInvalidEMF, name+" record Size is not 4-byte aligned")
+	}
+	if declared < uint32(required) {
+		return fail(ErrInvalidEMF, name+" record Size is smaller than its fixed fields")
+	}
+	if uint64(declared) > uint64(len(rec)) {
+		return fail(ErrTruncated, name+" record Size exceeds available data")
+	}
+	if int(declared) != required {
+		return fail(ErrInvalidEMF, name+" record has extra declared bytes beyond its fixed fields")
+	}
+	if typ == EMR_REALIZEPALETTE {
+		return e.clipUnsupported(typ, "REALIZEPALETTE device palette mapping is not implemented")
+	}
+	return e.clipUnsupported(typ, "COLORCORRECTPALETTE WCS color correction is not implemented")
+}
+
 func (e *EMF) playCreatePalette(rec []byte, maxObjects int) error {
 	fail := func(kind error, msg string) error {
 		if !e.opts.Strict {

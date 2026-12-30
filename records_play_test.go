@@ -100,14 +100,13 @@ func TestPlayRecordParams(t *testing.T) {
 		t.Fatalf("eof: %v", err)
 	}
 
-	// Other short records retain their legacy best-effort behavior; the
-	// fixed-width DC state and palette record families are rejected strictly
-	// (see TestStateRecordsRejectFraming and TestPlayRecordPaletteFraming).
+	// Other short records retain their legacy best-effort behavior; fixed-width
+	// DC state, palette, object-table, and geometry/pixel/path framing are
+	// rejected strictly (see TestStateRecordsRejectFraming,
+	// TestPlayRecordPaletteFraming, TestObjectTableRecordsFraming and
+	// TestFixedGeomRecordsFraming).
 	short := []byte{0, 0, 0, 0}
 	for _, typ := range []uint32{
-		EMR_CREATEBRUSHINDIRECT, EMR_SELECTOBJECT, EMR_DELETEOBJECT,
-		EMR_MOVETOEX, EMR_LINETO, EMR_RECTANGLE, EMR_ELLIPSE, EMR_ROUNDRECT,
-		EMR_SETPIXELV,
 		EMR_CREATECOLORSPACE, EMR_CREATECOLORSPACEW, EMR_SETCOLORSPACE,
 		EMR_DELETECOLORSPACE,
 	} {
@@ -115,7 +114,22 @@ func TestPlayRecordParams(t *testing.T) {
 			t.Fatalf("short record %s: %v", RecordName(typ), err)
 		}
 	}
-	for _, typ := range []uint32{EMR_CREATEPALETTE, EMR_SELECTPALETTE, EMR_SETPALETTEENTRIES, EMR_RESIZEPALETTE, EMR_REALIZEPALETTE} {
+	for _, typ := range []uint32{EMR_CREATEBRUSHINDIRECT, EMR_CREATEPEN, EMR_SELECTOBJECT, EMR_DELETEOBJECT} {
+		if err := e.playRecord(typ, short); !errors.Is(err, ErrTruncated) {
+			t.Fatalf("strict short object record %s err=%v", RecordName(typ), err)
+		}
+	}
+	for _, typ := range []uint32{
+		EMR_MOVETOEX, EMR_LINETO, EMR_RECTANGLE, EMR_ELLIPSE, EMR_ROUNDRECT,
+		EMR_SETPIXELV, EMR_FILLPATH, EMR_STROKEANDFILLPATH, EMR_STROKEPATH,
+		EMR_BEGINPATH, EMR_ENDPATH, EMR_CLOSEFIGURE, EMR_FLATTENPATH,
+		EMR_WIDENPATH, EMR_ABORTPATH,
+	} {
+		if err := e.playRecord(typ, short); !errors.Is(err, ErrTruncated) {
+			t.Fatalf("strict short geometry record %s err=%v", RecordName(typ), err)
+		}
+	}
+	for _, typ := range []uint32{EMR_CREATEPALETTE, EMR_SELECTPALETTE, EMR_SETPALETTEENTRIES, EMR_RESIZEPALETTE, EMR_REALIZEPALETTE, EMR_COLORCORRECTPALETTE} {
 		if err := e.playRecord(typ, short); !errors.Is(err, ErrTruncated) {
 			t.Fatalf("strict short palette record %s err=%v", RecordName(typ), err)
 		}
@@ -280,12 +294,11 @@ func TestPlayRecordParams(t *testing.T) {
 
 func TestPlayRecordNoOps(t *testing.T) {
 	// Legacy smoke coverage only: the four-byte body is padded to 12 bytes
-	// here. REALIZEPALETTE only has a minimal length check; COLORCORRECTPALETTE
-	// is a placeholder no-op without payload validation. Neither performs
-	// mapping or WCS correction, and these are not conformance no-op assertions.
+	// here. These escape/ICM placeholders are not conformance no-op assertions.
+	// Palette effect records have fixed-size framing and UnsupportedPolicy
+	// checks; see palette_wire_test.go.
 	e := playHarness(ParseOptions{Strict: true, UnsupportedPolicy: UnsupportedIgnored})
 	for _, typ := range []uint32{
-		EMR_REALIZEPALETTE, EMR_COLORCORRECTPALETTE,
 		EMR_NAMEDESCAPE, EMR_DRAWESCAPE, EMR_EXTESCAPE,
 		EMR_GLSRECORD, EMR_GLSBOUNDEDRECORD, EMR_PIXELFORMAT,
 		EMR_FORCEUFIMAPPING, EMR_SETLINKEDUFIS, EMR_COLORMATCHTOTARGETW,

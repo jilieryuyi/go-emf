@@ -397,7 +397,7 @@ func TestStateRecordsSaveRestoreObjectTable(t *testing.T) {
 	if brush1.brush.Style != BS_SOLID || brush1.brush.Color != (ColorRef{Red: 200, Green: 30, Blue: 40, Reserved: 0}) || brush1.pattern != nil {
 		t.Fatalf("brush1 = %+v pattern=%v", brush1.brush, brush1.pattern)
 	}
-	if pen2.width != 4 || pen2.style != PS_SOLID || pen2.extended || pen2.color != (ColorRef{Red: 10, Green: 220, Blue: 30}) {
+	if pen2.width != 4 || pen2.style != PS_SOLID|PS_GEOMETRIC || pen2.extended || pen2.color != (ColorRef{Red: 10, Green: 220, Blue: 30}) {
 		t.Fatalf("pen2 = %+v", pen2)
 	}
 	if font3.height != 14 || font3.weight != 400 || font3.face != "" {
@@ -440,7 +440,7 @@ func TestStateRecordsSaveRestoreObjectTable(t *testing.T) {
 		rawRec(EMR_SELECTOBJECT, bU32(stockObjectFlag|8)),
 		crdDelete(2), // repeated deletion of the released handle is harmless
 		rawRec(EMR_SELECTOBJECT, bU32(stockObjectFlag|4)),
-		rawRec(EMR_SELECTOBJECT, bU32(stockObjectFlag|10)),
+		rawRec(EMR_SELECTOBJECT, bU32(stockObjectFlag|0x0D)), // SYSTEM_FONT (0xA 是 OEM_FIXED_FONT，未近似选择)
 		rawRec(EMR_CREATEPALETTE, bCat(bU32(7), bU16(logPaletteVersion), bU16(1), []byte{0, 3, 2, 1})),
 		rawRec(EMR_SELECTPALETTE, bU32(7)),
 		rawRec(EMR_CREATECOLORSPACE, bCat(bU32(8), make([]byte, 12))),

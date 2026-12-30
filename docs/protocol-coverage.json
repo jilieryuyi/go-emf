@@ -585,24 +585,29 @@
       "constant": "EMR_SETPIXELV",
       "name": "EMR_SETPIXELV",
       "spec": {
-        "chapter": "§2.1.1",
-        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+        "chapter": "§2.3.5.36 EMR_SETPIXELV",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/21d44fb9-b3c7-4ce7-a402-7601f34d0cda"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_geom.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "geom_path_records_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestFixedGeomRecordsFraming",
+        "TestFixedGeomRecordsWireTruncation",
+        "TestSetPixelVReservedRejectedAtomically"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。 固定几何 framing 批次：本批统一接入 records_play_geom.go，固定字段至少 20 字节；非对齐或小于固定字段的 Size 在 handler 层严格定位 ErrInvalidEMF，声明超出实有字节定位 ErrTruncated；允许对齐的声明 padding，忽略声明范围外字节。严格拒绝不绘制、不改 DC/path，兼容 handler 写单条诊断并跳过（真实 wire 的非严格 scanner 对基本结构错误可静默停止）。 PointL 位于偏移 8、ColorRef 位于偏移 16。TestFixedGeomRecordsFraming 覆盖合法直接回放与真实 wire（含 padding）。本轮校验 ColorRef.Reserved 必须为 0：1/0x80/0xFF 非零保留字节在坐标转换和 drawPixel 前严格定位 ErrInvalidEMF，兼容模式写一条同定位诊断并跳过，二者均不改 DC；TestSetPixelVReservedRejectedAtomically 覆盖直接回放与真实 wire 拒绝后的恢复及后续合法像素。仅验证 framing、Reserved 与回调/原子性：精确 GDI 像素精度、坐标变换/裁剪和 alpha 等语义仍未完整审计。"
     },
     {
       "id": "MS-EMF:record:16",
@@ -990,24 +995,28 @@
       "constant": "EMR_MOVETOEX",
       "name": "EMR_MOVETOEX",
       "spec": {
-        "chapter": "§2.1.1",
-        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+        "chapter": "§2.3.11.4 EMR_MOVETOEX",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/8ae57e5a-22e3-4352-98ca-09628f47c693"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_geom.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "geom_path_records_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestFixedGeomRecordsFraming",
+        "TestFixedGeomRecordsWireTruncation"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。 固定几何 framing 批次：本批统一接入 records_play_geom.go，固定字段至少 16 字节；非对齐或小于固定字段的 Size 在 handler 层严格定位 ErrInvalidEMF，声明超出实有字节定位 ErrTruncated；允许对齐的声明 padding，忽略声明范围外字节。严格拒绝不绘制、不改 DC/path，兼容 handler 写单条诊断并跳过（真实 wire 的非严格 scanner 对基本结构错误可静默停止）。 PointL 位于偏移 8。TestFixedGeomRecordsFraming 覆盖合法回放：将 drawing position/current 设为该点；路径模式下把 pending move 写入路径而不绘制，路径外只更新当前位置。回归检查 (7,-8) 与路径前缀的当前位置/待处理状态，并覆盖非法 framing 不推进 current 或消费 pending path。位置副作用、变换与完整序列约束未做独立 GDI 审计，仍保留语义/测试未审计。"
     },
     {
       "id": "MS-EMF:record:28",
@@ -1372,30 +1381,38 @@
       "constant": "EMR_SELECTOBJECT",
       "name": "EMR_SELECTOBJECT",
       "spec": {
-        "chapter": "§2.3.8.5",
+        "chapter": "§2.3.8.5 EMR_SELECTOBJECT",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
         "records_play.go",
-        "dc.go"
+        "dc.go",
+        "records_play_objects.go"
       ],
       "testFiles": [
         "core_test.go",
         "dc_test.go",
-        "state_records_snapshot_test.go"
+        "state_records_snapshot_test.go",
+        "object_table_records_test.go",
+        "object_table_wire_test.go"
       ],
       "testNames": [
         "TestRecordNames",
         "TestDCObjectLifecycle",
         "TestSelectObjectVariants",
-        "TestStateRecordsSaveRestoreObjectTable"
+        "TestStateRecordsSaveRestoreObjectTable",
+        "TestSelectObjectRecords",
+        "TestObjectTableRecordsFraming",
+        "TestObjectTableWireReplay",
+        "TestObjectTableWireUnsupportedPolicy",
+        "TestObjectTableRenderEvidence"
       ],
-      "notes": "仅部分 DC helper：有限对象族/stock 选择进入对应字段；真实 wire 对象表 SAVE/RESTORE 恢复表、选择及 nextHandle。wire dispatch 仍 len>=12 宽松调用且忽略 bool，未严格审计 framing、非法句柄/类型/失败原子性或完整图形消费者；不标记录级完成，三状态保守未审计。"
+      "notes": "真实 wire 回放校验 12 字节固定记录（Type/Size/ihObject）的声明长度四字节对齐、固定字段最小值与实有边界；严格定位 ErrInvalidEMF/ErrTruncated 且不提交状态，兼容 handler 定位诊断并跳过且保留原选中对象；声明 Size 非四对齐或多余字段按本地固定长度政策原子拒绝。ihObject 禁止 0；0..8、0xD、0x12/0x13 的 stock 选择经有限本地映射；未实现的合法 stock ID（如 0xA OEM_FIXED_FONT）按 UnsupportedPolicy Fail/Warn/Ignored 可观测，不沿用私有 helper 的旧字体别名。普通缺失句柄严格为 ErrInvalidEMF、兼容诊断且不改选择；已有但不可选择的本地对象族报告 Unsupported。合法创建不隐式选中，显式 SELECT 后才驱动矩形 fill/stroke 的 RGB、几何笔宽、端帽/连接和有限虚线近似；同 handle 替换未再次选中时保留旧选中身份是本地对象模型政策。仅有限对象族与矩形消费者证据；非法句柄的完整规范错误分类、全部 stock/对象类型、复杂变换及非矩形消费者、完整 GDI 生命周期未审计。仅结构完成，语义/测试未审计。"
     },
     {
       "id": "MS-EMF:record:38",
@@ -1405,24 +1422,33 @@
       "constant": "EMR_CREATEPEN",
       "name": "EMR_CREATEPEN",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.7.7 EMR_CREATEPEN",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_objects.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "object_table_records_test.go",
+        "object_table_wire_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestCreatePenFields",
+        "TestObjectTableRecordsFraming",
+        "TestObjectTableResourceLimits",
+        "TestObjectTableWireReplay",
+        "TestObjectTableWireResourceLimits",
+        "TestObjectTableRenderEvidence"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "按 §2.3.7.7 解码 Type/Size/ihPen/LogPen16 的 28 字节固定记录；严格定位 ErrInvalidEMF/ErrTruncated 原子拒绝声明 Size 非对齐/过小/多余、实有截断，兼容 handler 定位诊断并跳过且不改对象表；重复 Type/handle 替换及未激活创建不隐式选择是本地有限政策。字段校验硬位型线型及几何/非几何约束（非几何含 cosmetic 宽度必须 1、禁止几何 PS_ALTERNATE）、ColorRef.Reserved==0，仅取 Width.x 且忽略 y；几何宽度保存原始 u32 转 float64，扩展/用户线型字段保持零值。MaxObjects 容量在字段校验后执行，严格 ErrResourceLimit、兼容静默拒绝。真实合法 wire 验证几何宽 3/5、SOLID/DASH、PS_ENDCAP_SQUARE/PS_JOIN_BEVEL 的后端 RGB/宽度/端帽/连接及近似虚线回调，直接/兼容证据含 PS_DOT、cosmetic 宽 1、PS_NULL 等；内置 dash/相位/miter/端帽等是本地后端近似，非精确 GDI/像素等价。边界：完整样式及 SHOULD 级宽一描述、单位/变换/精度、极端宽度与溢出、图案/hatch 和文字等非矩形消费者尚未审计。仅结构完成，语义/测试未审计。"
     },
     {
       "id": "MS-EMF:record:39",
@@ -1432,24 +1458,33 @@
       "constant": "EMR_CREATEBRUSHINDIRECT",
       "name": "EMR_CREATEBRUSHINDIRECT",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.7.1 EMR_CREATEBRUSHINDIRECT",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_objects.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "object_table_records_test.go",
+        "object_table_wire_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestCreateBrushIndirectFields",
+        "TestObjectTableRecordsFraming",
+        "TestObjectTableResourceLimits",
+        "TestObjectTableWireReplay",
+        "TestObjectTableWireResourceLimits",
+        "TestObjectTableRenderEvidence"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "按 §2.3.7.1 解码 Type/Size/ihBrush/LogBrushEx 的 24 字节固定记录；严格定位 ErrInvalidEMF/ErrTruncated 原子拒绝声明 Size 非对齐/过小/多余、实有截断，兼容 handler 定位诊断并跳过且不改对象表。允许 BrushStyle 仅 BS_SOLID/BS_HATCHED/BS_NULL（BS_HOLLOW 为本地别名值），实色/hatch 要求 ColorRef.Reserved==0，hatch 范围至 HS_DITHEREDBKCLR；BS_NULL 保留线格式字段但按本地规则忽略其颜色/hatch 语义。不消耗 BS_PATTERN、DIB pattern 等未支持创建形式。MaxObjects 容量在字段校验后执行，严格 ErrResourceLimit、兼容静默拒绝；合法创建不隐式选中，同 handle 替换和未重新 SELECT 仍保留旧选中身份是本地对象模型政策。完整 wire 的矩形 RenderBackend 回调验证实色 RGB、SELECT 生效、删除选中回白、BS_NULL 抑制填充，直接回归也检查 hatch 仅保留字段而非真实图案；hatch 后端仅前景 RGB 近似。边界：图案/hatch 实体及纹理、SHOULD 级忽略语义、广域消费者和 GDI 等价未审计。仅结构完成，语义/测试未审计。"
     },
     {
       "id": "MS-EMF:record:40",
@@ -1459,32 +1494,39 @@
       "constant": "EMR_DELETEOBJECT",
       "name": "EMR_DELETEOBJECT",
       "spec": {
-        "chapter": "§2.3.8.3",
+        "chapter": "§2.3.8.3 EMR_DELETEOBJECT",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
         "records_play.go",
-        "dc.go"
+        "dc.go",
+        "records_play_objects.go"
       ],
       "testFiles": [
         "core_test.go",
         "dc_test.go",
         "palette_records_test.go",
-        "state_records_snapshot_test.go"
+        "state_records_snapshot_test.go",
+        "object_table_records_test.go",
+        "object_table_wire_test.go"
       ],
       "testNames": [
         "TestRecordNames",
         "TestDCObjectLifecycle",
         "TestDCCloneDeleteSelectedAndAliases",
         "TestPlayRecordPaletteSaveRestoreLifecycle",
-        "TestStateRecordsSaveRestoreObjectTable"
+        "TestStateRecordsSaveRestoreObjectTable",
+        "TestDeleteObjectRecords",
+        "TestObjectTableRecordsFraming",
+        "TestObjectTableWireReplay",
+        "TestObjectTableRenderEvidence"
       ],
-      "notes": "仅部分内部 helper：删除选中 brush 恢复白刷、pen 恢复黑实笔为本地默认，font/palette/colorSpace 清空选择；重复/未知删除返回 false。别名与选中对象共享实例时按指针身份解除选择，属有限模型，不等同完整 GDI 句柄级寿命。真实 wire 删除选中 palette 后不改变已保存快照且 RESTORE 恢复；记录层仍 len>=12 宽松并忽略 bool，未完整审计 framing/句柄/对象族，三状态保守未审计。"
+      "notes": "真实 wire 严格/兼容回放校验 Type/Size/ihObject 的 12 字节固定记录 framing，声明 Size 非对齐/过小/多余或实有截断均不删除对象或改选择；ihObject==0 与 stock 句柄原子拒绝且兼容定位诊断。普通表项从有限本地对象表移除；按本地指针身份匹配当前选中的画刷时恢复白色实色默认，匹配选中画笔时恢复黑色宽 1 默认，其他选中类别不受影响。完整合法 wire 的矩形 RenderBackend 回调验证删除选中对象回默认后继续绘制；再删除未选中对象仍正常，其他有限 DC/对象图回归保留。缺失/重复普通删除沿用无害 no-op 无诊断的本地契约，不宣称规范的完整错误分类；别名按本地身份而非完整 GDI 引用计数/生命周期。其他对象消费者、全部 stock/错误分类及跨后端精确差分未审计。仅结构完成，语义/测试未审计。"
     },
     {
       "id": "MS-EMF:record:41",
@@ -1534,24 +1576,28 @@
       "constant": "EMR_ELLIPSE",
       "name": "EMR_ELLIPSE",
       "spec": {
-        "chapter": "§2.1.1",
-        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+        "chapter": "§2.3.5.5 EMR_ELLIPSE",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/d9462a32-d188-40e7-bf72-05614ec4ff18"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_geom.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "geom_path_records_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestFixedGeomRecordsFraming",
+        "TestFixedGeomRecordsWireTruncation"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。 固定几何 framing 批次：本批统一接入 records_play_geom.go，固定字段至少 24 字节；非对齐或小于固定字段的 Size 在 handler 层严格定位 ErrInvalidEMF，声明超出实有字节定位 ErrTruncated；允许对齐的声明 padding，忽略声明范围外字节。严格拒绝不绘制、不改 DC/path，兼容 handler 写单条诊断并跳过（真实 wire 的非严格 scanner 对基本结构错误可静默停止）。 Box RectL 位于偏移 8（固定字段共 24 字节）。TestFixedGeomRecordsFraming 覆盖合法回放按当前画刷/画笔分派 fillEllipse/strokeEllipse；recorder 回归检查两个相同 Box 的回调，非法 framing 不绘制。ArcDirection 尚未接入，椭圆采样/圆角像素近似、PS_NULL 及 GDI 差分未完整审计。"
     },
     {
       "id": "MS-EMF:record:43",
@@ -1561,24 +1607,28 @@
       "constant": "EMR_RECTANGLE",
       "name": "EMR_RECTANGLE",
       "spec": {
-        "chapter": "§2.1.1",
-        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+        "chapter": "§2.3.5.34 EMR_RECTANGLE",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/3c471238-0a02-4992-90a2-bfd2afd98f2a"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_geom.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "geom_path_records_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestFixedGeomRecordsFraming",
+        "TestFixedGeomRecordsWireTruncation"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。 固定几何 framing 批次：本批统一接入 records_play_geom.go，固定字段至少 24 字节；非对齐或小于固定字段的 Size 在 handler 层严格定位 ErrInvalidEMF，声明超出实有字节定位 ErrTruncated；允许对齐的声明 padding，忽略声明范围外字节。严格拒绝不绘制、不改 DC/path，兼容 handler 写单条诊断并跳过（真实 wire 的非严格 scanner 对基本结构错误可静默停止）。 Box RectL 位于偏移 8（固定字段共 24 字节）。TestFixedGeomRecordsFraming 覆盖合法回放按当前画刷/画笔分派 fillRect/strokeRect；recorder 回归检查两个相同 Box 回调，非法 framing 不绘制。ArcDirection、PS_NULL 调整、裁剪/变换及精确 GDI 像素未完整审计。"
     },
     {
       "id": "MS-EMF:record:44",
@@ -1588,24 +1638,28 @@
       "constant": "EMR_ROUNDRECT",
       "name": "EMR_ROUNDRECT",
       "spec": {
-        "chapter": "§2.1.1",
-        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+        "chapter": "§2.3.5.35 EMR_ROUNDRECT",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/2e4f55a1-5f69-4a81-8329-423eeedb3812"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_geom.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "geom_path_records_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestFixedGeomRecordsFraming",
+        "TestFixedGeomRecordsWireTruncation"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。 固定几何 framing 批次：本批统一接入 records_play_geom.go，固定字段至少 32 字节；非对齐或小于固定字段的 Size 在 handler 层严格定位 ErrInvalidEMF，声明超出实有字节定位 ErrTruncated；允许对齐的声明 padding，忽略声明范围外字节。严格拒绝不绘制、不改 DC/path，兼容 handler 写单条诊断并跳过（真实 wire 的非严格 scanner 对基本结构错误可静默停止）。 Box RectL 位于偏移 8、Corner SizeL 位于偏移 24（固定字段共 32 字节）。TestFixedGeomRecordsFraming 覆盖合法回放把 Box 与 Corner 传给当前画刷的 fillRoundRect 和当前画笔的 strokeRoundRect；recorder 回归仅断言两次 Box 回调，不单独断言 Corner 输出，非法 framing 不绘制。圆角逼近/像素、PS_NULL 尺寸调整、ArcDirection 及 GDI 差分未完整审计。"
     },
     {
       "id": "MS-EMF:record:45",
@@ -1888,26 +1942,29 @@
         "chapter": "§2.3.11",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
-        "records.go",
+        "emf.go",
         "names.go",
         "records_play.go"
       ],
       "testFiles": [
-        "core_test.go",
+        "palette_wire_test.go",
         "records_play_test.go",
-        "records_play2_test.go"
+        "core_test.go"
       ],
       "testNames": [
-        "TestRecordNames",
+        "TestPaletteEffectWirePolicies",
+        "TestPaletteEffectDefaultWarnsAndReplayResets",
+        "TestPaletteEffectDirectFraming",
+        "TestPaletteEffectReservedIsUnused",
+        "TestPaletteEffectWireMalformedFraming",
         "TestPlayRecordParams",
-        "TestPlayRecordNoOps",
-        "TestPlayRecordObjectLimits"
+        "TestRecordNames"
       ],
-      "notes": "未实现：仅最小长度/截断处理，无逻辑调色板到系统设备的映射、完整结构语义或绘制消费者。12 字节历史烟雾占位不是规范 conformance no-op，不登记任何完成态；三状态保守未审计。"
+      "notes": "有限结构/策略证据：§2.3.11 无参数固定记录按本地固定宽度政策校验 8 字节，包括声明 Size 的 4 字节对齐、最小值与实有边界；严格拒绝不修改 DC/调色板，兼容模式定位诊断后跳过。raw scanner 在 Play 前拒绝畸形头是既有行为，兼容模式对 raw Size<8 可静默停在 prefix。有效 framing 后不执行设备映射，而按 UnsupportedPolicy Fail/Warn/Ignored 明示且不改调色板、对象表、快照或栈；兼容模式的定位诊断由 handler 输出，不表示设备效果得到支持、规范 no-op 或完整 GDI/规范审计。语义/测试状态保留未审计。"
     },
     {
       "id": "MS-EMF:record:53",
@@ -1961,24 +2018,28 @@
       "constant": "EMR_LINETO",
       "name": "EMR_LINETO",
       "spec": {
-        "chapter": "§2.1.1",
-        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+        "chapter": "§2.3.5.13 EMR_LINETO",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/9b3eccf9-4a55-4a9c-b0df-3c495e7b9a8c"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_geom.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "geom_path_records_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestFixedGeomRecordsFraming",
+        "TestFixedGeomRecordsWireTruncation"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。 固定几何 framing 批次：本批统一接入 records_play_geom.go，固定字段至少 16 字节；非对齐或小于固定字段的 Size 在 handler 层严格定位 ErrInvalidEMF，声明超出实有字节定位 ErrTruncated；允许对齐的声明 padding，忽略声明范围外字节。严格拒绝不绘制、不改 DC/path，兼容 handler 写单条诊断并跳过（真实 wire 的非严格 scanner 对基本结构错误可静默停止）。 PointL 位于偏移 8。TestFixedGeomRecordsFraming 覆盖合法回放从 current 画到目标点：路径外立即 strokePolyline({current,target})，路径内追加 pending line；两者均更新 current。回归检查默认起点到 (31,42) 的即时回调以及路径前缀下待处理状态，非法 framing 不绘制且不更新 current。画笔线帽/连接、ROP/裁剪/变换、像素精度及目标点序列语义仍仅有限本地证据，未完整审计。"
     },
     {
       "id": "MS-EMF:record:55",
@@ -2133,27 +2194,31 @@
       "constant": "EMR_BEGINPATH",
       "name": "EMR_BEGINPATH",
       "spec": {
-        "chapter": "§2.1.1",
-        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+        "chapter": "§2.3.10 EMR_BEGINPATH",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/b930b989-30ec-4954-a889-1dc60ce0b689"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
         "records_play.go",
-        "path.go"
+        "path.go",
+        "records_play_geom.go"
       ],
       "testFiles": [
         "core_test.go",
-        "clip_raster_wire_geometry_test.go"
+        "clip_raster_wire_geometry_test.go",
+        "geom_path_records_test.go"
       ],
       "testNames": [
         "TestRecordNames",
-        "TestClipRasterDIRECTWirePathFillAndStroke"
+        "TestClipRasterDIRECTWirePathFillAndStroke",
+        "TestFixedGeomRecordsFraming",
+        "TestFixedGeomRecordsWireTruncation"
       ],
-      "notes": "作为路径序列起点，与 ENDPATH、CLOSEFIGURE、FILLPATH、STROKEPATH、STROKEANDFILLPATH 联用，验证嵌套环、图案/ROP/clip、空画刷和仅填充/仅描边/先填后描行为。 本轮补充纯 Go Raster 真实 wire 证据（严格 Parse/Play，identity、整数逻辑坐标的直线路径，独立像素 oracle 对照），不代表完整审计或 GDI 精确一致：结构/语义/测试状态均保守保持“未审计”：本轮未审计固定字段/严格错误分支，未验证曲线展平与洞组合、世界/视口变换/缩放/旋转、路径点上限或退化精度，也未做其他后端、真实文件或 Windows GDI 差分。"
+      "notes": "作为路径序列起点，与 ENDPATH、CLOSEFIGURE、FILLPATH、STROKEPATH、STROKEANDFILLPATH 联用，验证嵌套环、图案/ROP/clip、空画刷和仅填充/仅描边/先填后描行为。 本轮补充纯 Go Raster 真实 wire 证据（严格 Parse/Play，identity、整数逻辑坐标的直线路径，独立像素 oracle 对照），不代表完整审计或 GDI 精确一致：结构/语义/测试状态均保守保持“未审计”：此前阶段未审计固定字段/严格错误分支，未验证曲线展平与洞组合、世界/视口变换/缩放/旋转、路径点上限或退化精度，也未做其他后端、真实文件或 Windows GDI 差分。 固定几何 framing 批次：本批统一接入 records_play_geom.go，固定字段至少 8 字节；非对齐或小于固定字段的 Size 在 handler 层严格定位 ErrInvalidEMF，声明超出实有字节定位 ErrTruncated；允许对齐的声明 padding，忽略声明范围外字节。严格拒绝不绘制、不改 DC/path，兼容 handler 写单条诊断并跳过（真实 wire 的非严格 scanner 对基本结构错误可静默停止）。 固定字段仅需公共 8 字节头，无额外负载。TestFixedGeomRecordsFraming 覆盖合法回放进入 path mode、重置 pending path；recorder 回归断言无绘制、inPath=true 且路径为空。重复 BEGINPATH 等规范前置条件未在本批新增校验；先前 Raster 路径证据仍有限，完整路径生命周期/语义及测试审计未完成。"
     },
     {
       "id": "MS-EMF:record:60",
@@ -2163,27 +2228,31 @@
       "constant": "EMR_ENDPATH",
       "name": "EMR_ENDPATH",
       "spec": {
-        "chapter": "§2.1.1",
-        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+        "chapter": "§2.3.10 EMR_ENDPATH",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/b930b989-30ec-4954-a889-1dc60ce0b689"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
         "records_play.go",
-        "path.go"
+        "path.go",
+        "records_play_geom.go"
       ],
       "testFiles": [
         "core_test.go",
-        "clip_raster_wire_geometry_test.go"
+        "clip_raster_wire_geometry_test.go",
+        "geom_path_records_test.go"
       ],
       "testNames": [
         "TestRecordNames",
-        "TestClipRasterDIRECTWirePathFillAndStroke"
+        "TestClipRasterDIRECTWirePathFillAndStroke",
+        "TestFixedGeomRecordsFraming",
+        "TestFixedGeomRecordsWireTruncation"
       ],
-      "notes": "作为路径结束记录参与各路径测试；观察到 ENDPATH 后路径仍可填充，FILLPATH 消费 pending path 后再次 FILLPATH 不改图，ABORTPATH 后 FILLPATH/STROKEPATH 不改图。 本轮补充纯 Go Raster 真实 wire 证据（严格 Parse/Play，identity、整数逻辑坐标的直线路径，独立像素 oracle 对照），不代表完整审计或 GDI 精确一致：结构/语义/测试状态均保守保持“未审计”：本轮未审计固定字段/严格错误分支，未验证曲线展平与洞组合、世界/视口变换/缩放/旋转、路径点上限或退化精度，也未做其他后端、真实文件或 Windows GDI 差分。"
+      "notes": "作为路径结束记录参与各路径测试；观察到 ENDPATH 后路径仍可填充，FILLPATH 消费 pending path 后再次 FILLPATH 不改图，ABORTPATH 后 FILLPATH/STROKEPATH 不改图。 本轮补充纯 Go Raster 真实 wire 证据（严格 Parse/Play，identity、整数逻辑坐标的直线路径，独立像素 oracle 对照），不代表完整审计或 GDI 精确一致：结构/语义/测试状态均保守保持“未审计”：此前阶段未审计固定字段/严格错误分支，未验证曲线展平与洞组合、世界/视口变换/缩放/旋转、路径点上限或退化精度，也未做其他后端、真实文件或 Windows GDI 差分。 固定几何 framing 批次：本批统一接入 records_play_geom.go，固定字段至少 8 字节；非对齐或小于固定字段的 Size 在 handler 层严格定位 ErrInvalidEMF，声明超出实有字节定位 ErrTruncated；允许对齐的声明 padding，忽略声明范围外字节。严格拒绝不绘制、不改 DC/path，兼容 handler 写单条诊断并跳过（真实 wire 的非严格 scanner 对基本结构错误可静默停止）。 固定字段仅需公共 8 字节头，无额外负载。TestFixedGeomRecordsFraming 覆盖合法回放将 inPath 置 false、保留已记录的 pending path 与 current 供后续填充/描边；recorder 回归断言无绘制、两点路径保留且 current 保持。前置/重复括号约束及完整语义/测试审计未完成。"
     },
     {
       "id": "MS-EMF:record:61",
@@ -2193,27 +2262,31 @@
       "constant": "EMR_CLOSEFIGURE",
       "name": "EMR_CLOSEFIGURE",
       "spec": {
-        "chapter": "§2.1.1",
-        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+        "chapter": "§2.3.10 EMR_CLOSEFIGURE",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/b930b989-30ec-4954-a889-1dc60ce0b689"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
         "records_play.go",
-        "path.go"
+        "path.go",
+        "records_play_geom.go"
       ],
       "testFiles": [
         "core_test.go",
-        "clip_raster_wire_geometry_test.go"
+        "clip_raster_wire_geometry_test.go",
+        "geom_path_records_test.go"
       ],
       "testNames": [
         "TestRecordNames",
-        "TestClipRasterDIRECTWirePathFillAndStroke"
+        "TestClipRasterDIRECTWirePathFillAndStroke",
+        "TestFixedGeomRecordsFraming",
+        "TestFixedGeomRecordsWireTruncation"
       ],
-      "notes": "嵌套环与描边测试用它显式闭合 figure；另验证未 CLOSE 的尾部可被 FILLPATH 隐式闭合而 STROKEPATH 不补闭合尾边。不声称 CLOSE/Move 的所有组合已覆盖。 本轮补充纯 Go Raster 真实 wire 证据（严格 Parse/Play，identity、整数逻辑坐标的直线路径，独立像素 oracle 对照），不代表完整审计或 GDI 精确一致：结构/语义/测试状态均保守保持“未审计”：本轮未审计固定字段/严格错误分支，未验证曲线展平与洞组合、世界/视口变换/缩放/旋转、路径点上限或退化精度，也未做其他后端、真实文件或 Windows GDI 差分。"
+      "notes": "嵌套环与描边测试用它显式闭合 figure；另验证未 CLOSE 的尾部可被 FILLPATH 隐式闭合而 STROKEPATH 不补闭合尾边。不声称 CLOSE/Move 的所有组合已覆盖。 本轮补充纯 Go Raster 真实 wire 证据（严格 Parse/Play，identity、整数逻辑坐标的直线路径，独立像素 oracle 对照），不代表完整审计或 GDI 精确一致：结构/语义/测试状态均保守保持“未审计”：此前阶段未审计固定字段/严格错误分支，未验证曲线展平与洞组合、世界/视口变换/缩放/旋转、路径点上限或退化精度，也未做其他后端、真实文件或 Windows GDI 差分。 固定几何 framing 批次：本批统一接入 records_play_geom.go，固定字段至少 8 字节；非对齐或小于固定字段的 Size 在 handler 层严格定位 ErrInvalidEMF，声明超出实有字节定位 ErrTruncated；允许对齐的声明 padding，忽略声明范围外字节。严格拒绝不绘制、不改 DC/path，兼容 handler 写单条诊断并跳过（真实 wire 的非严格 scanner 对基本结构错误可静默停止）。 固定字段仅需公共 8 字节头，无额外负载。TestFixedGeomRecordsFraming 覆盖合法回放调用既有 path.closeFigure，在开放的两点路径上追加第三点及 Close 标记，保持 inPath 与 current；recorder 回归断言无绘制。未 CLOSEFIGURE 等前置条件、复杂环组合及完整语义/测试审计未完成。"
     },
     {
       "id": "MS-EMF:record:62",
@@ -2223,10 +2296,10 @@
       "constant": "EMR_FILLPATH",
       "name": "EMR_FILLPATH",
       "spec": {
-        "chapter": "§2.1.1",
-        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+        "chapter": "§2.3.5.9 EMR_FILLPATH",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/7cc0afcb-0693-4810-a3cb-b69c871ce473"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
@@ -2234,17 +2307,21 @@
         "names.go",
         "records_play.go",
         "path.go",
-        "raster.go"
+        "raster.go",
+        "records_play_geom.go"
       ],
       "testFiles": [
         "core_test.go",
-        "clip_raster_wire_geometry_test.go"
+        "clip_raster_wire_geometry_test.go",
+        "geom_path_records_test.go"
       ],
       "testNames": [
         "TestRecordNames",
-        "TestClipRasterDIRECTWirePathFillAndStroke"
+        "TestClipRasterDIRECTWirePathFillAndStroke",
+        "TestFixedGeomRecordsFraming",
+        "TestFixedGeomRecordsWireTruncation"
       ],
-      "notes": "路径多条环作为一个区域扫描填充：WINDING 同向内环保持实心、反向内环镂空；ALTERNATE 同向和反向内环均镂空；pattern + 负 brushOrg + INTERSECTCLIPRECT + XORPEN 与独立 oracle 一致；BS_NULL 不改图；不描边。 本轮补充纯 Go Raster 真实 wire 证据（严格 Parse/Play，identity、整数逻辑坐标的直线路径，独立像素 oracle 对照），不代表完整审计或 GDI 精确一致：结构/语义/测试状态均保守保持“未审计”：本轮未审计固定字段/严格错误分支，未验证曲线展平与洞组合、世界/视口变换/缩放/旋转、路径点上限或退化精度，也未做其他后端、真实文件或 Windows GDI 差分。"
+      "notes": "路径多条环作为一个区域扫描填充：WINDING 同向内环保持实心、反向内环镂空；ALTERNATE 同向和反向内环均镂空；pattern + 负 brushOrg + INTERSECTCLIPRECT + XORPEN 与独立 oracle 一致；BS_NULL 不改图；不描边。 本轮补充纯 Go Raster 真实 wire 证据（严格 Parse/Play，identity、整数逻辑坐标的直线路径，独立像素 oracle 对照），不代表完整审计或 GDI 精确一致：结构/语义/测试状态均保守保持“未审计”：此前阶段未审计固定字段/严格错误分支，未验证曲线展平与洞组合、世界/视口变换/缩放/旋转、路径点上限或退化精度，也未做其他后端、真实文件或 Windows GDI 差分。 固定几何 framing 批次：本批统一接入 records_play_geom.go，固定字段至少 24 字节；非对齐或小于固定字段的 Size 在 handler 层严格定位 ErrInvalidEMF，声明超出实有字节定位 ErrTruncated；允许对齐的声明 padding，忽略声明范围外字节。严格拒绝不绘制、不改 DC/path，兼容 handler 写单条诊断并跳过（真实 wire 的非严格 scanner 对基本结构错误可静默停止）。 Bounds RectL 位于偏移 8，仅由 framing 保证字段存在，本批未对其数值关系做语义校验。TestFixedGeomRecordsFraming 覆盖合法回放保留既有 fillPath 后清 pending path、退出 path mode 且当前点不变的顺序；recorder 回归断言一次路径填充与状态清理。先前 Raster 多环/图案/ROP/clip/空画刷证据仍为有限直线近似；Bounds、开放轮廓组合、曲线/洞/变换及 GDI 差分仍未完整审计。"
     },
     {
       "id": "MS-EMF:record:63",
@@ -2254,10 +2331,10 @@
       "constant": "EMR_STROKEANDFILLPATH",
       "name": "EMR_STROKEANDFILLPATH",
       "spec": {
-        "chapter": "§2.1.1",
-        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+        "chapter": "§2.3.5.38 EMR_STROKEANDFILLPATH",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/2794792a-38b4-4d19-adec-28fc2a6273b2"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
@@ -2265,17 +2342,21 @@
         "names.go",
         "records_play.go",
         "path.go",
-        "raster.go"
+        "raster.go",
+        "records_play_geom.go"
       ],
       "testFiles": [
         "core_test.go",
-        "clip_raster_wire_geometry_test.go"
+        "clip_raster_wire_geometry_test.go",
+        "geom_path_records_test.go"
       ],
       "testNames": [
         "TestRecordNames",
-        "TestClipRasterDIRECTWirePathFillAndStroke"
+        "TestClipRasterDIRECTWirePathFillAndStroke",
+        "TestFixedGeomRecordsFraming",
+        "TestFixedGeomRecordsWireTruncation"
       ],
-      "notes": "先填充后描边；BS_NULL 画刷下矩形路径仅以宽 2 实色笔输出轴对齐轮廓，与独立描边 oracle 一致；不覆盖复杂斜线、join、虚线或纹理描边。 本轮补充纯 Go Raster 真实 wire 证据（严格 Parse/Play，identity、整数逻辑坐标的直线路径，独立像素 oracle 对照），不代表完整审计或 GDI 精确一致：结构/语义/测试状态均保守保持“未审计”：本轮未审计固定字段/严格错误分支，未验证曲线展平与洞组合、世界/视口变换/缩放/旋转、路径点上限或退化精度，也未做其他后端、真实文件或 Windows GDI 差分。"
+      "notes": "先填充后描边；BS_NULL 画刷下矩形路径仅以宽 2 实色笔输出轴对齐轮廓，与独立描边 oracle 一致；不覆盖复杂斜线、join、虚线或纹理描边。 本轮补充纯 Go Raster 真实 wire 证据（严格 Parse/Play，identity、整数逻辑坐标的直线路径，独立像素 oracle 对照），不代表完整审计或 GDI 精确一致：结构/语义/测试状态均保守保持“未审计”：此前阶段未审计固定字段/严格错误分支，未验证曲线展平与洞组合、世界/视口变换/缩放/旋转、路径点上限或退化精度，也未做其他后端、真实文件或 Windows GDI 差分。 固定几何 framing 批次：本批统一接入 records_play_geom.go，固定字段至少 24 字节；非对齐或小于固定字段的 Size 在 handler 层严格定位 ErrInvalidEMF，声明超出实有字节定位 ErrTruncated；允许对齐的声明 padding，忽略声明范围外字节。严格拒绝不绘制、不改 DC/path，兼容 handler 写单条诊断并跳过（真实 wire 的非严格 scanner 对基本结构错误可静默停止）。 Bounds RectL 位于偏移 8，仅由 framing 保证字段存在，本批未对其数值关系做语义校验。TestFixedGeomRecordsFraming 覆盖合法回放保留既有先 fillPath 后 strokePath、最后清 pending path 并退出 path mode；recorder 回归断言两次路径操作、一次描边快照、两点路径数据、清除 pending 及当前点保持。先前轴对齐 Raster 先填后描/空画刷描边证据仍有限，虚拟坐标变换、复杂描边、曲线/洞、Bounds 语义及 GDI 差分未完整审计。"
     },
     {
       "id": "MS-EMF:record:64",
@@ -2285,10 +2366,10 @@
       "constant": "EMR_STROKEPATH",
       "name": "EMR_STROKEPATH",
       "spec": {
-        "chapter": "§2.1.1",
-        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+        "chapter": "§2.3.5.39 EMR_STROKEPATH",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/c8b86df6-7464-45b0-bca4-6ffab9174961"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
@@ -2296,17 +2377,21 @@
         "names.go",
         "records_play.go",
         "path.go",
-        "raster.go"
+        "raster.go",
+        "records_play_geom.go"
       ],
       "testFiles": [
         "core_test.go",
-        "clip_raster_wire_geometry_test.go"
+        "clip_raster_wire_geometry_test.go",
+        "geom_path_records_test.go"
       ],
       "testNames": [
         "TestRecordNames",
-        "TestClipRasterDIRECTWirePathFillAndStroke"
+        "TestClipRasterDIRECTWirePathFillAndStroke",
+        "TestFixedGeomRecordsFraming",
+        "TestFixedGeomRecordsWireTruncation"
       ],
-      "notes": "仅描边不填充；不闭合未闭合尾段；路径外 LINETO 立即绘制且后续 ABORTPATH 不撤销已提交线段；不覆盖复杂描边或几何笔细节。 本轮补充纯 Go Raster 真实 wire 证据（严格 Parse/Play，identity、整数逻辑坐标的直线路径，独立像素 oracle 对照），不代表完整审计或 GDI 精确一致：结构/语义/测试状态均保守保持“未审计”：本轮未审计固定字段/严格错误分支，未验证曲线展平与洞组合、世界/视口变换/缩放/旋转、路径点上限或退化精度，也未做其他后端、真实文件或 Windows GDI 差分。"
+      "notes": "仅描边不填充；不闭合未闭合尾段；路径外 LINETO 立即绘制且后续 ABORTPATH 不撤销已提交线段；不覆盖复杂描边或几何笔细节。 本轮补充纯 Go Raster 真实 wire 证据（严格 Parse/Play，identity、整数逻辑坐标的直线路径，独立像素 oracle 对照），不代表完整审计或 GDI 精确一致：结构/语义/测试状态均保守保持“未审计”：此前阶段未审计固定字段/严格错误分支，未验证曲线展平与洞组合、世界/视口变换/缩放/旋转、路径点上限或退化精度，也未做其他后端、真实文件或 Windows GDI 差分。 固定几何 framing 批次：本批统一接入 records_play_geom.go，固定字段至少 24 字节；非对齐或小于固定字段的 Size 在 handler 层严格定位 ErrInvalidEMF，声明超出实有字节定位 ErrTruncated；允许对齐的声明 padding，忽略声明范围外字节。严格拒绝不绘制、不改 DC/path，兼容 handler 写单条诊断并跳过（真实 wire 的非严格 scanner 对基本结构错误可静默停止）。 Bounds RectL 位于偏移 8，仅由 framing 保证字段存在，本批未对其数值关系做语义校验。TestFixedGeomRecordsFraming 覆盖合法回放保留既有仅 strokePath、不额外闭合开放尾、再清 pending path 并退出 path mode；recorder 回归断言一次描边、两点路径数据、清除 pending 及当前点保持。先前仅描边/未闭合尾/路径外 LINETO 的 Raster 近似证据并不构成完整语义审计；复杂描边、曲线/洞、Bounds 语义及 GDI 差分仍未完成。"
     },
     {
       "id": "MS-EMF:record:65",
@@ -2316,24 +2401,28 @@
       "constant": "EMR_FLATTENPATH",
       "name": "EMR_FLATTENPATH",
       "spec": {
-        "chapter": "§2.1.1",
-        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+        "chapter": "§2.3.10 EMR_FLATTENPATH",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/b930b989-30ec-4954-a889-1dc60ce0b689"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_geom.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "geom_path_records_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestFixedGeomRecordsFraming",
+        "TestFixedGeomRecordsWireTruncation"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。 固定几何 framing 批次：本批统一接入 records_play_geom.go，固定字段至少 8 字节；非对齐或小于固定字段的 Size 在 handler 层严格定位 ErrInvalidEMF，声明超出实有字节定位 ErrTruncated；允许对齐的声明 padding，忽略声明范围外字节。严格拒绝不绘制、不改 DC/path，兼容 handler 写单条诊断并跳过（真实 wire 的非严格 scanner 对基本结构错误可静默停止）。 固定字段仅需公共 8 字节头，无额外负载。TestFixedGeomRecordsFraming 覆盖合法回放进入既有 flatten 算法；recorder 回归仅检查两点直线开放路径仍为两点、第二点保持且 inPath 维持 false。仅证明 framing 与既有简单回放可观察结果；曲线真实展平精度、洞/变换/退化/上限及其他后端未完整审计，语义/测试仍未审计。"
     },
     {
       "id": "MS-EMF:record:66",
@@ -2343,24 +2432,28 @@
       "constant": "EMR_WIDENPATH",
       "name": "EMR_WIDENPATH",
       "spec": {
-        "chapter": "§2.1.1",
-        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+        "chapter": "§2.3.10 EMR_WIDENPATH",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/b930b989-30ec-4954-a889-1dc60ce0b689"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_geom.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "geom_path_records_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestFixedGeomRecordsFraming",
+        "TestFixedGeomRecordsWireTruncation"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。 固定几何 framing 批次：本批统一接入 records_play_geom.go，固定字段至少 8 字节；非对齐或小于固定字段的 Size 在 handler 层严格定位 ErrInvalidEMF，声明超出实有字节定位 ErrTruncated；允许对齐的声明 padding，忽略声明范围外字节。严格拒绝不绘制、不改 DC/path，兼容 handler 写单条诊断并跳过（真实 wire 的非严格 scanner 对基本结构错误可静默停止）。 固定字段仅需公共 8 字节头，无额外负载。TestFixedGeomRecordsFraming 覆盖合法回放进入既有 widen 算法；recorder 回归仅检查默认画笔对两点开放路径得到五点 pending path 且 inPath 维持 false。未验证形状/GDI 描边等价、端帽/连接/曲线/洞/变换/上限；仅有限结构及回归证据，语义/测试仍未审计。"
     },
     {
       "id": "MS-EMF:record:67",
@@ -2402,24 +2495,28 @@
       "constant": "EMR_ABORTPATH",
       "name": "EMR_ABORTPATH",
       "spec": {
-        "chapter": "§2.1.1",
-        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+        "chapter": "§2.3.10 EMR_ABORTPATH",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/b930b989-30ec-4954-a889-1dc60ce0b689"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_geom.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "geom_path_records_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestFixedGeomRecordsFraming",
+        "TestFixedGeomRecordsWireTruncation"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。 固定几何 framing 批次：本批统一接入 records_play_geom.go，固定字段至少 8 字节；非对齐或小于固定字段的 Size 在 handler 层严格定位 ErrInvalidEMF，声明超出实有字节定位 ErrTruncated；允许对齐的声明 padding，忽略声明范围外字节。严格拒绝不绘制、不改 DC/path，兼容 handler 写单条诊断并跳过（真实 wire 的非严格 scanner 对基本结构错误可静默停止）。 固定字段仅需公共 8 字节头，无额外负载。TestFixedGeomRecordsFraming 覆盖合法回放中止并清空 pending path、inPath 置 false，同时保留 current；recorder 回归断言开放路径前缀后无绘制、路径清空且 current 保持 (9,2)。未做完整括号前置条件/GDI 审计；此前路径笔记的 Raster 证据未覆盖本条，本条语义/测试仍未审计。"
     },
     {
       "id": "MS-EMF:record:70",
@@ -3775,25 +3872,29 @@
         "chapter": "§2.3.8.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
-        "records.go",
+        "emf.go",
         "names.go",
         "records_play.go"
       ],
       "testFiles": [
-        "core_test.go",
+        "palette_wire_test.go",
         "records_play_test.go",
-        "records_play2_test.go"
+        "core_test.go"
       ],
       "testNames": [
-        "TestRecordNames",
-        "TestPlayRecordNoOps",
-        "TestPlayRecordParams"
+        "TestPaletteEffectWirePolicies",
+        "TestPaletteEffectDefaultWarnsAndReplayResets",
+        "TestPaletteEffectDirectFraming",
+        "TestPaletteEffectReservedIsUnused",
+        "TestPaletteEffectWireMalformedFraming",
+        "TestPlayRecordParams",
+        "TestRecordNames"
       ],
-      "notes": "未实现：dispatch 无条件占位 no-op，未校验规范固定 24 字节结构/Size 0x18、ihPalette/nFirstEntry/nPalEntries/nReserved、范围或 WCS 校正，也没有真正合法校正记录测试。只为历史宽松烟雾占位；不登记规范 no-op 或任何完成态，三状态保守未审计。"
+      "notes": "有限结构/策略证据：§2.3.8.1 固定 24 字节记录按本地固定宽度政策校验声明 Size 的 4 字节对齐、最小值与实有边界；nReserved 规范未定义且未使用，不限制其位型。ihPalette/nFirstEntry/nPalEntries 仅作为负载原样存在，不校验对象索引、条目范围或冲突规则。严格对畸形 framing 定位拒绝且不修改 DC/调色板，兼容 handler 定位诊断并跳过（raw scanner 既有限制保留）。有效 framing 后按 UnsupportedPolicy Fail/Warn/Ignored 明示尚未实现 WCS 校正，非规范 no-op；不改变调色板、对象表或快照，不宣称 WCS/ICC 或完整 GDI。语义/测试状态保留未审计。"
     },
     {
       "id": "MS-EMF:record:112",

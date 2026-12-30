@@ -250,7 +250,7 @@ var minRecordSize = map[uint32]int{
 	EMR_SMALLTEXTOUT:            36,
 	EMR_FORCEUFIMAPPING:         16,
 	EMR_NAMEDESCAPE:             20,
-	EMR_COLORCORRECTPALETTE:     16,
+	EMR_COLORCORRECTPALETTE:     24,
 	EMR_SETICMPROFILEA:          12,
 	EMR_SETICMPROFILEW:          12,
 	EMR_ALPHABLEND:              112,

@@ -335,7 +335,7 @@
 - [ ] 生成独立统计：结构覆盖率、语义覆盖率、记录级测试覆盖率、对象/枚举约束覆盖率；总览只展示各分项，不用简单平均掩盖短板。
 - [ ] 状态只能由证据晋级：`未审计 → 结构完成 → 语义完成 → 测试完成`；规范 no-op 必须有章节依据和无副作用测试；Unsupported 必须在严格模式可观测。
 
-**已落地（N1-A 未完成）：** `docs/protocol-coverage.json` 已登记全部 119 项 EMR RecordType、58 项 EMF+ RecordType、10 项 EMF+ ObjectType、24 项 EMF+ 对象数据子类型，以及当前源码中识别的 219 项枚举/标志位（MS-EMF 105 项〔含依照 §2.1.5 ColorAdjustment、§2.1.19 Illuminant、§2.1.13 FloodFill 核对并登记的 CA_ 2 项、Illuminant 9 项、FloodFill 2 项，以及本批依据 LogPenEx 字段登记的 PS_COSMETIC/PS_ALTERNATE、PS_GEOMETRIC 与 HatchStyle 6 项；HatchStyle 的 GDI 章节交叉引用仍待核对〕、MS-EMFPLUS 114 项）；合计 430 条清单。`go test -run '^TestProtocolCoverageLedger$' -v` 输出按协议、类别、domain 分组的结构/语义/测试计数；测试会从 Go AST 解析源码常量（含 `iota`、别名和组合表达式）并与清单双向对账，按适用类别检查唯一值、规范基线、状态晋级规则及实现/测试文件和测试函数链接。现已有 42 条 MS-EMF 记录标记为“结构完成”，包括此前的 20 条（POLYDRAW 两种、弧族六条、多几何族 14 条）以及本批补齐固定宽度结构证据的 22 条 DC 状态/变换记录（另 1 条 `EMR_SETARCDIRECTION` 原已结构完成，本次仅扩充证据）；全部这些记录的语义/测试状态仍为“未审计”，其余记录及源常量保持“未审计”（包括此前登记的 CA_、Illuminant、FloodFill 目录计数 2/9/2，以及本批登记的 PenStyle（0/10）、PenStyleFields（0/10）与 HatchStyle（0/6），均仍为未审计）。此前 20 条结构完成项仅扩充 `EMR_SETARCDIRECTION` 的证据，其余 19 条及 EMR_EXTCREATEPEN 的三项状态均未改变。本批新增 `records_play_state.go`，统一 23 条固定宽度状态/变换记录的 framing、最小/对齐/声明长度校验和按值提交，补齐硬枚举/保留颜色字节/软值位保真、SCALE 本地向零截断与溢出原子性、GDI 风格 LEFT/RIGHT 世界矩阵组合及全字段 SAVE/RESTORE 快照回归（四个新测试文件、21 个顶层测试，覆盖真实 wire、快照及有限 SVG/Raster 独立 oracle）。台账仅将这 22 条新晋级项和原有 `EMR_SETARCDIRECTION` 的证据同步，语义/测试仍全部保持“未审计”；完整映射精度、文本布局、色彩管理、StretchBlt、非有限矩阵渲染及真实 GDI 差分仍未完成。枚举/标志位尚未逐域对照规范以证明清单完整（MS-EMF 的 GDI 值章节交叉引用仍待确认），因此 `pendingKinds` 保留这两类、`inventoryComplete` 保持 `false`，不得计算或宣称协议总百分比。
+**已落地（N1-A 未完成）：** `docs/protocol-coverage.json` 已登记全部 119 项 EMR RecordType、58 项 EMF+ RecordType、10 项 EMF+ ObjectType、24 项 EMF+ 对象数据子类型，以及当前源码中识别的 219 项枚举/标志位（MS-EMF 105 项〔含依照 §2.1.5 ColorAdjustment、§2.1.19 Illuminant、§2.1.13 FloodFill 核对并登记的 CA_ 2 项、Illuminant 9 项、FloodFill 2 项，以及本批依据 LogPenEx 字段登记的 PS_COSMETIC/PS_ALTERNATE、PS_GEOMETRIC 与 HatchStyle 6 项；HatchStyle 的 GDI 章节交叉引用仍待核对〕、MS-EMFPLUS 114 项）；合计 430 条清单。`go test -run '^TestProtocolCoverageLedger$' -v` 输出按协议、类别、domain 分组的结构/语义/测试计数；测试会从 Go AST 解析源码常量（含 `iota`、别名和组合表达式）并与清单双向对账，按适用类别检查唯一值、规范基线、状态晋级规则及实现/测试文件和测试函数链接。现已有 63 条 MS-EMF 记录标记为“结构完成”：此前 42 条，继承批次登记 15 条固定宽度几何、像素与路径记录（`EMR_SETPIXELV`、`EMR_MOVETOEX`、`EMR_LINETO`、`EMR_ELLIPSE`、`EMR_RECTANGLE`、`EMR_ROUNDRECT`、`EMR_FILLPATH`、`EMR_STROKEANDFILLPATH`、`EMR_STROKEPATH`、`EMR_BEGINPATH`、`EMR_ENDPATH`、`EMR_CLOSEFIGURE`、`EMR_FLATTENPATH`、`EMR_WIDENPATH`、`EMR_ABORTPATH`），对象表批次 4 条记录（`EMR_SELECTOBJECT`、`EMR_CREATEPEN`、`EMR_CREATEBRUSHINDIRECT`、`EMR_DELETEOBJECT`），以及本批 2 条调色板效果记录（`EMR_REALIZEPALETTE`、`EMR_COLORCORRECTPALETTE`，仅本地固定 framing 与 Unsupported 策略）；其余 56 条 MS-EMF 记录保持“未审计”，全部 119 条记录的语义/测试状态仍为“未审计”。继承几何批次新增 `records_play_geom.go` 与 `geom_path_records_test.go`，四个新顶层测试为 `TestFixedGeomRecordsFraming`、`TestFixedGeomRecordsWireTruncation`、`TestFixedGeomRecordUnknownAndMalformedDeclaredBounds`、`TestSetPixelVReservedRejectedAtomically`：15 条统一校验固定字段、声明 Size 对齐/最小值/实有边界，允许对齐 padding 并忽略未声明尾随字节，严格拒绝与兼容 handler 跳过均不绘制、不改 DC/path，后续合法记录可恢复；`EMR_SETPIXELV` 的非零 `ColorRef.Reserved` 也在转换和绘制前原子拒绝。真实 wire 严格 scanner 可先行拒绝基本坏头；兼容 scanner 对这类错误可静默停止，handler 诊断由直接回放矩阵覆盖。合法回放沿用既有几何、像素及路径算法，相关旧回归按统一 framing 适配。继承批次的定向结果见第 11 节日志，非本批重新审计其全部结论；本批执行了最终全量回归，不据此宣称完整 GDI、曲线展平、圆角近似、复杂描边或全部记录语义/测试审计完成。本批新增 `records_play_objects.go`、`object_table_records_test.go` 与 `object_table_wire_test.go`：四条对象记录按本地固定长度政策解码 24/28/12 字节，严格定位 `ErrInvalidEMF`/`ErrTruncated`/`ErrResourceLimit` 且原子拒绝，兼容 handler 定位诊断并跳过且不破坏原有对象/选择；字段校验先于 `MaxObjects` 容量。真实 wire 验证合法创建/选择/替换/删除和 `EMR_RECTANGLE` 经 `RenderBackend` 的有限回调，覆盖实色 RGB、几何宽、SOLID/DASH、端帽/连接近似及 `BS_NULL`/`PS_NULL` 独立抑制，并验证未实现 stock 的 Unsupported 策略；该证据不外推到其它消费者、完整 GDI 生命周期、精确像素或全部样式语义。台账本批只更新这 4 条的结构状态、规范章节、实现/测试链接和 notes，继承 15 条的条目保留，其它域和源常量状态未改动。枚举/标志位尚未逐域对照规范以证明清单完整（MS-EMF 的 GDI 值章节交叉引用仍待确认），因此 `pendingKinds` 保留 `enumeration`、`flag`，`inventoryComplete` 保持 `false`，不得计算或宣称协议总百分比。本批 `records_play.go`/`names.go`/`palette_wire_test.go` 将两条调色板效果从历史占位收敛为本地固定 8/24 字节 framing：声明 Size 须 4 字节对齐、不小于固定字段、不超出实有数据且不声明额外扩展字节；畸形严格定位 `ParseError` 且不提交，兼容由 handler 定位诊断并跳过且不改变对象/调色板/快照，raw scanner 的既有限制不在本批改动。`EMR_COLORCORRECTPALETTE` 的 `nReserved` 未定义且未使用，不限制位型；不验证对象索引、条目范围或冲突规则。合法 framing 后设备映射与 WCS 校正仍未实现，严格按 `UnsupportedPolicy` 发出 `UnsupportedError`、定位警告或静默忽略，不是规范 no-op；`Diagnostics()` 跨重放累计而 DC 重新初始化。该有限结构/策略证据不宣称完整 GDI、WCS/ICC、索引色消费者或语义/测试审计完成。
 
 **N1-B：完成 EMR 文件结构与记录流审计（P1 收口）**
 - [ ] 按 MS-EMF §2.3 的记录类别逐项核对全部记录的固定字段、可变字段、字段偏移、长度、对齐、保留字段、合法截断/尾随数据规则。
@@ -363,7 +363,7 @@
 
 ## 5. EMR 记录覆盖矩阵
 
-本矩阵先按规范记录类别列出当前代码常量对应的已知记录。它是审计工作表；P0 阶段必须逐条对照选定版本的 MS-EMF 枚举，补齐章节、字段长度、语义和测试链接。全局状态在机器可核验清单建立前仍为“待逐项审计”，不得推断为已支持；POLYDRAW 两种变体、弧族六条记录及多几何族 14 条记录已补齐执行语义和台账结构证据；本批另为 22 条固定宽度 DC 状态/变换记录补齐结构及有限行为证据，连同原有 `EMR_SETARCDIRECTION` 共 23 条纳入统一 framing/原子拒绝/位保真/快照与有限 SVG/Raster 回归。这些条目的语义/测试状态仍按保守口径保留“未审计”（见第 11 节日志与台账 notes），不代表完整规范审计完成。EMF+ 对象/绘制语义由第 6 节单独维护。
+本矩阵先按规范记录类别列出当前代码常量对应的已知记录。它是审计工作表；P0 阶段必须逐条对照选定版本的 MS-EMF 枚举，补齐章节、字段长度、语义和测试链接。全局状态在机器可核验清单建立前仍为“待逐项审计”，不得推断为已支持；POLYDRAW 两种变体、弧族六条记录及多几何族 14 条记录已补齐执行语义和台账结构证据；本批另为 22 条固定宽度 DC 状态/变换记录补齐结构及有限行为证据，连同原有 `EMR_SETARCDIRECTION` 共 23 条纳入统一 framing/原子拒绝/位保真/快照与有限 SVG/Raster 回归。本批还为 15 条固定宽度几何、像素与路径记录（`EMR_SETPIXELV`、`EMR_MOVETOEX`、`EMR_LINETO`、`EMR_ELLIPSE`、`EMR_RECTANGLE`、`EMR_ROUNDRECT`、`EMR_FILLPATH`、`EMR_STROKEANDFILLPATH`、`EMR_STROKEPATH`、`EMR_BEGINPATH`、`EMR_ENDPATH`、`EMR_CLOSEFIGURE`、`EMR_FLATTENPATH`、`EMR_WIDENPATH`、`EMR_ABORTPATH`）补充统一 framing、严格/兼容原子拒绝、`EMR_SETPIXELV` 保留字节校验及有限的合法回放/恢复证据，矩阵行注明各自边界。上述条目的语义/测试状态仍按保守口径保留“未审计”（见第 11 节日志与台账 notes），不代表完整规范审计完成。EMF+ 对象/绘制语义由第 6 节单独维护。
 
 状态定义：
 - `未审计`：尚未基于规范与代码/测试完成逐项核验。
@@ -408,7 +408,7 @@
 | EMR_SETICMPROFILEA | 112 | ANSI ICM profile |
 | EMR_SETICMPROFILEW | 113 | Unicode ICM profile |
 | EMR_COLORMATCHTOTARGETW | 121 | 目标颜色匹配 |
-| EMR_COLORCORRECTPALETTE | 111 | 仅占位 no-op，未校验 0x18 负载，未实现 WCS 校正；三状态未审计 |
+| EMR_COLORCORRECTPALETTE | 111 | 有限本地固定 24 字节 framing：声明 Size 对齐/最小值/实有边界校验，严格定位拒绝不提交，兼容定位诊断跳过且无状态修改；`nReserved` 未定义未使用，不验证对象/范围/冲突规则。合法 framing 后 WCS 校正未实现，按 UnsupportedPolicy Fail/Warn/Ignored 明示，非规范 no-op；仅结构完成，语义/测试未审计 |
 | EMR_SETLINKEDUFIS | 119 | Linked UFI 状态 |
 | EMR_FORCEUFIMAPPING | 109 | 强制 UFI 映射 |
 | EMR_PIXELFORMAT | 104 | 像素格式 |
@@ -431,26 +431,26 @@
 | EMR_INTERSECTCLIPRECT | 30 | 相交矩形（24 字节半开矩形，无界默认可收紧为有限裁剪，已有区域按 AND 规范化，可为显式空；畸形/超预算不提交部分状态，已有 ROP/DIB/路径裁剪回归；状态未审计） |
 | EMR_SCALEVIEWPORTEXTEX | 31 | 24 字节四 signed int32 (xNum,xDenom,yNum,yDenom)；零因子先拒绝，固定模式本地 no-op，仅 ISOTROPIC/ANISOTROPIC 按本地向零截断和 signed32 范围处理，任一轴溢出两轴原子不提交；真实 wire/独立变换/SVG 缩放恢复有限回归，未完成完整规范语义审计 |
 | EMR_SCALEWINDOWEXTEX | 32 | 24 字节四 signed int32 (xNum,xDenom,yNum,yDenom)；零因子先拒绝，固定模式本地 no-op，仅 ISOTROPIC/ANISOTROPIC 按本地向零截断和 signed32 范围处理，任一轴溢出两轴原子不提交；真实 wire/独立变换/SVG 缩放恢复有限回归，未完成完整规范语义审计 |
-| EMR_MOVETOEX | 27 | 当前点 |
-| EMR_LINETO | 54 | 直线 |
+| EMR_MOVETOEX | 27 | 16 字节固定头加 PointL；统一 framing 拒绝畸形，严格/兼容恢复不推进 current 或消费 pending path；合法回放更新当前位置，路径内写入 pending move 不绘制，路径外仅置 current；位置变换/完整序列未审计 |
+| EMR_LINETO | 54 | 16 字节固定头加 PointL；统一 framing 拒绝畸形，严格/兼容恢复不绘制或改 current；合法回放路径外立即描线、路径内追加 pending line，均更新 current；既有段目标 (31,42) 回调仅有限回归证据，线帽/连接/ROP/裁剪/变换及 GDI 精度未审计 |
 | EMR_ANGLEARC | 41 | 角度弧 |
 | EMR_ARC | 45 | 弧（仅描边、不改 current；按方向近似采样） |
 | EMR_ARCTO | 55 | 弧并更新当前点（End 归一化，路径内/外连线语义已补齐） |
 | EMR_CHORD | 46 | 弦形 |
-| EMR_ELLIPSE | 42 | 椭圆 |
+| EMR_ELLIPSE | 42 | 24 字节含 Box RectL；统一 framing 原子拒绝畸形，合法回放按画刷/画笔分派 fillEllipse/strokeEllipse；recorder 检查两个相同 Box 回调；ArcDirection 未接入，椭圆采样/PS_NULL/GDI 像素近似未审计 |
 | EMR_PIE | 47 | 饼形 |
-| EMR_RECTANGLE | 43 | 矩形 |
-| EMR_ROUNDRECT | 44 | 圆角矩形 |
-| EMR_BEGINPATH | 59 | 开始路径（纯 Go Raster 真实 wire 路径序列与独立 oracle 已有证据；状态未审计） |
-| EMR_ENDPATH | 60 | 结束路径（ENDPATH 后仍可填充、FILLPATH 消费 pending；状态未审计） |
-| EMR_CLOSEFIGURE | 61 | 闭合图形（显式闭合与未闭合尾部的填充/描边差异已有 wire 证据；状态未审计） |
-| EMR_FILLPATH | 62 | 填充路径（多环整区扫描支持 WINDING/ALTERNATE 镂空、图案/ROP/clip、BS_NULL 不填充；仅 Raster 直线近似，状态未审计） |
-| EMR_STROKEANDFILLPATH | 63 | 描边并填充路径（先填后描、BS_NULL 仅描边已有轴对齐 wire/oracle 证据；状态未审计） |
-| EMR_STROKEPATH | 64 | 描边路径（仅描边、不闭合未闭合尾、路径外 LINETO 与 ABORTPATH 行为已有 wire 证据；状态未审计） |
-| EMR_FLATTENPATH | 65 | 曲线展平 |
-| EMR_WIDENPATH | 66 | 路径展宽 |
+| EMR_RECTANGLE | 43 | 24 字节含 Box RectL；统一 framing 原子拒绝畸形，合法回放按画刷/画笔分派 fillRect/strokeRect；recorder 检查两个相同 Box 回调；ArcDirection、PS_NULL 调整、裁剪/变换及精确 GDI 像素未审计 |
+| EMR_ROUNDRECT | 44 | 32 字节含 Box RectL 与 Corner SizeL；统一 framing 原子拒绝畸形，合法回放将 Box/Corner 传给 fillRoundRect/strokeRoundRect；recorder 只检查两次 Box 回调，未单独断言 Corner；圆角逼近/PS_NULL/ArcDirection/GDI 差分未审计 |
+| EMR_BEGINPATH | 59 | 开始路径（仅 8 字节公共头；统一 framing 原子拒绝畸形，合法回归进入 path mode 并重置 pending path、无绘制。重复 BEGINPATH 等前置约束未新增校验；纯 Go Raster 真实 wire 路径序列/独立 oracle 仍为有限直线近似，语义/测试未审计） |
+| EMR_ENDPATH | 60 | 结束路径（仅 8 字节公共头；统一 framing 原子拒绝畸形，合法回归置 inPath=false、保留 pending path 与 current、无绘制。ENDPATH 后仍可填充、FILLPATH 消费 pending 的历史证据保留；前置/重复括号约束及语义/测试未审计） |
+| EMR_CLOSEFIGURE | 61 | 闭合图形（仅 8 字节公共头；统一 framing 原子拒绝畸形，合法回归调用既有 path.closeFigure，开放两点路径追加 Close 点并保持 inPath/current。显式闭合与未闭合尾的填充/描边差异仍为有限 wire 证据；前置条件/曲环/GDI 未审计） |
+| EMR_FILLPATH | 62 | 填充路径（24 字节含 Bounds RectL，仅检查存在不校验数值语义；统一 framing 原子拒绝畸形，合法回归 fillPath 后清 pending/退出 path mode、当前点不变。多环整区 WINDING/ALTERNATE 镂空、图案/ROP/clip、BS_NULL 不填充的历史证据仅 Raster 直线近似；开放轮廓/曲线/变换/Bounds/GDI 未审计） |
+| EMR_STROKEANDFILLPATH | 63 | 描边并填充路径（24 字节含 Bounds RectL，仅检查存在不校验数值语义；统一 framing 原子拒绝畸形，合法回归先 fillPath 再 strokePath、保留一次描边/两点路径数据后清 pending/退出 path mode。轴对齐先填后描与 BS_NULL 仅描边的历史证据有限；复杂描边/曲线/变换/Bounds/GDI 未审计） |
+| EMR_STROKEPATH | 64 | 描边路径（24 字节含 Bounds RectL，仅检查存在不校验数值语义；统一 framing 原子拒绝畸形，合法回归仅 strokePath、不闭合开放尾、清 pending/退出 path mode。仅描边/未闭合尾/路径外 LINETO 与 ABORTPATH 的历史 wire 证据为 Raster 近似；复杂描边/曲线/变换/Bounds/GDI 未审计） |
+| EMR_FLATTENPATH | 65 | 曲线展平（仅 8 字节公共头；统一 framing 原子拒绝畸形，合法回归进入既有 flatten 算法，两点开放直线路径仍为两点且第二点/非路径状态保持。仅可观察结果回归，未证明曲线真展平、洞/变换/精度/上限或 GDI 等价；语义/测试未审计） |
+| EMR_WIDENPATH | 66 | 路径展宽（仅 8 字节公共头；统一 framing 原子拒绝畸形，合法回归进入既有 widen 算法，默认画笔下两点开放路径得到五点 pending path、inPath 保持 false。未验证 GDI 形状等价、端帽/连接/曲线/洞/变换/上限；语义/测试未审计） |
 | EMR_SELECTCLIPPATH | 67 | 路径裁剪（校验 12 字节头及 RegionMode 后仍按 UnsupportedPolicy 报告 Unsupported；不以路径/外接矩形替代，不修改 clip/meta 或绘制，不支持任意路径裁剪；状态未审计） |
-| EMR_ABORTPATH | 68 | 中止路径 |
+| EMR_ABORTPATH | 68 | 中止路径（仅 8 字节公共头；统一 framing 拒绝畸形且不消费 pending path/不改 current；合法回放清空 pending、置 inPath=false，保留 current (9,2)，无绘制。此前其它路径记录的历史 Raster 证据不单独证明本条，括号前置条件与 GDI 语义/测试仍未审计） |
 | EMR_EXTSELECTCLIPRGN | 75 | 扩展裁剪区域（校验大小/段布局/模式；有限 RegionData 按本地严格策略解析并规范化，支持 AND/OR/XOR/DIFF/COPY；从无界默认仅 AND/COPY 得有限区域，其余报告 Unsupported；畸形、尾随或超预算不提交，定向回归覆盖，状态未审计） |
 | EMR_FILLRGN | 71 | 填充区域（校验 wire 布局/RegionData/Bounds，按显式实色或 24 位图案画刷经 Raster 裁剪和 ROP2 近似回放；畸形诊断不绘制；状态未审计） |
 | EMR_FRAMERGN | 72 | 框架区域（校验布局/Bounds，Raster 对角蚀刻边带、支持显式画刷与当前裁剪/元区域；无常驻 GDI 精确差分；状态未审计） |
@@ -477,10 +477,14 @@
 | EMR_POLYPOLYLINE16 | 90 | 16-bit 多组折线；结构校验/回放/后端证据已登记，语义/测试未审计 |
 | EMR_POLYPOLYGON16 | 91 | 16-bit 多组多边形；结构校验/回放/后端证据已登记，语义/测试未审计 |
 | EMR_POLYDRAW16 | 92 | 16-bit 混合绘制（前批补齐执行语义） |
-| EMR_SETPIXELV | 15 | 单像素 |
+| EMR_SETPIXELV | 15 | 单像素（20 字节含 PointL 与 ColorRef；统一 framing 原子拒绝畸形，非零 ColorRef.Reserved 在坐标转换/绘制前严格定位或被兼容 handler 诊断跳过，拒绝不改 DC、恢复后合法像素可绘制；recorder 仅验证单像素回调，精确坐标变换/裁剪/GDI 精度/alpha 与完整语义/测试未审计） |
 | EMR_EXTFLOODFILL | 53 | 洪泛填充（仅 Raster 四邻接近似；模式校验/Diag/Unsupported 可观测；其他后端未实现） |
 
 **多几何族本批证据与边界：** 上述 14 条记录（POLYBEZIER/POLYGON/POLYLINE、POLYBEZIERTO/POLYLINETO、POLYPOLYLINE/POLYPOLYGON 及对应 16-bit 变体）现已补齐固定头、Count/PolyCount 与数组边界、整数溢出及 MaxPoints 校验；严格模式失败返回带记录定位的 `ParseError` 且不产生绘制，兼容模式对畸形记录生成诊断并跳过。合法流支持 32/16-bit、相对/累计坐标与负的 16-bit 坐标、开放折线、多边形画刷填充/画笔闭合环、多组独立绘制和未引用尾点不绘制；Path 记录回放及 `RasterDevice` 的填充模式/像素近似已有定向测试。**边界：** 多组校验采用 GDI 每组至少两点的策略，与 MS-EMF 多组记录措辞的差异仍待逐章审计；32-bit `POLYBEZIERTO` 的非完整三控制点尾部按规范裁剪且不推进当前位置。Bezier 展平、像素舍入和抗锯齿属于实现近似，尚未与精确 GDI/亚像素行为做差分；本条目不把自测或 Go 语句覆盖率当作语义/测试完成的独立审计。
+
+**固定几何、像素与路径 framing 的本批证据与边界：** 上述 15 条记录共用 `records_play_geom.go` 的固定字段与声明长度校验：严格模式对畸形返回带定位的 `ParseError` 且不绘制或提交状态；兼容 handler 定位诊断后跳过，保留 DC/pending path 以便后续合法记录继续，允许对齐的声明 padding 并忽略声明范围外字节。`EMR_SETPIXELV` 另外要求 `ColorRef.Reserved == 0`。`geom_path_records_test.go` 覆盖合法直接回放和真实 wire、畸形头/截断/padding/恢复、不支持或未知固定几何记录的防御拒绝（严格定位、兼容诊断、均无副作用）及 `Reserved` 的原子拒绝；真实 wire 的严格 scanner 可先于 handler 拒绝基本坏头，非严格 scanner 对这类坏头可静默停止（不等同于 handler 诊断）。`EMR_ELLIPSE`/`EMR_RECTANGLE`/`EMR_ROUNDRECT` 的 recorder 断言仅验证框回调，不区分填充/描边类型或单独检查 Corner；`Bounds` 仅检查字段存在；路径合法回放沿用既有直线/算法，不用有限回归证明曲线展平、圆角近似、复杂描边、变换或 GDI 精确一致。本批只将结构状态标为“结构完成”，语义/测试仍全部“未审计”。
+
+**对象表四条记录的本批证据与边界：** `records_play_objects.go` 将 `EMR_CREATEBRUSHINDIRECT`/`EMR_CREATEPEN`/`EMR_SELECTOBJECT`/`EMR_DELETEOBJECT` 接入真实 `EMR` 回放路径，按本地固定长度政策校验 24/28/12 字节。严格模式对畸形 framing 或字段约束返回带记录定位的 `ParseError`（`ErrInvalidEMF`/`ErrTruncated`），不提交对象表、选择或绘制；兼容 handler 写定位诊断并跳过且保留旧状态。`object_table_records_test.go` 覆盖字段/句柄/容量矩阵及直接调用，`object_table_wire_test.go` 覆盖合法完整 wire、严格原子拒绝、兼容恢复、Unsupported 策略与容量。`MaxObjects` 在字段校验后执行：严格资源失败为定位的 `ErrResourceLimit`，兼容为静默本地拒绝。`CREATEPEN` 取 `Width.x`、忽略 `y`，几何宽保存为原始 u32 的 double；`CREATEBRUSHINDIRECT` 的 hatch 只保留字段，后端按前景 RGB 近似，不创建实体图案。合法创建不隐式选中；同句柄替换后，原本选中的旧对象身份保持不变，显式重选才切换；删除当前选中画刷/画笔回退本地白刷/黑笔，未选中删除不改选择；缺失或重复普通删除沿用本地无害 no-op，不作规范错误分类承诺。`SELECTOBJECT` 禁止 0/无效 stock，未实现合法 stock 按策略可观测；缺失普通句柄严格拒绝或兼容诊断。`TestObjectTableRenderEvidence` 使用严格 `Play` 和 `NewRenderBackend` 的 `renderProbe` 检查矩形 fill/stroke 回调：创建前默认白/黑、创建后未选仍用旧对象、显式选择、同句柄替换后未重选仍用旧对象、重选后新绿刷/黄虚线几何笔、删选中对象回默认，以及 `BS_NULL`/`PS_NULL` 分别抑制填充/描边。此为有限后端近似和本地对象模型证据，不核实 SVG/Raster 像素、Windows GDI 差分、复杂变换/精度、完整线型/端帽/连接/相位语义、图案/纹理、非矩形消费者或完整句柄生命周期。仅四条结构状态标为“结构完成”，语义/测试仍为“未审计”。
 
 **ColorAdjustment / EXTFLOODFILL 本批证据与边界：** `EMR_SETCOLORADJUSTMENT` 现有证据仅为固定 32 字节记录的严格/兼容校验、12 个字段原样解码（含 int16 符号）、非法尺寸/尾随字节不覆盖旧值，以及 `SaveDC`/`RestoreDC` 保存恢复；负片、对数、gamma、黑/白参考、对比度/亮度/色彩/色调数学，`STRETCH_HALFTONE` 下的 `EMR_STRETCHBLT`/`EMR_STRETCHDIBITS` 集成，以及 `EMR_DELETEOBJECT` 生命周期联动均未实现，不将枚举登记当作颜色处理完成。`EMR_EXTFLOODFILL` 已按 §2.3.5.6 字段布局实现最少 24 字节校验和 FloodFillMode 0/1 校验，严格/兼容模式对非法记录返回错误或诊断且不绘制，非 Raster 后端经 `UnsupportedPolicy` 可观测且不误调用 `drawPixel`。只有 Raster 后端提供基于填充前图像发现区域的四邻接近似填充：使用当前画刷/图案（含 alpha）、ROP2、映射与裁剪，保留 DC 状态；定向用例及随机 800 组小网格与测试内独立 BFS oracle 对照，不等同于 Windows GDI 精确行为、抗锯齿或完整规范审计。实际接受额外尾随字节，完整尾随/对齐规则仍待复核；三域及上述两条记录仍保守保留“未审计”。
 
@@ -488,15 +492,15 @@
 
 | 记录 | 类型 | 主要工作 |
 |---|---:|---|
-| EMR_SELECTOBJECT | 37 | 选择 GDI 对象；当前记录层仅宽松分支，DC helper 支持有限对象族 |
-| EMR_CREATEPEN | 38 | 创建画笔 |
-| EMR_CREATEBRUSHINDIRECT | 39 | 创建逻辑画刷 |
-| EMR_DELETEOBJECT | 40 | 删除对象；当前记录层仅宽松分支，DC helper 在删除选中对象时恢复本地默认 |
+| EMR_SELECTOBJECT | 37 | 有限对象表选择：12 字节固定 framing，禁止 0；0..8、0xD、0x12/0x13 的 stock 本地映射，未实现合法 stock 按 Unsupported 策略可观测；普通缺失句柄严格拒绝/兼容诊断，已有但不可选类别报告 Unsupported；不隐式选择创建对象，显式选择才改变矩形消费；仅结构完成，完整 stock/错误分类/生命周期未审计 |
+| EMR_CREATEPEN | 38 | 有限本地画笔创建：28 字节固定 framing、LogPen 字段校验、只取 Width.x 并忽略 y，几何宽保留原始 u32 数值，扩展字段留零；创建不隐式选中，容量在字段校验后执行；真实 wire 仅验证矩形后端有限 RGB/宽/线型与近似端帽/连接；仅结构完成，完整样式/精度/非矩形消费者未审计 |
+| EMR_CREATEBRUSHINDIRECT | 39 | 有限本地画刷创建：24 字节固定 framing、LogBrushEx 字段校验，支持 BS_SOLID/BS_HATCHED/BS_NULL 的本地模型；保留 hatch 字段但后端仅近似前景 RGB，不创建图案；创建不隐式选中；仅结构完成，图案/纹理及完整语义未审计 |
+| EMR_DELETEOBJECT | 40 | 12 字节固定 framing，拒绝 0 与 stock 句柄；普通删除按本地对象身份匹配，删除当前选中的画刷/画笔恢复本地默认，未选中对象删除不影响选择；缺失/重复普通删除沿用本地无害 no-op 政策；矩形消费证据有限；仅结构完成，完整 GDI 生命周期/规范错误分类未审计 |
 | EMR_SELECTPALETTE | 48 | 选择调色板：12 字节严格/兼容校验，仅保存选择状态；DEFAULT_PALETTE 为本地 256 项替代，无绘制消费者 |
 | EMR_CREATEPALETTE | 49 | 创建调色板：校验 LogPalette/Count/Reserved-BGR，仅对象状态，不执行设备映射 |
 | EMR_SETPALETTEENTRIES | 50 | 设置调色板项：按 wire Blue/Green/Red 解码，校验后本地修改；零条不改、越界增长/透明补项为本地政策 |
 | EMR_RESIZEPALETTE | 51 | 调整调色板大小：1..0x400，缩保留前缀/扩补不透明白为本地政策 |
-| EMR_REALIZEPALETTE | 52 | 实现调色板：仅最小长度检查，映射未实现，不能视为规范 no-op |
+| EMR_REALIZEPALETTE | 52 | 实现调色板：有限本地固定 8 字节 framing（声明 Size 对齐/最小值/实有边界），严格定位拒绝不提交，兼容定位诊断跳过且无状态修改；有效 framing 后设备调色板映射未实现，按 UnsupportedPolicy Fail/Warn/Ignored 明示，非规范 no-op；仅结构完成，语义/测试未审计 |
 | EMR_EXTCREATEFONTINDIRECTW | 82 | 创建字体（已解析全字段；渲染使用 height/face/weight/italic） |
 
 
@@ -504,7 +508,7 @@
 | EMR_CREATEDIBPATTERNBRUSHPT | 94 | DIB 图案画刷 |
 | EMR_EXTCREATEPEN | 95 | 扩展画笔；部分解析/回放：校验 LogPenEx 字段、entries/DIB 区间与样式关系，几何/cosmetic 笔宽及 USERSTYLE 进入 DC/SVG，Raster 实线近似；纹理仅保存未绘制，完整规范审计未完成 |
 
-**调色板与对象图有限证据（三状态均为“未审计”）**：`CREATEPALETTE` / `SETPALETTEENTRIES` / `RESIZEPALETTE` / `SELECTPALETTE` 仅有有限对象、选择与内部修改；真实 wire 定向回归验证 `SAVEDC` / `RESTOREDC` 的嵌套独立克隆、选中删除后的恢复及本地默认替代。未证明设备调色板映射、索引颜色输出、完整 GDI 句柄寿命、规范补项策略或上述记录的完整结构/语义/测试审计。`REALIZEPALETTE` 仅最小长度检查，`COLORCORRECTPALETTE` 为无条件占位 no-op，两者均非已实现或规范 no-op。颜色空间记录只宽松登记空 data 对象身份/选择字段，不代表 LogColorSpace/W、WCS 或 ICC profile。
+**调色板与对象图有限证据（三状态均为“未审计”）**：`CREATEPALETTE` / `SETPALETTEENTRIES` / `RESIZEPALETTE` / `SELECTPALETTE` 仅有有限对象、选择与内部修改；真实 wire 定向回归验证 `SAVEDC` / `RESTOREDC` 的嵌套独立克隆、选中删除后的恢复及本地默认替代。未证明设备调色板映射、索引颜色输出、完整 GDI 句柄寿命、规范补项策略或上述记录的完整结构/语义/测试审计。`REALIZEPALETTE` 与 `COLORCORRECTPALETTE` 现仅增加有限本地固定 8/24 字节 framing 与严格/兼容拒绝政策：畸形记录不修改状态；有效 framing 后设备映射/WCS 校正仍未实现，按 `UnsupportedPolicy` 明示且不改调色板、DC 或快照，不是规范 no-op。两者在台账仅保守登记“结构完成”，语义/测试仍未审计；`nReserved` 为未定义且未使用的字段。颜色空间记录只宽松登记空 data 对象身份/选择字段，不代表 LogColorSpace/W、WCS 或 ICC profile。
 
 ### 5.5 位图、传输、混合和渐变
 
@@ -682,6 +686,8 @@ TextureBrush、LinearGradient 与 PathGradient 回放现已覆盖 Tile、TileFli
 
 | 2026-12-30 | P2/N1 局部：23 条固定宽度 DC 状态/变换记录 | 新增 `records_play_state.go`，对 23 条记录统一固定宽度 framing（12/16/24/32/36 字节）、派发、声明 Size 对齐/最小值/截断校验及按值提交；硬枚举与颜色保留字节非法不提交，软字段保真，SCALE 溢出原子拒绝、固定模式本地 no-op，世界变换保留 float32 位型与 LEFT/RIGHT GDI 顺序，全字段 SAVE/RESTORE 保真。新增 `state_records_test.go`、`state_records_transforms_test.go`、`state_records_snapshot_test.go`、`state_render_test.go`，共 21 个顶层测试覆盖真实 wire 正反例、变换、嵌套/位级/对象隔离快照和有限真实 SVG/Raster 独立 oracle。台账为 23 条补实现/测试链接与保守 notes，MS-EMF record 结构完成 42/119，语义 0/119、测试 0/119；同步双语 README、覆盖矩阵与本日志。仅结构标注，保留原有弧方向缺口和受限消费者说明。 | `go test . -run '^TestStateRecords' -count=1 -v` PASS（21 个顶层测试）；`go test ./... -count=1` PASS（0.823s）；`go vet ./...` PASS；`go test ./... -race -count=1` PASS（7.518s）；`gofmt -l records_play_state.go state_render_test.go state_records_test.go state_records_transforms_test.go state_records_snapshot_test.go` 无输出；`git -c core.whitespace=cr-at-eol diff --check` 无输出；修改台账后 `go test . -run '^TestProtocolCoverageLedger$' -v -count=1` PASS（MS-EMF/record/: structure 42/119, semantics 0/119, tests 0/119）。 | 待提交 | 仅有限独立自写 SVG/Raster oracle 回归，不是 Windows GDI 差分；`bkMode`、`stretchMode`、`mapperFlags`、`icmMode`、`layout`、`textBreakExtra`、`textJustification` 仅保存状态。SCALE 舍入/溢出为本地政策，miter 非所有位型可渲染，新 Raster 像素仅 COPY/XORPEN 与有限映射，新 SVG 文本/布局未专项验证，未完成完整结构/语义/测试审计。未运行本批 coverage、fuzz、跨平台 build 或真实文件/GDI 差分，不宣称 P2/N1 或协议 100% 完成。 |
 | 2026-12-30 | P2/N1 局部：有限调色板记录与独立对象图恢复证据 | 生产实现覆盖 `EMR_CREATEPALETTE` / `EMR_SETPALETTEENTRIES` / `EMR_RESIZEPALETTE` / `EMR_SELECTPALETTE` 的有限本地校验与内部对象/选择状态：非零 `LogPalette` 条目、Reserved 后 wire B/G/R（RGBA 不透明）、声明边界/对齐及本地范围/容量校验，`DEFAULT_PALETTE` 为全新的 256 项 3/3/2 替代；深克隆独立调色板及对象表，删除选中对象恢复本地默认。`palette_records_test.go` 新增真实严格 wire SAVE/编辑/增长/删除/嵌套 RESTORE 及默认选择隔离回归；修正 `state_records_snapshot_test.go` 嵌套失败测试为深拷贝值 oracle 并显式检查失败前后原始 live 选中指针、对象表映射与栈结构不变。台账同步规范章节、实现/测试链接和有限 notes，调色板、对象生命周期关联及颜色空间占位共 14 项三状态均保守保持“未审计”。不实现设备调色板/索引映射/渲染颜色、WCS/ICC 或完整 GDI；`REALIZEPALETTE` 仍仅长度门槛，`COLORCORRECTPALETTE` 仅占位 no-op。定向回归通过；最终全量与 vet 结果另核实，不外推为规范审计完成。 |
+| 2026-12-30 | P2/N1 局部：对象表四条记录真实 wire 与有限矩形消费证据（继承生产实现） | `records_play_objects.go` 接入 `EMR_CREATEBRUSHINDIRECT`、`EMR_CREATEPEN`、`EMR_SELECTOBJECT`、`EMR_DELETEOBJECT`，按四条 24/28/12 字节本地固定长度政策进行严格/兼容 framing、字段、stock/缺失句柄与资源校验；严格拒绝不提交对象或选择，兼容定位诊断后跳过且保留旧状态。`object_table_records_test.go` 覆盖直接回放矩阵；`object_table_wire_test.go` 继承三个真实 wire 顶层测试（严格原子拒绝与兼容恢复、Unsupported 策略、容量与字段校验顺序）。本段追加 `TestObjectTableRenderEvidence`：合法完整 wire 经严格 `Play` 与 `RenderBackend`/`renderProbe` 验证矩形有限消费，覆盖创建未选、显式选择、同句柄替换后未重选仍消费旧身份、重选切换、删除选中回默认及 `BS_NULL`/`PS_NULL` 独立抑制；只验证有限回调，不宣称 hatch 图案化、精确 GDI、SVG/Raster 像素、复杂变换、非矩形消费者或完整对象生命周期。台账本批仅将四条更新为结构完成并给出真实章节/有限 notes，MS-EMF 记录结构 61/119、语义 0/119、测试 0/119，继承 15 条结构状态和 430 条清单及 `inventoryComplete=false` 保留；同步双语 README、§4.11、§5.4 与本证据边界。继承几何 15 条定向结果沿用前批日志，本段未独立重跑其定向选择器，已运行最终全量。 | 本批 `go test . -run '^TestObjectTableRenderEvidence$' -v -count=1` PASS（2.357s）；最终 `go test ./... -count=1 -timeout=180s` PASS（0.681s）；`go test ./... -race -count=1 -timeout=180s` PASS（5.657s）；`go vet ./...` PASS；`gofmt -l` 检查涉及的 13 个 Go 文件无输出；`go test . -run '^TestProtocolCoverageLedger$' -v -count=1` PASS（0.20s，MS-EMF/record/: structure 61/119, semantics 0/119, tests 0/119，其它域结构/语义/测试仍为 0）；`git -c core.whitespace=cr-at-eol diff --check` 无空白错误。 | 待提交 | 仅对象表四条且有限本地政策，语义/记录级测试审计仍未完成；完整 GDI 生命周期/错误分类、精确样式/图案/变换/像素等价及广域消费者未审计，不报协议总百分比。未运行 coverage、fuzz、跨平台 build 或真实文件/GDI 差分。 |
+| 2026-12-30 | P2/N1 局部：调色板效果的固定 wire framing 与 Unsupported 策略 | `records_play.go` 新增 `playPaletteEffectRecord`，`EMR_REALIZEPALETTE` 校验严格本地固定 8 字节、`EMR_COLORCORRECTPALETTE` 校验 24 字节；声明 Size 必须 4 字节对齐、至少固定字段且不超出实有数据，额外声明扩展拒绝。畸形记录严格定位 `ErrInvalidEMF`/`ErrTruncated` 且原子不执行，兼容由 handler 定位诊断并跳过且保留调色板/对象/快照；`nReserved` 为未定义且未使用字段，不限制位型，对象索引/条目范围/冲突规则未验证。有效 framing 后设备调色板映射与 WCS 校正未实现，按 `UnsupportedPolicy` Fail/Warn/Ignored 明示，不改调色板、DC 或栈，不视为规范 no-op。`names.go` 将 COLORCORRECT 的最小声明长度修为 24。新增 `palette_wire_test.go` 五个顶层测试覆盖 12 组合策略、默认 Warn 与同一 EMF 重放（诊断累计、DC 重置）、直接 framing 矩阵、reserved 任意位型及完整 wire 畸形 scanner/handler 分工；调整旧 NoOps/Params。台账仅将两条从历史占位改为“结构完成”，语义/测试仍“未审计”；MS-EMF 记录结构 63/119、语义 0/119、测试 0/119，全部 430 条清单和 `inventoryComplete=false` 保留；同步双语 README、§4.11、§5.1、§5.4。 | 本批 `go test . -run '^TestPaletteEffect' -count=1 -timeout=120s` PASS（2.772s，五个新顶层测试）；`go test . -run '^TestProtocolCoverageLedger$' -v -count=1` PASS（内部 0.21s；MS-EMF/record structure 63/119, semantics 0/119, tests 0/119）；最终 `go test ./... -count=1 -timeout=180s` PASS（0.812s）；`go test -race ./... -count=1 -timeout=180s` PASS（5.570s）；`go vet ./...` PASS；`gofmt -l names.go records_play.go records_play_test.go palette_wire_test.go` 无输出；更新文档后 `git -c core.whitespace=cr-at-eol diff --check` 无输出。 | 待提交 | 仅有限结构和策略证据，非 Windows GDI 对照；不实现设备/索引色映射、WCS/ICC 或色彩管理消费者，不验证 `ihPalette` 索引/范围/冲突；兼容 raw scanner 对 raw Size<8 可静默停在 prefix，其他畸形 framing 由 handler 诊断后继续，均非接受畸形记录。继承对象表批次生产实现与本轮修改共存，未提交。 |
 
 后续批次必须更新本表，并同步更新第 5、6 节覆盖矩阵。不得仅因代码中出现 case 就把记录状态标为完成。
 

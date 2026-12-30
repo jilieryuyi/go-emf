@@ -491,7 +491,7 @@ func TestExtCreatePenRenderTransformUnitsAndRestore(t *testing.T) {
 
 	t.Run("legacy dash formula remains for CREATEPEN", func(t *testing.T) {
 		data := buildEMF(
-			rawRec(EMR_CREATEPEN, bCat(bU32(1), bU32(PS_DASH), bI32(2), bI32(0), []byte{0, 180, 0, 0})),
+			rawRec(EMR_CREATEPEN, bCat(bU32(1), bU32(PS_DASH|PS_GEOMETRIC), bI32(2), bI32(0), []byte{0, 180, 0, 0})),
 			polyTSelect(1), polyRec(EMR_POLYLINE, PointL{10, 20}, PointL{150, 20}),
 		)
 		p := extRenderProbe(t, data, 200, 200)

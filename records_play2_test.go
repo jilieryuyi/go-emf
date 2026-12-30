@@ -1193,65 +1193,75 @@ func TestPlayRecordObjectsAndPaths(t *testing.T) {
 		t.Fatalf("default white brush not restored: %+v", e.dc.brush)
 	}
 
-	// MOVETOEX / LINETO in and out of path.
-	e.playRecord(EMR_MOVETOEX, rawRec(EMR_MOVETOEX, bCat(bI32(3), bI32(4))))
+	// MOVETOEX / LINETO in and out of path. Fixed-width geometry and path
+	// records need a minimally sized record even without drawing.
+	mustPlay := func(typ uint32, rec []byte) {
+		t.Helper()
+		if err := e.playRecord(typ, rec); err != nil {
+			t.Fatalf("%s: %v", RecordName(typ), err)
+		}
+	}
+	bare := func(typ uint32) []byte { return rawRec(typ, nil) }
+	ptRec := func(typ uint32, x, y int32) []byte { return rawRec(typ, bCat(bI32(x), bI32(y))) }
+	bounds := make([]byte, 16)
+	mustPlay(EMR_MOVETOEX, ptRec(EMR_MOVETOEX, 3, 4))
 	if e.dc.current != (PointL{3, 4}) {
 		t.Fatalf("moveto current=%v", e.dc.current)
 	}
-	e.playRecord(EMR_LINETO, rawRec(EMR_LINETO, bCat(bI32(9), bI32(9))))
+	mustPlay(EMR_LINETO, ptRec(EMR_LINETO, 9, 9))
 	if e.dc.current != (PointL{9, 9}) || len(e.dev.(*recDevice).strokes) != 1 {
 		t.Fatalf("lineto current=%v strokes=%v", e.dc.current, e.dev.(*recDevice).strokes)
 	}
 
 	// Path lifecycle.
-	e.playRecord(EMR_BEGINPATH, nil)
+	mustPlay(EMR_BEGINPATH, bare(EMR_BEGINPATH))
 	if !e.dc.inPath {
 		t.Fatal("beginpath did not enter path mode")
 	}
-	e.playRecord(EMR_MOVETOEX, rawRec(EMR_MOVETOEX, bCat(bI32(0), bI32(0))))
-	e.playRecord(EMR_LINETO, rawRec(EMR_LINETO, bCat(bI32(5), bI32(0))))
+	mustPlay(EMR_MOVETOEX, ptRec(EMR_MOVETOEX, 0, 0))
+	mustPlay(EMR_LINETO, ptRec(EMR_LINETO, 5, 0))
 	if len(e.dc.path.pts) != 2 {
 		t.Fatalf("path pts=%v", e.dc.path.pts)
 	}
-	e.playRecord(EMR_CLOSEFIGURE, nil)
-	e.playRecord(EMR_ENDPATH, nil)
+	mustPlay(EMR_CLOSEFIGURE, bare(EMR_CLOSEFIGURE))
+	mustPlay(EMR_ENDPATH, bare(EMR_ENDPATH))
 	if e.dc.inPath {
 		t.Fatal("endpath left inPath set")
 	}
 	// ABORTPATH clears the path.
-	e.playRecord(EMR_ABORTPATH, nil)
+	mustPlay(EMR_ABORTPATH, bare(EMR_ABORTPATH))
 	if len(e.dc.path.pts) != 0 || e.dc.inPath {
 		t.Fatalf("abortpath path=%v inPath=%v", e.dc.path.pts, e.dc.inPath)
 	}
-	e.playRecord(EMR_BEGINPATH, nil)
-	e.playRecord(EMR_MOVETOEX, rawRec(EMR_MOVETOEX, bCat(bI32(0), bI32(0))))
-	e.playRecord(EMR_LINETO, rawRec(EMR_LINETO, bCat(bI32(5), bI32(0))))
-	e.playRecord(EMR_ENDPATH, nil)
+	mustPlay(EMR_BEGINPATH, bare(EMR_BEGINPATH))
+	mustPlay(EMR_MOVETOEX, ptRec(EMR_MOVETOEX, 0, 0))
+	mustPlay(EMR_LINETO, ptRec(EMR_LINETO, 5, 0))
+	mustPlay(EMR_ENDPATH, bare(EMR_ENDPATH))
 
 	// FLATTENPATH / WIDENPATH.
-	e.playRecord(EMR_FLATTENPATH, nil)
-	e.playRecord(EMR_WIDENPATH, nil)
+	mustPlay(EMR_FLATTENPATH, bare(EMR_FLATTENPATH))
+	mustPlay(EMR_WIDENPATH, bare(EMR_WIDENPATH))
 
 	// FILLPATH / STROKEANDFILLPATH / STROKEPATH.
 	dev := e.dev.(*recDevice)
-	e.playRecord(EMR_BEGINPATH, nil)
-	e.playRecord(EMR_MOVETOEX, rawRec(EMR_MOVETOEX, bCat(bI32(0), bI32(0))))
-	e.playRecord(EMR_LINETO, rawRec(EMR_LINETO, bCat(bI32(5), bI32(0))))
-	e.playRecord(EMR_FILLPATH, nil)
+	mustPlay(EMR_BEGINPATH, bare(EMR_BEGINPATH))
+	mustPlay(EMR_MOVETOEX, ptRec(EMR_MOVETOEX, 0, 0))
+	mustPlay(EMR_LINETO, ptRec(EMR_LINETO, 5, 0))
+	mustPlay(EMR_FILLPATH, rawRec(EMR_FILLPATH, bounds))
 	if dev.paths != 1 || len(e.dc.path.pts) != 0 || e.dc.inPath {
 		t.Fatalf("fillpath paths=%d pts=%d inPath=%v", dev.paths, len(e.dc.path.pts), e.dc.inPath)
 	}
-	e.playRecord(EMR_BEGINPATH, nil)
-	e.playRecord(EMR_MOVETOEX, rawRec(EMR_MOVETOEX, bCat(bI32(0), bI32(0))))
-	e.playRecord(EMR_LINETO, rawRec(EMR_LINETO, bCat(bI32(5), bI32(0))))
-	e.playRecord(EMR_STROKEANDFILLPATH, nil)
+	mustPlay(EMR_BEGINPATH, bare(EMR_BEGINPATH))
+	mustPlay(EMR_MOVETOEX, ptRec(EMR_MOVETOEX, 0, 0))
+	mustPlay(EMR_LINETO, ptRec(EMR_LINETO, 5, 0))
+	mustPlay(EMR_STROKEANDFILLPATH, rawRec(EMR_STROKEANDFILLPATH, bounds))
 	if dev.paths != 3 || len(e.dc.path.pts) != 0 || e.dc.inPath {
 		t.Fatalf("strokeandfill paths=%d", dev.paths)
 	}
-	e.playRecord(EMR_BEGINPATH, nil)
-	e.playRecord(EMR_MOVETOEX, rawRec(EMR_MOVETOEX, bCat(bI32(0), bI32(0))))
-	e.playRecord(EMR_LINETO, rawRec(EMR_LINETO, bCat(bI32(5), bI32(0))))
-	e.playRecord(EMR_STROKEPATH, nil)
+	mustPlay(EMR_BEGINPATH, bare(EMR_BEGINPATH))
+	mustPlay(EMR_MOVETOEX, ptRec(EMR_MOVETOEX, 0, 0))
+	mustPlay(EMR_LINETO, ptRec(EMR_LINETO, 5, 0))
+	mustPlay(EMR_STROKEPATH, rawRec(EMR_STROKEPATH, bounds))
 	if dev.paths != 4 || len(e.dc.path.pts) != 0 || e.dc.inPath {
 		t.Fatalf("strokepath paths=%d", dev.paths)
 	}
@@ -1490,7 +1500,9 @@ func TestPlayRecordDrawingDispatch(t *testing.T) {
 	}
 	// RoundRect needs 32 bytes and must independently contribute draw callbacks.
 	beforeRound := len(dev.rects)
-	e.playRecord(EMR_ROUNDRECT, rawRec(EMR_ROUNDRECT, bCat(bI32(0), bI32(0), bI32(20), bI32(20), bI32(5), bI32(5))))
+	if err := e.playRecord(EMR_ROUNDRECT, rawRec(EMR_ROUNDRECT, bCat(bI32(0), bI32(0), bI32(20), bI32(20), bI32(5), bI32(5)))); err != nil {
+		t.Fatalf("roundrect: %v", err)
+	}
 	if len(dev.rects) <= beforeRound {
 		t.Fatalf("roundrect not drawn: %v", dev.rects)
 	}

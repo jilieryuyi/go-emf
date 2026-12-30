@@ -313,7 +313,10 @@ func (dc *deviceContext) selectObject(ih uint32) bool {
 		case 6, 7, 8:
 			dc.pen = stockPen(stockID)
 			return true
-		case 10: // SYSTEM_FONT approx
+		case 10: // 私有 helper 的旧近似；线格式 SELECTOBJECT 入口不会把 0xA 当作 SYSTEM_FONT。
+			dc.font = &fontObj{height: 12, weight: 400, face: "Microsoft YaHei"}
+			return true
+		case 0x0D: // SYSTEM_FONT 的确定性本地近似。
 			dc.font = &fontObj{height: 12, weight: 400, face: "Microsoft YaHei"}
 			return true
 		case defaultPaletteStockID:

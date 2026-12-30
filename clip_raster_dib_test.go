@@ -434,7 +434,13 @@ func crdSolidBrush(id uint32, r, g, b uint8) []byte {
 }
 
 func crdPen(id uint32, width int32, r, g, b uint8) []byte {
-	return emfRec(EMR_CREATEPEN, bCat(bU32(id), bU32(PS_SOLID), bI32(width), bI32(0), []byte{r, g, b, 0}))
+	style := uint32(PS_SOLID)
+	if width != 1 {
+		// MS-EMF §2.2.19: only geometric pens can have a width other than 1.
+		// Keep legacy penObj.extended=false rendering while using legal wire.
+		style |= PS_GEOMETRIC
+	}
+	return emfRec(EMR_CREATEPEN, bCat(bU32(id), bU32(style), bI32(width), bI32(0), []byte{r, g, b, 0}))
 }
 
 func crdFont(id uint32, height int32) []byte {

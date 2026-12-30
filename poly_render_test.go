@@ -14,7 +14,11 @@ func polyTRedBrush(id uint32) []byte {
 }
 
 func polyTGreenPen(id uint32, width int32) []byte {
-	return rawRec(EMR_CREATEPEN, bCat(bU32(id), bU32(PS_SOLID), bI32(width), bI32(0), []byte{0, 255, 0, 0}))
+	style := uint32(PS_SOLID)
+	if width != 1 {
+		style |= PS_GEOMETRIC
+	}
+	return rawRec(EMR_CREATEPEN, bCat(bU32(id), bU32(style), bI32(width), bI32(0), []byte{0, 255, 0, 0}))
 }
 
 func polyTSelect(id uint32) []byte { return rawRec(EMR_SELECTOBJECT, bU32(id)) }
@@ -129,7 +133,7 @@ func TestPolyRenderBackendPolygonAndPolyline(t *testing.T) {
 		strokes bool
 	}{
 		{"stock null pen", [][]byte{polyTSelect(8 | stockObjectFlag)}, false},
-		{"custom PS_NULL pen", [][]byte{rawRec(EMR_CREATEPEN, bCat(bU32(3), bU32(PS_NULL), bI32(4), bI32(0), []byte{0, 255, 0, 0})), polyTSelect(3)}, false},
+		{"custom PS_NULL pen", [][]byte{rawRec(EMR_CREATEPEN, bCat(bU32(3), bU32(PS_NULL|PS_GEOMETRIC), bI32(4), bI32(0), []byte{0, 255, 0, 0})), polyTSelect(3)}, false},
 		{"stock null brush", [][]byte{polyTSelect(5 | stockObjectFlag)}, true},
 		{"custom BS_HOLLOW brush", [][]byte{rawRec(EMR_CREATEBRUSHINDIRECT, bCat(bU32(3), bU32(BS_HOLLOW), []byte{255, 0, 0, 0}, bU32(0))), polyTSelect(3)}, true},
 		{"custom BS_NULL brush", [][]byte{rawRec(EMR_CREATEBRUSHINDIRECT, bCat(bU32(3), bU32(BS_NULL), []byte{255, 0, 0, 0}, bU32(0))), polyTSelect(3)}, true},
