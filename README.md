@@ -49,3 +49,8 @@ go get github.com/jilieryuyi/go-emf
 ```
 
 > This module is pure Go: `go.mod` has no external dependencies, and cgo is not required.
+
+
+## Protocol conformance roadmap
+
+The project tracks protocol implementation evidence in [docs/protocol-coverage.json](docs/protocol-coverage.json). The goal, scope boundaries, audit process, testing strategy, rendering conformance plan, and release gates are documented in [docs/ROADMAP-100.md](docs/ROADMAP-100.md) and the [protocol documentation index](docs/README.md). The 100% target is MS-EMF; MS-EMF+ is tracked separately. Current coverage is not 100% and must not be represented as such until all release criteria pass.
