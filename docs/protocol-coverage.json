@@ -3653,24 +3653,37 @@
       "constant": "EMR_GLSRECORD",
       "name": "EMR_GLSRECORD",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.9.2",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_escape.go"
       ],
       "testFiles": [
+        "escape_effects_test.go",
+        "escape_effects_wire_test.go",
+        "records_play_test.go",
         "core_test.go"
       ],
       "testNames": [
+        "TestEscapeEffectRecordsDirectFraming",
+        "TestEscapeEffectRecordsFields",
+        "TestEscapeEffectRecordsMetafileEscapes",
+        "TestEscapeEffectRecordsPayloadCoverage",
+        "TestEscapeEffectRecordsWirePolicies",
+        "TestEscapeEffectRecordsDefaultWarnsAndReplayResets",
+        "TestEscapeEffectRecordsWireMalformedFraming",
+        "TestPlayRecordParams",
+        "TestPlayRecordNoOps",
         "TestRecordNames"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "GLSRECORD 固定字段 12 字节：cbData 仅计数不解析 OpenGL 函数调用缓冲；不执行 OpenGL，不宣称完整 GDI。有限结构/策略证据：本地 framing 校验声明 Size 的 4 字节对齐、固定字段最小值与实有边界；计数字段以 uint64 求和检查负载不越过声明 Size（SETLINKEDUFIS 的 count×8 亦防 32 位乘法回绕），对齐 padding 与 Size 内未归属尾字节不解释，负载不解析、不分配。畸形 framing/计数越界在严格模式定位 ErrInvalidEMF/ErrTruncated 拒绝且不提交；兼容模式由 handler 定位诊断并跳过（既有 raw scanner 在 Play 前拒绝畸形头，兼容对 raw Size<8 可静默停在 prefix，不进入 handler）。有效 framing 后不实现真实设备效果，而按 UnsupportedPolicy Fail/Warn/Ignored 明示未实现，非规范 no-op，且不改 DC/对象表/调色板/快照/栈；兼容 handler 诊断不表示效果受支持或规范 no-op。语义/测试状态保留未审计。"
     },
     {
       "id": "MS-EMF:record:103",
@@ -3680,24 +3693,37 @@
       "constant": "EMR_GLSBOUNDEDRECORD",
       "name": "EMR_GLSBOUNDEDRECORD",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.9.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_escape.go"
       ],
       "testFiles": [
+        "escape_effects_test.go",
+        "escape_effects_wire_test.go",
+        "records_play_test.go",
         "core_test.go"
       ],
       "testNames": [
+        "TestEscapeEffectRecordsDirectFraming",
+        "TestEscapeEffectRecordsFields",
+        "TestEscapeEffectRecordsMetafileEscapes",
+        "TestEscapeEffectRecordsPayloadCoverage",
+        "TestEscapeEffectRecordsWirePolicies",
+        "TestEscapeEffectRecordsDefaultWarnsAndReplayResets",
+        "TestEscapeEffectRecordsWireMalformedFraming",
+        "TestPlayRecordParams",
+        "TestPlayRecordNoOps",
         "TestRecordNames"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "GLSBOUNDEDRECORD 固定字段 28 字节：Bounds 为建议性字段不校验，cbData 仅计数 OpenGL 绘制缓冲；不执行 OpenGL，不宣称完整 GDI。有限结构/策略证据：本地 framing 校验声明 Size 的 4 字节对齐、固定字段最小值与实有边界；计数字段以 uint64 求和检查负载不越过声明 Size（SETLINKEDUFIS 的 count×8 亦防 32 位乘法回绕），对齐 padding 与 Size 内未归属尾字节不解释，负载不解析、不分配。畸形 framing/计数越界在严格模式定位 ErrInvalidEMF/ErrTruncated 拒绝且不提交；兼容模式由 handler 定位诊断并跳过（既有 raw scanner 在 Play 前拒绝畸形头，兼容对 raw Size<8 可静默停在 prefix，不进入 handler）。有效 framing 后不实现真实设备效果，而按 UnsupportedPolicy Fail/Warn/Ignored 明示未实现，非规范 no-op，且不改 DC/对象表/调色板/快照/栈；兼容 handler 诊断不表示效果受支持或规范 no-op。语义/测试状态保留未审计。"
     },
     {
       "id": "MS-EMF:record:104",
@@ -3707,24 +3733,37 @@
       "constant": "EMR_PIXELFORMAT",
       "name": "EMR_PIXELFORMAT",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.11.5",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_escape.go"
       ],
       "testFiles": [
+        "escape_effects_test.go",
+        "escape_effects_wire_test.go",
+        "records_play_test.go",
         "core_test.go"
       ],
       "testNames": [
+        "TestEscapeEffectRecordsDirectFraming",
+        "TestEscapeEffectRecordsFields",
+        "TestEscapeEffectRecordsMetafileEscapes",
+        "TestEscapeEffectRecordsPayloadCoverage",
+        "TestEscapeEffectRecordsWirePolicies",
+        "TestEscapeEffectRecordsDefaultWarnsAndReplayResets",
+        "TestEscapeEffectRecordsWireMalformedFraming",
+        "TestPlayRecordParams",
+        "TestPlayRecordNoOps",
         "TestRecordNames"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "PIXELFORMAT 固定 48 字节（含 40 字节 PixelFormatDescriptor）：nVersion 必须为 0x0001，dwFlags 不得同时含 PFD_DOUBLEBUFFER 与 PFD_SUPPORT_GDI；其余 PFD 字段与标志位不解释、不协商像素格式，不宣称 OpenGL 或完整 GDI。有限结构/策略证据：本地 framing 校验声明 Size 的 4 字节对齐、固定字段最小值与实有边界；计数字段以 uint64 求和检查负载不越过声明 Size（SETLINKEDUFIS 的 count×8 亦防 32 位乘法回绕），对齐 padding 与 Size 内未归属尾字节不解释，负载不解析、不分配。畸形 framing/计数越界在严格模式定位 ErrInvalidEMF/ErrTruncated 拒绝且不提交；兼容模式由 handler 定位诊断并跳过（既有 raw scanner 在 Play 前拒绝畸形头，兼容对 raw Size<8 可静默停在 prefix，不进入 handler）。有效 framing 后不实现真实设备效果，而按 UnsupportedPolicy Fail/Warn/Ignored 明示未实现，非规范 no-op，且不改 DC/对象表/调色板/快照/栈；兼容 handler 诊断不表示效果受支持或规范 no-op。语义/测试状态保留未审计。"
     },
     {
       "id": "MS-EMF:record:105",
@@ -3734,24 +3773,37 @@
       "constant": "EMR_DRAWESCAPE",
       "name": "EMR_DRAWESCAPE",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.6.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_escape.go"
       ],
       "testFiles": [
+        "escape_effects_test.go",
+        "escape_effects_wire_test.go",
+        "records_play_test.go",
         "core_test.go"
       ],
       "testNames": [
+        "TestEscapeEffectRecordsDirectFraming",
+        "TestEscapeEffectRecordsFields",
+        "TestEscapeEffectRecordsMetafileEscapes",
+        "TestEscapeEffectRecordsPayloadCoverage",
+        "TestEscapeEffectRecordsWirePolicies",
+        "TestEscapeEffectRecordsDefaultWarnsAndReplayResets",
+        "TestEscapeEffectRecordsWireMalformedFraming",
+        "TestPlayRecordParams",
+        "TestPlayRecordNoOps",
         "TestRecordNames"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "DRAWESCAPE 固定字段 16 字节：iEscape 必须是 MetafileEscapes 枚举值（0x0024 等未分配值拒绝），cjIn 仅计数转义输入缓冲；不调用打印机驱动。有限结构/策略证据：本地 framing 校验声明 Size 的 4 字节对齐、固定字段最小值与实有边界；计数字段以 uint64 求和检查负载不越过声明 Size（SETLINKEDUFIS 的 count×8 亦防 32 位乘法回绕），对齐 padding 与 Size 内未归属尾字节不解释，负载不解析、不分配。畸形 framing/计数越界在严格模式定位 ErrInvalidEMF/ErrTruncated 拒绝且不提交；兼容模式由 handler 定位诊断并跳过（既有 raw scanner 在 Play 前拒绝畸形头，兼容对 raw Size<8 可静默停在 prefix，不进入 handler）。有效 framing 后不实现真实设备效果，而按 UnsupportedPolicy Fail/Warn/Ignored 明示未实现，非规范 no-op，且不改 DC/对象表/调色板/快照/栈；兼容 handler 诊断不表示效果受支持或规范 no-op。语义/测试状态保留未审计。"
     },
     {
       "id": "MS-EMF:record:106",
@@ -3761,24 +3813,37 @@
       "constant": "EMR_EXTESCAPE",
       "name": "EMR_EXTESCAPE",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.6.2",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_escape.go"
       ],
       "testFiles": [
+        "escape_effects_test.go",
+        "escape_effects_wire_test.go",
+        "records_play_test.go",
         "core_test.go"
       ],
       "testNames": [
+        "TestEscapeEffectRecordsDirectFraming",
+        "TestEscapeEffectRecordsFields",
+        "TestEscapeEffectRecordsMetafileEscapes",
+        "TestEscapeEffectRecordsPayloadCoverage",
+        "TestEscapeEffectRecordsWirePolicies",
+        "TestEscapeEffectRecordsDefaultWarnsAndReplayResets",
+        "TestEscapeEffectRecordsWireMalformedFraming",
+        "TestPlayRecordParams",
+        "TestPlayRecordNoOps",
         "TestRecordNames"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "EXTESCAPE 固定字段 16 字节：iEscape 必须是 MetafileEscapes 枚举值（0x0024 等未分配值拒绝），cjIn 仅计数转义输入缓冲；不调用打印机驱动。有限结构/策略证据：本地 framing 校验声明 Size 的 4 字节对齐、固定字段最小值与实有边界；计数字段以 uint64 求和检查负载不越过声明 Size（SETLINKEDUFIS 的 count×8 亦防 32 位乘法回绕），对齐 padding 与 Size 内未归属尾字节不解释，负载不解析、不分配。畸形 framing/计数越界在严格模式定位 ErrInvalidEMF/ErrTruncated 拒绝且不提交；兼容模式由 handler 定位诊断并跳过（既有 raw scanner 在 Play 前拒绝畸形头，兼容对 raw Size<8 可静默停在 prefix，不进入 handler）。有效 framing 后不实现真实设备效果，而按 UnsupportedPolicy Fail/Warn/Ignored 明示未实现，非规范 no-op，且不改 DC/对象表/调色板/快照/栈；兼容 handler 诊断不表示效果受支持或规范 no-op。语义/测试状态保留未审计。"
     },
     {
       "id": "MS-EMF:record:108",
@@ -3815,24 +3880,37 @@
       "constant": "EMR_FORCEUFIMAPPING",
       "name": "EMR_FORCEUFIMAPPING",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.11.2",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_escape.go"
       ],
       "testFiles": [
+        "escape_effects_test.go",
+        "escape_effects_wire_test.go",
+        "records_play_test.go",
         "core_test.go"
       ],
       "testNames": [
+        "TestEscapeEffectRecordsDirectFraming",
+        "TestEscapeEffectRecordsFields",
+        "TestEscapeEffectRecordsMetafileEscapes",
+        "TestEscapeEffectRecordsPayloadCoverage",
+        "TestEscapeEffectRecordsWirePolicies",
+        "TestEscapeEffectRecordsDefaultWarnsAndReplayResets",
+        "TestEscapeEffectRecordsWireMalformedFraming",
+        "TestPlayRecordParams",
+        "TestPlayRecordNoOps",
         "TestRecordNames"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "FORCEUFIMAPPING 固定字段 16 字节：ufi.Checksum 与 ufi.Index 任意位型均合法且不解释；不执行 UFI 字体映射。有限结构/策略证据：本地 framing 校验声明 Size 的 4 字节对齐、固定字段最小值与实有边界；计数字段以 uint64 求和检查负载不越过声明 Size（SETLINKEDUFIS 的 count×8 亦防 32 位乘法回绕），对齐 padding 与 Size 内未归属尾字节不解释，负载不解析、不分配。畸形 framing/计数越界在严格模式定位 ErrInvalidEMF/ErrTruncated 拒绝且不提交；兼容模式由 handler 定位诊断并跳过（既有 raw scanner 在 Play 前拒绝畸形头，兼容对 raw Size<8 可静默停在 prefix，不进入 handler）。有效 framing 后不实现真实设备效果，而按 UnsupportedPolicy Fail/Warn/Ignored 明示未实现，非规范 no-op，且不改 DC/对象表/调色板/快照/栈；兼容 handler 诊断不表示效果受支持或规范 no-op。语义/测试状态保留未审计。"
     },
     {
       "id": "MS-EMF:record:110",
@@ -3842,24 +3920,37 @@
       "constant": "EMR_NAMEDESCAPE",
       "name": "EMR_NAMEDESCAPE",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.6.3",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_escape.go"
       ],
       "testFiles": [
+        "escape_effects_test.go",
+        "escape_effects_wire_test.go",
+        "records_play_test.go",
         "core_test.go"
       ],
       "testNames": [
+        "TestEscapeEffectRecordsDirectFraming",
+        "TestEscapeEffectRecordsFields",
+        "TestEscapeEffectRecordsMetafileEscapes",
+        "TestEscapeEffectRecordsPayloadCoverage",
+        "TestEscapeEffectRecordsWirePolicies",
+        "TestEscapeEffectRecordsDefaultWarnsAndReplayResets",
+        "TestEscapeEffectRecordsWireMalformedFraming",
+        "TestPlayRecordParams",
+        "TestPlayRecordNoOps",
         "TestRecordNames"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "NAMEDESCAPE 固定字段 20 字节：iEscape 必须是 MetafileEscapes 值；cjDriver 必须为偶数且至少 2（空名也需 UTF-16LE 终止符），cjDriver+cjIn 不得越过声明 Size，仅检查 DriverName 末两字节为零；不校验名字内部嵌入 NUL、不校验 cjIn 奇偶、不解码名字。20 字节仅固定字段最小值，合法线帧至少 24 字节；不加载或调用打印机驱动。有限结构/策略证据：本地 framing 校验声明 Size 的 4 字节对齐、固定字段最小值与实有边界；计数字段以 uint64 求和检查负载不越过声明 Size（SETLINKEDUFIS 的 count×8 亦防 32 位乘法回绕），对齐 padding 与 Size 内未归属尾字节不解释，负载不解析、不分配。畸形 framing/计数越界在严格模式定位 ErrInvalidEMF/ErrTruncated 拒绝且不提交；兼容模式由 handler 定位诊断并跳过（既有 raw scanner 在 Play 前拒绝畸形头，兼容对 raw Size<8 可静默停在 prefix，不进入 handler）。有效 framing 后不实现真实设备效果，而按 UnsupportedPolicy Fail/Warn/Ignored 明示未实现，非规范 no-op，且不改 DC/对象表/调色板/快照/栈；兼容 handler 诊断不表示效果受支持或规范 no-op。语义/测试状态保留未审计。"
     },
     {
       "id": "MS-EMF:record:111",
@@ -3904,24 +3995,37 @@
       "constant": "EMR_SETICMPROFILEA",
       "name": "EMR_SETICMPROFILEA",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.11.15",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_escape.go"
       ],
       "testFiles": [
+        "escape_effects_test.go",
+        "escape_effects_wire_test.go",
+        "records_play_test.go",
         "core_test.go"
       ],
       "testNames": [
+        "TestEscapeEffectRecordsDirectFraming",
+        "TestEscapeEffectRecordsFields",
+        "TestEscapeEffectRecordsMetafileEscapes",
+        "TestEscapeEffectRecordsPayloadCoverage",
+        "TestEscapeEffectRecordsWirePolicies",
+        "TestEscapeEffectRecordsDefaultWarnsAndReplayResets",
+        "TestEscapeEffectRecordsWireMalformedFraming",
+        "TestPlayRecordParams",
+        "TestPlayRecordNoOps",
         "TestRecordNames"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "SETICMPROFILEA 固定字段 20 字节：dwFlags 任意位型不解释，cbName/cbData 仅计数名字与原始配置数据；规范未要求终止符或偶数长度，故不校验；不加载 ICM 配置，不宣称 ICM/ICC。有限结构/策略证据：本地 framing 校验声明 Size 的 4 字节对齐、固定字段最小值与实有边界；计数字段以 uint64 求和检查负载不越过声明 Size（SETLINKEDUFIS 的 count×8 亦防 32 位乘法回绕），对齐 padding 与 Size 内未归属尾字节不解释，负载不解析、不分配。畸形 framing/计数越界在严格模式定位 ErrInvalidEMF/ErrTruncated 拒绝且不提交；兼容模式由 handler 定位诊断并跳过（既有 raw scanner 在 Play 前拒绝畸形头，兼容对 raw Size<8 可静默停在 prefix，不进入 handler）。有效 framing 后不实现真实设备效果，而按 UnsupportedPolicy Fail/Warn/Ignored 明示未实现，非规范 no-op，且不改 DC/对象表/调色板/快照/栈；兼容 handler 诊断不表示效果受支持或规范 no-op。语义/测试状态保留未审计。"
     },
     {
       "id": "MS-EMF:record:113",
@@ -3931,24 +4035,37 @@
       "constant": "EMR_SETICMPROFILEW",
       "name": "EMR_SETICMPROFILEW",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.11.16",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_escape.go"
       ],
       "testFiles": [
+        "escape_effects_test.go",
+        "escape_effects_wire_test.go",
+        "records_play_test.go",
         "core_test.go"
       ],
       "testNames": [
+        "TestEscapeEffectRecordsDirectFraming",
+        "TestEscapeEffectRecordsFields",
+        "TestEscapeEffectRecordsMetafileEscapes",
+        "TestEscapeEffectRecordsPayloadCoverage",
+        "TestEscapeEffectRecordsWirePolicies",
+        "TestEscapeEffectRecordsDefaultWarnsAndReplayResets",
+        "TestEscapeEffectRecordsWireMalformedFraming",
+        "TestPlayRecordParams",
+        "TestPlayRecordNoOps",
         "TestRecordNames"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "SETICMPROFILEW 固定字段 20 字节：dwFlags 任意位型不解释，cbName/cbData 仅计数名字与原始配置数据；规范未要求终止符或偶数长度，故不校验；不加载 ICM 配置，不宣称 ICM/ICC。有限结构/策略证据：本地 framing 校验声明 Size 的 4 字节对齐、固定字段最小值与实有边界；计数字段以 uint64 求和检查负载不越过声明 Size（SETLINKEDUFIS 的 count×8 亦防 32 位乘法回绕），对齐 padding 与 Size 内未归属尾字节不解释，负载不解析、不分配。畸形 framing/计数越界在严格模式定位 ErrInvalidEMF/ErrTruncated 拒绝且不提交；兼容模式由 handler 定位诊断并跳过（既有 raw scanner 在 Play 前拒绝畸形头，兼容对 raw Size<8 可静默停在 prefix，不进入 handler）。有效 framing 后不实现真实设备效果，而按 UnsupportedPolicy Fail/Warn/Ignored 明示未实现，非规范 no-op，且不改 DC/对象表/调色板/快照/栈；兼容 handler 诊断不表示效果受支持或规范 no-op。语义/测试状态保留未审计。"
     },
     {
       "id": "MS-EMF:record:114",
@@ -4073,24 +4190,37 @@
       "constant": "EMR_SETLINKEDUFIS",
       "name": "EMR_SETLINKEDUFIS",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.11.18",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_escape.go"
       ],
       "testFiles": [
+        "escape_effects_test.go",
+        "escape_effects_wire_test.go",
+        "records_play_test.go",
         "core_test.go"
       ],
       "testNames": [
+        "TestEscapeEffectRecordsDirectFraming",
+        "TestEscapeEffectRecordsFields",
+        "TestEscapeEffectRecordsMetafileEscapes",
+        "TestEscapeEffectRecordsPayloadCoverage",
+        "TestEscapeEffectRecordsWirePolicies",
+        "TestEscapeEffectRecordsDefaultWarnsAndReplayResets",
+        "TestEscapeEffectRecordsWireMalformedFraming",
+        "TestPlayRecordParams",
+        "TestPlayRecordNoOps",
         "TestRecordNames"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "SETLINKEDUFIS 固定字段 20 字节（count 与尾随 8 字节 Reserved）：count 个 8 字节 UFI 须在声明 Size 内；UFI 与 Reserved 位型不解释，不分配或链接字体。有限结构/策略证据：本地 framing 校验声明 Size 的 4 字节对齐、固定字段最小值与实有边界；计数字段以 uint64 求和检查负载不越过声明 Size（SETLINKEDUFIS 的 count×8 亦防 32 位乘法回绕），对齐 padding 与 Size 内未归属尾字节不解释，负载不解析、不分配。畸形 framing/计数越界在严格模式定位 ErrInvalidEMF/ErrTruncated 拒绝且不提交；兼容模式由 handler 定位诊断并跳过（既有 raw scanner 在 Play 前拒绝畸形头，兼容对 raw Size<8 可静默停在 prefix，不进入 handler）。有效 framing 后不实现真实设备效果，而按 UnsupportedPolicy Fail/Warn/Ignored 明示未实现，非规范 no-op，且不改 DC/对象表/调色板/快照/栈；兼容 handler 诊断不表示效果受支持或规范 no-op。语义/测试状态保留未审计。"
     },
     {
       "id": "MS-EMF:record:120",
@@ -4134,24 +4264,37 @@
       "constant": "EMR_COLORMATCHTOTARGETW",
       "name": "EMR_COLORMATCHTOTARGETW",
       "spec": {
-        "chapter": "§2.1.1",
+        "chapter": "§2.3.11.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_escape.go"
       ],
       "testFiles": [
+        "escape_effects_test.go",
+        "escape_effects_wire_test.go",
+        "records_play_test.go",
         "core_test.go"
       ],
       "testNames": [
+        "TestEscapeEffectRecordsDirectFraming",
+        "TestEscapeEffectRecordsFields",
+        "TestEscapeEffectRecordsMetafileEscapes",
+        "TestEscapeEffectRecordsPayloadCoverage",
+        "TestEscapeEffectRecordsWirePolicies",
+        "TestEscapeEffectRecordsDefaultWarnsAndReplayResets",
+        "TestEscapeEffectRecordsWireMalformedFraming",
+        "TestPlayRecordParams",
+        "TestPlayRecordNoOps",
         "TestRecordNames"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "COLORMATCHTOTARGETW 固定字段 24 字节：dwAction 必须是 ColorSpace 值 1..3，dwFlags 仅允许 COLORMATCHTOTARGET 的 0/1；cbName/cbData 仅计数，名字与 ICC 数据 opaque，不校验终止符、奇偶或内容；不执行 WCS 匹配或加载配置，不宣称 WCS/ICC。有限结构/策略证据：本地 framing 校验声明 Size 的 4 字节对齐、固定字段最小值与实有边界；计数字段以 uint64 求和检查负载不越过声明 Size（SETLINKEDUFIS 的 count×8 亦防 32 位乘法回绕），对齐 padding 与 Size 内未归属尾字节不解释，负载不解析、不分配。畸形 framing/计数越界在严格模式定位 ErrInvalidEMF/ErrTruncated 拒绝且不提交；兼容模式由 handler 定位诊断并跳过（既有 raw scanner 在 Play 前拒绝畸形头，兼容对 raw Size<8 可静默停在 prefix，不进入 handler）。有效 framing 后不实现真实设备效果，而按 UnsupportedPolicy Fail/Warn/Ignored 明示未实现，非规范 no-op，且不改 DC/对象表/调色板/快照/栈；兼容 handler 诊断不表示效果受支持或规范 no-op。语义/测试状态保留未审计。"
     },
     {
       "id": "MS-EMF:record:122",

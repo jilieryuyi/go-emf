@@ -101,10 +101,11 @@ func TestPlayRecordParams(t *testing.T) {
 	}
 
 	// Other short records retain their legacy best-effort behavior; fixed-width
-	// DC state, palette, object-table, and geometry/pixel/path framing are
-	// rejected strictly (see TestStateRecordsRejectFraming,
-	// TestPlayRecordPaletteFraming, TestObjectTableRecordsFraming and
-	// TestFixedGeomRecordsFraming).
+	// DC state, palette, object-table, geometry/pixel/path framing and the
+	// escape/OpenGL/pixel format/UFI/color profile records are rejected
+	// strictly (see TestStateRecordsRejectFraming,
+	// TestPlayRecordPaletteFraming, TestObjectTableRecordsFraming,
+	// TestFixedGeomRecordsFraming and TestEscapeEffectRecordsDirectFraming).
 	short := []byte{0, 0, 0, 0}
 	for _, typ := range []uint32{
 		EMR_CREATECOLORSPACE, EMR_CREATECOLORSPACEW, EMR_SETCOLORSPACE,
@@ -132,6 +133,15 @@ func TestPlayRecordParams(t *testing.T) {
 	for _, typ := range []uint32{EMR_CREATEPALETTE, EMR_SELECTPALETTE, EMR_SETPALETTEENTRIES, EMR_RESIZEPALETTE, EMR_REALIZEPALETTE, EMR_COLORCORRECTPALETTE} {
 		if err := e.playRecord(typ, short); !errors.Is(err, ErrTruncated) {
 			t.Fatalf("strict short palette record %s err=%v", RecordName(typ), err)
+		}
+	}
+	for _, typ := range []uint32{
+		EMR_GLSRECORD, EMR_GLSBOUNDEDRECORD, EMR_PIXELFORMAT, EMR_DRAWESCAPE,
+		EMR_EXTESCAPE, EMR_NAMEDESCAPE, EMR_FORCEUFIMAPPING, EMR_SETLINKEDUFIS,
+		EMR_COLORMATCHTOTARGETW, EMR_SETICMPROFILEA, EMR_SETICMPROFILEW,
+	} {
+		if err := e.playRecord(typ, short); !errors.Is(err, ErrTruncated) {
+			t.Fatalf("strict short escape effect record %s err=%v", RecordName(typ), err)
 		}
 	}
 
@@ -293,20 +303,32 @@ func TestPlayRecordParams(t *testing.T) {
 }
 
 func TestPlayRecordNoOps(t *testing.T) {
-	// Legacy smoke coverage only: the four-byte body is padded to 12 bytes
-	// here. These escape/ICM placeholders are not conformance no-op assertions.
-	// Palette effect records have fixed-size framing and UnsupportedPolicy
-	// checks; see palette_wire_test.go.
-	e := playHarness(ParseOptions{Strict: true, UnsupportedPolicy: UnsupportedIgnored})
+	// Despite its historical name, this is a regression guard: none of these
+	// eleven records is a conformance no-op. A well-formed record is reported
+	// through UnsupportedPolicy; see escape_effects_test.go for the full
+	// framing, field validation, wire policy and replay coverage.
 	for _, typ := range []uint32{
 		EMR_NAMEDESCAPE, EMR_DRAWESCAPE, EMR_EXTESCAPE,
 		EMR_GLSRECORD, EMR_GLSBOUNDEDRECORD, EMR_PIXELFORMAT,
 		EMR_FORCEUFIMAPPING, EMR_SETLINKEDUFIS, EMR_COLORMATCHTOTARGETW,
 		EMR_SETICMPROFILEA, EMR_SETICMPROFILEW,
 	} {
-		if err := e.playRecord(typ, rawRec(typ, bU32(0))); err != nil {
-			t.Fatalf("no-op %s: %v", RecordName(typ), err)
-		}
+		t.Run(RecordName(typ), func(t *testing.T) {
+			e := playHarness(ParseOptions{Strict: true, UnsupportedPolicy: UnsupportedFail})
+			e.idx, e.off = 23, 987
+			before := e.dc.clone()
+			err := e.playRecord(typ, escapeEffectValidFixture(typ))
+			var ue *UnsupportedError
+			var pe *ParseError
+			if !errors.As(err, &ue) || errors.As(err, &pe) || !errors.Is(err, ErrUnsupported) || ue.Feature != RecordName(typ) ||
+				ue.RecordType != typ || ue.RecordIndex != 23 || ue.Offset != 987 || len(e.Diagnostics()) != 0 {
+				t.Fatalf("valid %s = %#v, want located UnsupportedError with no diagnostics", RecordName(typ), err)
+			}
+			stateTestNeedSameDC(t, "unsupported effect", &e.dc, &before, false)
+			if len(e.dc.objects) != 0 || len(e.dc.stack) != 0 || e.dc.palette != nil {
+				t.Fatalf("valid %s changed DC state: %#v", RecordName(typ), e.dc)
+			}
+		})
 	}
 }
 

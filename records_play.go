@@ -152,13 +152,11 @@ func (e *EMF) playRecord(typ uint32, rec []byte) error {
 		}
 	case EMR_GRADIENTFILL:
 		e.playGradientFill(rec)
-	case EMR_NAMEDESCAPE, EMR_DRAWESCAPE, EMR_EXTESCAPE:
-		// Printer escapes have no rendering effect; structurally accepted.
-	case EMR_GLSRECORD, EMR_GLSBOUNDEDRECORD, EMR_PIXELFORMAT:
-		// OpenGL / pixel format negotiation; accepted structurally.
-	case EMR_FORCEUFIMAPPING, EMR_SETLINKEDUFIS, EMR_COLORMATCHTOTARGETW,
+	case EMR_NAMEDESCAPE, EMR_DRAWESCAPE, EMR_EXTESCAPE,
+		EMR_GLSRECORD, EMR_GLSBOUNDEDRECORD, EMR_PIXELFORMAT,
+		EMR_FORCEUFIMAPPING, EMR_SETLINKEDUFIS, EMR_COLORMATCHTOTARGETW,
 		EMR_SETICMPROFILEA, EMR_SETICMPROFILEW:
-		// Font linking / color matching; accepted structurally.
+		return e.playEscapeEffectRecord(typ, rec)
 	default:
 		return e.unsupported(typ)
 	}
