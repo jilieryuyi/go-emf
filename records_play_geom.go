@@ -132,9 +132,9 @@ func (e *EMF) playFixedGeomRecord(typ uint32, rec []byte) error {
 		}
 	case EMR_SETPIXELV:
 		col := readColorRef(rec, 16)
-		if col.Reserved != 0 {
-			// [MS-WMF] §2.2.2.8 ColorRef: Reserved MUST be 0x00.
-			msg := fmt.Sprintf("invalid ColorRef Reserved 0x%02X (must be 0)", col.Reserved)
+		if !validColorRefReserved(col.Reserved) {
+			// 0x00 直色、0x01 PALETTEINDEX、0x02 PALETTERGB、0x10 兼容直色。
+			msg := fmt.Sprintf("invalid ColorRef Reserved 0x%02X", col.Reserved)
 			if e.opts.Strict {
 				return malformed(ErrInvalidEMF, e.off, e.idx, typ, msg)
 			}

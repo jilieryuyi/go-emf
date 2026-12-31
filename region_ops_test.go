@@ -165,6 +165,9 @@ type regionOracleStyle struct {
 	// keepAlpha models COPY of an alpha-carrying brush sample (e.g. a 32-bpp
 	// pattern) instead of the ordinary opaque solid brush convention.
 	keepAlpha bool
+	// skip models transparent hatch/monochrome background pixels: the
+	// destination is left untouched.
+	skip func(x, y int) bool
 }
 
 // regionOracleApply evaluates each destination pixel independently. Logical
@@ -210,6 +213,9 @@ func regionOracleApply(dst *image.RGBA, rs []RectL, st regionOracleStyle) {
 				continue
 			}
 			if !st.ink {
+				continue
+			}
+			if st.skip != nil && st.skip(x, y) {
 				continue
 			}
 			c := st.brush(x, y)
@@ -305,16 +311,24 @@ func TestRegionBrushesWire(t *testing.T) {
 		}{
 			{"solid", BS_SOLID, true},
 			{"null", BS_NULL, false},
-			{"hatched approximated by LogBrush color", BS_HATCHED, true},
+			{"hatched uses foreground and DC background", BS_HATCHED, true},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				_, e, img := regionHarness(t, 8, 5, 1)
 				regionOracleCanvas(img)
+				fg := color.RGBA{27, 141, 203, 255}
 				want := crdSnapshot(img)
 				if err := e.playRecord(EMR_CREATEBRUSHINDIRECT, regionCreateBrushWire(31, tc.style, 27, 141, 203)); err != nil {
 					t.Fatalf("create brush: %v", err)
 				}
-				rs := []RectL{{0, 0, 4, 2}, {4, 2, 7, 4}}
+				if tc.style == BS_HATCHED {
+					// HS_HORIZONTAL (BrushHatch 0): rows y%8==6 are foreground,
+					// all other rows take the current DC background colour.
+					if err := e.playRecord(EMR_SETBKCOLOR, rawRec(EMR_SETBKCOLOR, []byte{9, 8, 7, 0})); err != nil {
+						t.Fatalf("set bk: %v", err)
+					}
+				}
+				rs := []RectL{{0, 0, 4, 2}, {4, 2, 7, 5}}
 				before := e.dc.clone()
 				if err := e.playRecord(EMR_FILLRGN, regionRecordAuto(EMR_FILLRGN, 31, 0, 0, encodeTestRegion(rs))); err != nil {
 					t.Fatalf("fill: %v", err)
@@ -322,7 +336,16 @@ func TestRegionBrushesWire(t *testing.T) {
 				if !regionDCEqual(e.dc, before) {
 					t.Fatal("FILLRGN modified DC or object table")
 				}
-				regionOracleApply(want, rs, regionOracleStyle{ox: 0, oy: 0, sx: 1, sy: 1, brush: regionSolidBrush(color.RGBA{27, 141, 203, 255}), ink: tc.ink, rop: R2_COPYPEN})
+				brush := regionSolidBrush(fg)
+				if tc.style == BS_HATCHED {
+					brush = func(x, y int) color.RGBA {
+						if y%8 == 6 {
+							return fg
+						}
+						return color.RGBA{9, 8, 7, 255}
+					}
+				}
+				regionOracleApply(want, rs, regionOracleStyle{ox: 0, oy: 0, sx: 1, sy: 1, brush: brush, ink: tc.ink, rop: R2_COPYPEN})
 				crdCheck(t, "created brush", img, want)
 			})
 		}

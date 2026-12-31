@@ -226,7 +226,7 @@ func (e *EMF) playEMFPlusRecord(typ uint16, flags uint16, data []byte) error {
 		p.compQuality = int(flags & 0xFF)
 		return nil
 	case EmfPlusRecordTypeSave:
-		p.saves = append(p.saves, p.clone())
+		e.plusSave(data)
 		return nil
 	case EmfPlusRecordTypeRestore:
 		e.plusRestore(data)
@@ -463,18 +463,46 @@ func itoa(v int) string {
 	return string(buf[i:])
 }
 
+// plusSaveDepthLimit bounds the EmfPlusSave stack so a stream that pushes
+// without ever restoring cannot exhaust memory.
+const plusSaveDepthLimit = 1024
+
+// plusSave pushes the current graphics state (MS-EMFPLUS 2.3.7.5). The
+// StackIndex payload is an arbitrary producer-assigned level, not a stack
+// depth; a short payload defaults to the next stack position.
+func (e *EMF) plusSave(data []byte) {
+	p := e.ensurePlus()
+	if len(p.saves) >= plusSaveDepthLimit {
+		e.addDiagnostic(uint32(EmfPlusRecordTypeSave), "EmfPlusSave stack depth limit exceeded")
+		return
+	}
+	level := uint32(len(p.saves))
+	if len(data) >= 4 {
+		level = pU32(data, 0)
+	}
+	p.saves = append(p.saves, plusSaveEntry{level: level, state: p.clone()})
+}
+
 func (e *EMF) plusRestore(data []byte) {
 	p := e.ensurePlus()
 	if len(data) < 4 || len(p.saves) == 0 {
 		return
 	}
-	// StackIndex is a 1-based index into the save stack (MS-EMFPLUS 2.3.7.4).
-	level := int(pU32(data, 0))
-	idx := level - 1
-	if idx < 0 || idx >= len(p.saves) {
-		return
+	// StackIndex is the level that a previous EmfPlusSave assigned to the
+	// graphics state (MS-EMFPLUS 2.3.7.4). Levels are producer-chosen: common
+	// writers emit 0 for every Save/Restore pair, so look the level up from the
+	// top of the stack instead of treating it as a 1-based position.
+	level := pU32(data, 0)
+	idx := len(p.saves) - 1
+	for i := idx; i >= 0; i-- {
+		if p.saves[i].level == level {
+			idx = i
+			break
+		}
 	}
-	saved := p.saves[idx]
+	// The restored state is popped off the stack together with every state
+	// saved above it. An unknown level still pops the most recent state.
+	saved := p.saves[idx].state
 	saves := p.saves[:idx]
 	containers := p.containers
 	objs := p.objects
@@ -483,9 +511,7 @@ func (e *EMF) plusRestore(data []byte) {
 	p.objects = objs
 	p.objCount = cnt
 	p.saves = saves
-	if p.containers == nil {
-		p.containers = containers
-	}
+	p.containers = containers
 }
 
 func (e *EMF) plusBeginContainer(data []byte) error {

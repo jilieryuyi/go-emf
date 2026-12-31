@@ -663,7 +663,7 @@ func TestSetPixelVReservedRejectedAtomically(t *testing.T) {
 	if len(valid) != 20 || valid[19] != 0 {
 		t.Fatalf("fixture len=%d reserved=%d", len(valid), valid[19])
 	}
-	for _, reserved := range []byte{1, 0x80, 0xFF} {
+	for _, reserved := range []byte{0x03, 0x11, 0x7F, 0x80, 0xFF} {
 		bad := append([]byte(nil), valid...)
 		bad[19] = reserved
 
@@ -737,6 +737,25 @@ func TestSetPixelVReservedRejectedAtomically(t *testing.T) {
 		}
 		if !reflect.DeepEqual(cdev.pixels, wantPixels.pixels) {
 			t.Fatalf("compat wire reserved=0x%02X pixels=%+v", reserved, cdev.pixels)
+		}
+	}
+}
+
+func TestSetPixelVPaletteEncodingsAccepted(t *testing.T) {
+	// Reserved 0x01/0x02/0x10 被接受并原样传给设备，由 DC 的调色板解析颜色。
+	strictOpts := ParseOptions{Strict: true, UnsupportedPolicy: UnsupportedFail}
+	laxOpts := ParseOptions{Strict: false, UnsupportedPolicy: UnsupportedIgnored}
+	for _, reserved := range []byte{0x01, 0x02, 0x10} {
+		for _, opts := range []ParseOptions{strictOpts, laxOpts} {
+			rec := rawRec(EMR_SETPIXELV, bCat(bI32(12), bI32(34), []byte{0x11, 0x22, 0x33, reserved}))
+			e := geomTestHarness(t, opts)
+			if err := e.playRecord(EMR_SETPIXELV, rec); err != nil {
+				t.Fatalf("reserved=0x%02X strict=%v err=%v", reserved, opts.Strict, err)
+			}
+			want := &recDevice{pixels: []ColorRef{{Red: 0x11, Green: 0x22, Blue: 0x33, Reserved: reserved}}}
+			if !reflect.DeepEqual(e.dev, want) || len(e.Diagnostics()) != 0 {
+				t.Fatalf("reserved=0x%02X strict=%v device=%#v diagnostics=%+v", reserved, opts.Strict, e.dev, e.Diagnostics())
+			}
 		}
 	}
 }

@@ -55,9 +55,39 @@ func recordBitmap(rec []byte, typ uint32) image.Image {
 	return recordBitmapLimits(rec, typ, DefaultLimits())
 }
 
+// extractSourceDIBLimits 解析 EMR_BITBLT / EMR_STRETCHBLT 带源记录的嵌入 DIB：
+// offBmi/cbBmi/offBits/cbBits 位于 recordOffset 之前的 84/88/92/96。minLen 为
+// 该记录类型允许的最小长度（新增 cxSrc/cySrc 等尾部字段）。解析失败返回 nil。
+func extractSourceDIBLimits(rec []byte, minLen int, lim Limits) image.Image {
+	if len(rec) < minLen {
+		return nil
+	}
+	offBmi := uint64(binary.LittleEndian.Uint32(rec[84:88]))
+	cbBmi := uint64(binary.LittleEndian.Uint32(rec[88:92]))
+	offBits := uint64(binary.LittleEndian.Uint32(rec[92:96]))
+	cbBits := uint64(binary.LittleEndian.Uint32(rec[96:100]))
+	if offBmi == 0 || cbBmi == 0 || offBmi+cbBmi < offBmi || offBmi+cbBmi > uint64(len(rec)) {
+		return nil
+	}
+	bmi := rec[offBmi : offBmi+cbBmi]
+	var bits []byte
+	if offBits > 0 && cbBits > 0 && offBits+cbBits >= offBits && offBits+cbBits <= uint64(len(rec)) {
+		bits = rec[offBits : offBits+cbBits]
+	}
+	return dibToImageLimits(bmi, bits, lim)
+}
+
 func recordBitmapLimits(rec []byte, typ uint32, lim Limits) image.Image {
+	lim = lim.normalized()
 	switch typ {
-	case EMR_STRETCHDIBITS, EMR_SETDIBITSTODEVICE, EMR_STRETCHBLT, EMR_BITBLT:
+	case EMR_STRETCHDIBITS, EMR_SETDIBITSTODEVICE:
+		return extractRecordDIBLimits(rec, lim)
+	case EMR_STRETCHBLT, EMR_BITBLT:
+		if len(rec) >= 100 {
+			if img := extractSourceDIBLimits(rec, 100, lim); img != nil {
+				return img
+			}
+		}
 		return extractRecordDIBLimits(rec, lim)
 	default:
 		return nil

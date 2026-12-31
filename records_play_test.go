@@ -614,64 +614,57 @@ func TestPlayExtCreatePenRecord(t *testing.T) {
 }
 
 func TestPlayCreateDIBPatternBrushAndMonoBrush(t *testing.T) {
-	for _, fn := range []func(*EMF, []byte, int) error{
-		(*EMF).playCreateDIBPatternBrushPT,
-		(*EMF).playCreateMonoBrush,
-	} {
-		e := playHarness(ParseOptions{Strict: true})
-		if err := fn(e, nil, 10); err != nil {
-			t.Fatalf("short brush=%v", err)
-		}
-		// No bitmap offsets: the brush is still created without a pattern.
-		rec := make([]byte, 32)
-		binary.LittleEndian.PutUint32(rec[8:], 1)
-		if err := fn(e, rec, 10); err != nil {
-			t.Fatalf("no bmi brush=%v", err)
-		}
-		br, ok := e.dc.objects[1].(*brushObj)
-		if !ok || br.brush.Style != BS_DIBPATTERNPT || br.pattern != nil {
-			t.Fatalf("no bmi brush=%#v", e.dc.objects[1])
-		}
-
-		// Valid BITMAPINFOHEADER but missing pixel bits.
-		bmi := bih(1, 1, 24, biRGB, 0)
-		offBmi := 32
-		rec = make([]byte, offBmi)
-		binary.LittleEndian.PutUint32(rec[8:], 2)
-		binary.LittleEndian.PutUint32(rec[16:], uint32(offBmi))
-		binary.LittleEndian.PutUint32(rec[20:], uint32(len(bmi)))
-		rec = bCat(rec, bmi)
-		if err := fn(e, rec, 10); err != nil {
-			t.Fatalf("bmi-only brush=%v", err)
-		}
-
-		// Full embedded 24bpp DIB.
-		bits := []byte{1, 2, 3, 0}
-		rec = make([]byte, offBmi)
-		binary.LittleEndian.PutUint32(rec[8:], 3)
-		binary.LittleEndian.PutUint32(rec[16:], uint32(offBmi))
-		binary.LittleEndian.PutUint32(rec[20:], uint32(len(bmi)))
-		binary.LittleEndian.PutUint32(rec[24:], uint32(offBmi+len(bmi)))
-		binary.LittleEndian.PutUint32(rec[28:], uint32(len(bits)))
-		rec = bCat(rec, bmi, bits)
-		if err := fn(e, rec, 10); err != nil {
-			t.Fatalf("full dib brush=%v", err)
-		}
-		br = e.dc.objects[3].(*brushObj)
-		if br.pattern == nil || br.pattern.Bounds().Dx() != 1 {
-			t.Fatalf("pattern=%v", br.pattern)
-		}
-
-		// MaxObjects enforced for a new handle.
-		recLim := append([]byte(nil), rec...)
-		binary.LittleEndian.PutUint32(recLim[8:], 4)
-		if err := fn(e, recLim, 1); err != ErrResourceLimit {
-			t.Fatalf("limit=%v", err)
-		}
-		// Replacing an existing handle is allowed at capacity.
-		if err := fn(e, rec, 1); err != nil {
-			t.Fatalf("replace=%v", err)
-		}
+	e := playHarness(ParseOptions{Strict: true})
+	// Short record and a record without bitmap offsets still create a brush
+	// with no pattern.
+	if err := e.playCreateDIBPatternBrushPT(nil, 10); err != nil {
+		t.Fatalf("short brush=%v", err)
+	}
+	rec := make([]byte, 32)
+	binary.LittleEndian.PutUint32(rec[8:], 1)
+	if err := e.playCreateDIBPatternBrushPT(rec, 10); err != nil {
+		t.Fatalf("no bmi brush=%v", err)
+	}
+	br, ok := e.dc.objects[1].(*brushObj)
+	if !ok || br.brush.Style != BS_DIBPATTERNPT || br.pattern != nil {
+		t.Fatalf("no bmi brush=%#v", e.dc.objects[1])
+	}
+	bmi := bih(1, 1, 24, biRGB, 0)
+	offBmi := 32
+	// Valid BITMAPINFOHEADER but missing pixel bits.
+	rec = make([]byte, offBmi)
+	binary.LittleEndian.PutUint32(rec[8:], 2)
+	binary.LittleEndian.PutUint32(rec[16:], uint32(offBmi))
+	binary.LittleEndian.PutUint32(rec[20:], uint32(len(bmi)))
+	rec = bCat(rec, bmi)
+	if err := e.playCreateDIBPatternBrushPT(rec, 10); err != nil {
+		t.Fatalf("bmi-only brush=%v", err)
+	}
+	// Full embedded 24bpp DIB.
+	bits := []byte{1, 2, 3, 0}
+	rec = make([]byte, offBmi)
+	binary.LittleEndian.PutUint32(rec[8:], 3)
+	binary.LittleEndian.PutUint32(rec[16:], uint32(offBmi))
+	binary.LittleEndian.PutUint32(rec[20:], uint32(len(bmi)))
+	binary.LittleEndian.PutUint32(rec[24:], uint32(offBmi+len(bmi)))
+	binary.LittleEndian.PutUint32(rec[28:], uint32(len(bits)))
+	rec = bCat(rec, bmi, bits)
+	if err := e.playCreateDIBPatternBrushPT(rec, 10); err != nil {
+		t.Fatalf("full dib brush=%v", err)
+	}
+	br = e.dc.objects[3].(*brushObj)
+	if br.pattern == nil || br.pattern.Bounds().Dx() != 1 {
+		t.Fatalf("pattern=%v", br.pattern)
+	}
+	// MaxObjects enforced for a new handle.
+	recLim := append([]byte(nil), rec...)
+	binary.LittleEndian.PutUint32(recLim[8:], 4)
+	if err := e.playCreateDIBPatternBrushPT(recLim, 1); err != ErrResourceLimit {
+		t.Fatalf("limit=%v", err)
+	}
+	// Replacing an existing handle is allowed at capacity.
+	if err := e.playCreateDIBPatternBrushPT(rec, 1); err != nil {
+		t.Fatalf("replace=%v", err)
 	}
 }
 

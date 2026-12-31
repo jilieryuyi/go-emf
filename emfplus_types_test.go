@@ -404,26 +404,18 @@ func TestPlusStateCloneUnitMatrixDev(t *testing.T) {
 	s := newPlusState()
 	s.clip = clipShape([][]plusPt{{{0, 0}, {1, 0}, {1, 1}}}, false)
 	s.world = plusTranslate(1, 2)
-	s.saves = []plusState{*newPlusState()}
+	s.saves = []plusSaveEntry{{level: 0, state: *newPlusState()}}
 	s.containers = []plusContainer{{index: 1, state: *newPlusState()}}
 	s.pending = &plusPendingObj{typ: 1, id: 2}
 	cl := s.clone()
 	if cl.clip == s.clip {
 		t.Fatal("clip not cloned")
 	}
-	if len(cl.saves) != 1 || len(cl.containers) != 1 {
-		t.Fatal("stacks not cloned")
+	if cl.saves != nil || cl.containers != nil {
+		t.Fatalf("clone must not copy the live stacks: saves=%d containers=%d", len(cl.saves), len(cl.containers))
 	}
 	if cl.pending != nil {
 		t.Fatal("pending should be nil")
-	}
-	// empty stacks clone
-	s2 := newPlusState()
-	s2.saves = nil
-	s2.containers = nil
-	cl2 := s2.clone()
-	if len(cl2.saves) != 0 || len(cl2.containers) != 0 {
-		t.Fatal("empty clone")
 	}
 
 	// unitScale all units

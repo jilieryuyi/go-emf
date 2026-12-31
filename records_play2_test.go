@@ -585,6 +585,34 @@ func TestPlayPolyDraw(t *testing.T) {
 		t.Fatal("invalid polydraw partially changed output or current position")
 	}
 
+	// A trailing partial cubic (two BEZIERTO points, the second flagged close)
+	// is emitted by GDI when a path ends mid-curve: the curve is dropped and
+	// the preceding geometry is kept.
+	partial := playHarness(ParseOptions{Strict: true})
+	partialDev := partial.dev.(*recDevice)
+	partialPts := []PointL{{110, 90}, {190, 100}, {120, 150}, {150, 80}, {185, 150}, {130, 110}, {130, 125}, {160, 125}}
+	partialTypes := []byte{0x06, 0x02, 0x02, 0x02, 0x03, 0x06, 0x04, 0x05}
+	if err := partial.playPolyDraw(polyDrawRec(EMR_POLYDRAW16, true, partialPts, partialTypes), true); err != nil {
+		t.Fatal(err)
+	}
+	got := partialDev.pathData[0]
+	// move (110,90) + 4 lines + close + move (130,110); no curve.
+	if len(got) != 7 || !got[0].Move || got[1].P != (PointL{190, 100}) ||
+		got[2].P != (PointL{120, 150}) || got[3].P != (PointL{150, 80}) ||
+		got[4].P != (PointL{185, 150}) || !got[5].Close || !got[6].Move || got[6].P != (PointL{130, 110}) {
+		t.Fatalf("partial Bezier polydraw path = %+v", got)
+	}
+	for _, p := range got {
+		if p.Curve {
+			t.Fatalf("partial Bezier emitted a curve: %+v", got)
+		}
+	}
+	// A lone trailing BEZIERTO point is still malformed.
+	if err := partial.playPolyDraw(polyDrawRec(EMR_POLYDRAW, false,
+		[]PointL{{1, 1}, {2, 2}, {3, 3}, {4, 4}, {5, 5}, {6, 6}}, []byte{0x06, 0x02, 0x04, 0x04, 0x04, 0x04}), false); err == nil {
+		t.Fatal("trailing single BEZIERTO accepted")
+	}
+
 	limited := playHarness(ParseOptions{Strict: true, Limits: Limits{MaxPoints: 1}})
 	if err := limited.playPolyDraw(polyDrawRec(EMR_POLYDRAW, false,
 		[]PointL{{1, 1}, {2, 2}}, []byte{0x06, 0x02}), false); !errors.Is(err, ErrResourceLimit) {
@@ -675,10 +703,38 @@ func TestPlayBitmapRecordBranches(t *testing.T) {
 	if len(dev.dibs) != before+1 {
 		t.Fatalf("stretchdibits dibs=%d", len(dev.dibs))
 	}
-	// SETDIBITSTODEVICE uses the same offsets.
+	// SETDIBITSTODEVICE has its own layout: the rows land at rclBounds.Left/Top
+	// (MS-EMF §2.3.31), so a record built like a STRETCHDIBITS (zero bounds and
+	// zero source extents) paints nothing through the scanline decoder.
 	e.playBitmapRecord(EMR_SETDIBITSTODEVICE, long)
-	if len(dev.dibs) != before+2 {
-		t.Fatalf("setdibitstodevice dibs=%d", len(dev.dibs))
+	if len(dev.dibs) != before+1 || dev.dibScanCalls != 0 {
+		t.Fatalf("setdibitstodevice dibs=%d scans=%d", len(dev.dibs), dev.dibScanCalls)
+	}
+	// A well-formed 5x3 bottom-up 24bpp SETDIBITSTODEVICE record: bounds at
+	// offset 8, source extents at 32..44, one scan starting at row 0.
+	setRec := make([]byte, 80)
+	setBmi := bih(5, 3, 24, biRGB, 0)
+	binary.LittleEndian.PutUint32(setRec[8:], 3)
+	binary.LittleEndian.PutUint32(setRec[12:], 4)
+	binary.LittleEndian.PutUint32(setRec[16:], 8)
+	binary.LittleEndian.PutUint32(setRec[20:], 7)
+	binary.LittleEndian.PutUint32(setRec[24:], 11)
+	binary.LittleEndian.PutUint32(setRec[28:], 22)
+	binary.LittleEndian.PutUint32(setRec[32:], 0)
+	binary.LittleEndian.PutUint32(setRec[36:], 0)
+	binary.LittleEndian.PutUint32(setRec[40:], 5)
+	binary.LittleEndian.PutUint32(setRec[44:], 3)
+	binary.LittleEndian.PutUint32(setRec[48:], 80)
+	binary.LittleEndian.PutUint32(setRec[52:], uint32(len(setBmi)))
+	binary.LittleEndian.PutUint32(setRec[56:], uint32(80+len(setBmi)))
+	binary.LittleEndian.PutUint32(setRec[60:], 3*16)
+	binary.LittleEndian.PutUint32(setRec[68:], 0)
+	binary.LittleEndian.PutUint32(setRec[72:], 3)
+	setRec = append(setRec, setBmi...)
+	setRec = append(setRec, make([]byte, 3*16)...)
+	e.playBitmapRecord(EMR_SETDIBITSTODEVICE, setRec)
+	if dev.dibScanCalls != 1 || dev.dibScanRows != 3 {
+		t.Fatalf("setdibitstodevice scan calls=%d rows=%d", dev.dibScanCalls, dev.dibScanRows)
 	}
 }
 
@@ -779,25 +835,29 @@ func TestPlayPatBltROPs(t *testing.T) {
 	// PATCOPY fills when a brush is selected.
 	e.dc.brush = stockBrush(2)
 	before := len(dev.rects)
+	beforeRects := before + 1
 	e.playPatBlt(0, 0, 5, 5, ropPATCOPY)
 	if len(dev.rects) != before+1 {
 		t.Fatal("patcopy did not fill")
 	}
-	// Unknown ROP defaults to PATCOPY behaviour.
+	// An unrecognised ROP3 is executed through its truth-table high byte
+	// (0x34 here), not treated as PATCOPY: it needs the pattern and lands in
+	// the generic ROP3 log with the original 32-bit code.
+	before = len(dev.rops)
 	e.playPatBlt(0, 0, 5, 5, 0x12345678)
-	if len(dev.rects) != before+2 {
-		t.Fatal("default rop did not fill")
+	if len(dev.rects) != beforeRects || len(dev.rops) != before+1 || dev.rops[before].Rop != 0x12345678 || dev.rops[before].Rect != (RectL{Left: 0, Top: 0, Right: 5, Bottom: 5}) {
+		t.Fatalf("unknown rop rects=%d rops=%+v", len(dev.rects), dev.rops)
 	}
 	// PATCOPY with a null brush does nothing.
 	e.dc.brush = stockBrush(5)
 	e.playPatBlt(0, 0, 5, 5, ropPATCOPY)
-	if len(dev.rects) != before+2 {
+	if len(dev.rects) != beforeRects {
 		t.Fatal("null brush patcopy filled")
 	}
 	// ROP_D is a no-op.
 	e.dc.brush = stockBrush(0)
 	e.playPatBlt(0, 0, 5, 5, ropD)
-	if len(dev.rects) != before+2 {
+	if len(dev.rects) != beforeRects {
 		t.Fatal("ropD filled")
 	}
 }
@@ -917,7 +977,7 @@ func TestPlaySetPaletteEntries(t *testing.T) {
 	}
 
 	// Write two entries starting at index 1; the slice is extended with opaque entries.
-	// LogPaletteEntry is Reserved, Blue, Green, Red; Reserved is ignored even if nonzero.
+	// LogPaletteEntry 字节序为 Red, Green, Blue, Flags；Flags 字节被忽略。
 	rec := rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(1), bU32(2), []byte{10, 20, 30, 40}, []byte{40, 50, 60, 70}))
 	if err := strict.playSetPaletteEntries(rec); err != nil {
 		t.Fatalf("set entries: %v", err)
@@ -928,16 +988,16 @@ func TestPlaySetPaletteEntries(t *testing.T) {
 	if pal.entries[0] != (color.RGBA{A: 255}) {
 		t.Fatalf("prepended entry=%v", pal.entries[0])
 	}
-	if pal.entries[1] != (color.RGBA{R: 40, G: 30, B: 20, A: 255}) ||
-		pal.entries[2] != (color.RGBA{R: 70, G: 60, B: 50, A: 255}) {
+	if pal.entries[1] != (color.RGBA{R: 10, G: 20, B: 30, A: 255}) ||
+		pal.entries[2] != (color.RGBA{R: 40, G: 50, B: 60, A: 255}) {
 		t.Fatalf("entries=%v", pal.entries)
 	}
-	// The Reserved byte is ignored rather than validated as zero.
+	// The Flags/Reserved byte is ignored rather than validated as zero.
 	rec = rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(0), bU32(1), []byte{1, 2, 3, 0xFF}))
 	if err := strict.playSetPaletteEntries(rec); err != nil {
 		t.Fatalf("nonzero Reserved: %v", err)
 	}
-	if pal.entries[0] != (color.RGBA{R: 255, G: 3, B: 2, A: 255}) {
+	if pal.entries[0] != (color.RGBA{R: 1, G: 2, B: 3, A: 255}) {
 		t.Fatalf("entries[0]=%v", pal.entries[0])
 	}
 
@@ -1384,10 +1444,10 @@ func TestPlayRecordDrawingDispatch(t *testing.T) {
 		t.Fatalf("pixels=%v", dev.pixels)
 	}
 	// ExtFloodFill validates its mode before requiring raster flood capability.
-	if err := e.playRecord(EMR_EXTFLOODFILL, rawRec(EMR_EXTFLOODFILL, bCat([]byte{3, 4, 5, 0}, bI32(0), bI32(1), bU32(2)))); !errors.Is(err, ErrInvalidEMF) {
+	if err := e.playRecord(EMR_EXTFLOODFILL, rawRec(EMR_EXTFLOODFILL, bCat(bI32(0), bI32(1), []byte{3, 4, 5, 0}, bU32(2)))); !errors.Is(err, ErrInvalidEMF) {
 		t.Fatalf("invalid flood fill mode err=%v", err)
 	}
-	if err := e.playRecord(EMR_EXTFLOODFILL, rawRec(EMR_EXTFLOODFILL, bCat([]byte{3, 4, 5, 0}, bI32(0), bI32(1), bU32(FLOODFILLSURFACE)))); err != nil {
+	if err := e.playRecord(EMR_EXTFLOODFILL, rawRec(EMR_EXTFLOODFILL, bCat(bI32(0), bI32(1), []byte{3, 4, 5, 0}, bU32(FLOODFILLSURFACE)))); err != nil {
 		t.Fatalf("valid flood fill on non-raster Ignored policy: %v", err)
 	}
 	if len(dev.pixels) != 1 {
@@ -1416,8 +1476,8 @@ func TestPlayRecordDrawingDispatch(t *testing.T) {
 		t.Fatalf("create palette: %v", err)
 	}
 	pal, ok := e.dc.objects[1].(*paletteObj)
-	if !ok || len(pal.entries) != 1 || pal.entries[0] != (color.RGBA{R: 40, G: 30, B: 20, A: 255}) {
-		t.Fatalf("palette not created with decoded Reserved/Blue/Green/Red entries: %#v", e.dc.objects[1])
+	if !ok || len(pal.entries) != 1 || pal.entries[0] != (color.RGBA{R: 10, G: 20, B: 30, A: 255}) {
+		t.Fatalf("palette not created with decoded Red/Green/Blue/Flags entries: %#v", e.dc.objects[1])
 	}
 	if err := e.playRecord(EMR_SELECTPALETTE, rawRec(EMR_SELECTPALETTE, bU32(1))); err != nil || e.dc.palette != pal {
 		t.Fatalf("palette not selected: %v", err)
@@ -1425,13 +1485,13 @@ func TestPlayRecordDrawingDispatch(t *testing.T) {
 	if err := e.playRecord(EMR_SETPALETTEENTRIES, rawRec(EMR_SETPALETTEENTRIES, bCat(bU32(1), bU32(0), bU32(1), []byte{1, 2, 3, 4}))); err != nil {
 		t.Fatalf("set palette entries: %v", err)
 	}
-	if len(pal.entries) != 1 || pal.entries[0] != (color.RGBA{R: 4, G: 3, B: 2, A: 255}) {
+	if len(pal.entries) != 1 || pal.entries[0] != (color.RGBA{R: 1, G: 2, B: 3, A: 255}) {
 		t.Fatalf("palette entries not updated: %v", pal.entries)
 	}
 	if err := e.playRecord(EMR_RESIZEPALETTE, rawRec(EMR_RESIZEPALETTE, bCat(bU32(1), bU32(3)))); err != nil {
 		t.Fatalf("resize palette: %v", err)
 	}
-	if len(pal.entries) != 3 || pal.entries[0] != (color.RGBA{R: 4, G: 3, B: 2, A: 255}) || pal.entries[2] != (color.RGBA{A: 255}) {
+	if len(pal.entries) != 3 || pal.entries[0] != (color.RGBA{R: 1, G: 2, B: 3, A: 255}) || pal.entries[2] != (color.RGBA{A: 255}) {
 		t.Fatalf("palette not resized: %v", pal.entries)
 	}
 

@@ -504,7 +504,11 @@ func TestClipRasterDIRECTWire24Bit(t *testing.T) {
 		}
 		return s
 	}
-	for _, typ := range []uint32{EMR_STRETCHDIBITS, EMR_SETDIBITSTODEVICE} {
+	// EMR_SETDIBITSTODEVICE shares the embedded bitmap layout but not the
+	// destination semantics (it drops scanlines at rclBounds.Left/Top and never
+	// scales), so it is covered by TestClipRasterDIRECTWireSetDIBitsToDevice in
+	// setdib_test.go.
+	for _, typ := range []uint32{EMR_STRETCHDIBITS} {
 		for _, topDown := range []bool{false, true} {
 			for _, tc := range []struct {
 				name  string

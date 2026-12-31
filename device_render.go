@@ -108,8 +108,8 @@ func (b *RenderBackend) applyPen() bool {
 	if !dc.hasPen() {
 		return false
 	}
-	c := dc.pen.color
-	b.dev.SetStrokeRGB(float64(c.Red)/255, float64(c.Green)/255, float64(c.Blue)/255)
+	c := dc.resolveColor(dc.pen.color)
+	b.dev.SetStrokeRGB(float64(c.R)/255, float64(c.G)/255, float64(c.B)/255)
 	lw := dc.penWidth()
 	b.dev.SetLineWidth(lw)
 	switch dc.pen.style & PS_ENDCAP_MASK {
@@ -158,8 +158,8 @@ func (b *RenderBackend) applyBrush() bool {
 	if !dc.hasBrush() {
 		return false
 	}
-	c := dc.brush.brush.Color
-	b.dev.SetFillRGB(float64(c.Red)/255, float64(c.Green)/255, float64(c.Blue)/255)
+	c := dc.resolveColor(dc.brush.brush.Color)
+	b.dev.SetFillRGB(float64(c.R)/255, float64(c.G)/255, float64(c.B)/255)
 	return true
 }
 
@@ -464,6 +464,38 @@ func (b *RenderBackend) drawDIB(dest PointL, destSize SizeL, src image.Image) {
 	b.dev.DrawImage(src, ww, 0, 0, hh, x, y)
 }
 
+// drawDIBScanlines 是 SETDIBITSTODEVICE 的矢量近似：RenderDevice 无逐扫描线
+// 原语，忽略零散扫描线写入。
+func (b *RenderBackend) drawDIBScanlines(_ []dibScanRow) {}
+
+// patBltROP3 是矢量后端的近似：像素运算不可用，只保留可表达的常量结果与
+// 图案填充（PATCOPY 类按当前画刷实心近似）。
+func (b *RenderBackend) patBltROP3(r RectL, rop uint32) {
+	if b.dev == nil || b.emf == nil {
+		return
+	}
+	switch rop3Op(rop) {
+	case 0x00:
+		b.fillRectSolid(r, color.RGBA{A: 255})
+	case 0xFF:
+		b.fillRectSolid(r, color.RGBA{R: 255, G: 255, B: 255, A: 255})
+	case 0x55:
+		b.invertRect(r)
+	case 0xAA:
+		// DSTCOPY: nothing to draw.
+	default:
+		if b.emf.dc.hasBrush() {
+			b.fillRect(r)
+		}
+	}
+}
+
+// stretchROP 是矢量后端的近似：忽略 ROP3 组合与负尺寸翻转，按 SRCCOPY 覆盖
+// 目标矩形。
+func (b *RenderBackend) stretchROP(dest PointL, destSize SizeL, _ PointL, _ SizeL, _ uint32, img image.Image) {
+	b.drawDIB(dest, destSize, img)
+}
+
 func (b *RenderBackend) drawText(x, y float64, text string, dc *deviceContext) {
 	if b.dev == nil || text == "" {
 		return
@@ -482,7 +514,7 @@ func (b *RenderBackend) drawText(x, y float64, text string, dc *deviceContext) {
 		bold = dc.font.weight >= 600
 		italic = dc.font.italic != 0
 	}
-	fill := dc.textColor.RGBA()
+	fill := dc.resolveColor(dc.textColor)
 	// MS-EMF TextAlignmentMode：TA_TOP 基线=y+ascent（非整字高）。
 	ascent, descent := textAscentDescent(fh)
 	ty := y
@@ -535,7 +567,8 @@ func (b *RenderBackend) drawPixel(x, y float64, c ColorRef) {
 	if b.dev == nil {
 		return
 	}
-	b.dev.SetFillRGB(float64(c.Red)/255, float64(c.Green)/255, float64(c.Blue)/255)
+	rgba := b.emf.dc.resolveColor(c)
+	b.dev.SetFillRGB(float64(rgba.R)/255, float64(rgba.G)/255, float64(rgba.B)/255)
 	b.dev.Rect(x, y, 1, 1)
 	b.dev.Fill(false)
 }

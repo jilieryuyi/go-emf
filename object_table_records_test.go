@@ -276,6 +276,9 @@ func TestCreateBrushIndirectFields(t *testing.T) {
 	}
 	cases := []brushCase{
 		{"solid-zero-reserved", LogBrush{BS_SOLID, objTColor(0x12, 0x34, 0x56, 0), 0}},
+		{"solid-reserved-0x01-palette-index", LogBrush{BS_SOLID, objTColor(0x12, 0x34, 0x56, 0x01), 0}},
+		{"hatched-reserved-0x02-palette-rgb", LogBrush{BS_HATCHED, objTColor(0x12, 0x34, 0x56, 0x02), HS_SOLIDTEXTCLR}},
+		{"solid-reserved-0x10-direct", LogBrush{BS_SOLID, objTColor(0x03, 0x00, 0xFF, 0x10), 0}},
 		{"solid-ignores-hatch-bits", LogBrush{BS_SOLID, objTColor(0xFE, 0xDC, 0xBA, 0), 0xFFFFFFFF}},
 		{"null-or-hollow-retains-color-reserved-and-hatch", LogBrush{BS_HOLLOW, objTColor(0xFE, 0xDC, 0xBA, 0xFF), 0xDEADBEEF}},
 	}
@@ -324,10 +327,10 @@ func TestCreateBrushIndirectFields(t *testing.T) {
 		rec    []byte
 		compat bool
 	}{
-		{"solid-reserved-1", objTBrushRec(17, BS_SOLID, objTColor(9, 8, 7, 1), 0), true},
 		{"solid-reserved-0x80", objTBrushRec(17, BS_SOLID, objTColor(9, 8, 7, 0x80), 0), true},
 		{"solid-reserved-0xFF", objTBrushRec(17, BS_SOLID, objTColor(9, 8, 7, 0xFF), 0), true},
-		{"hatched-reserved-1", objTBrushRec(17, BS_HATCHED, objTColor(9, 8, 7, 1), 0), true},
+		{"solid-reserved-0x03", objTBrushRec(17, BS_SOLID, objTColor(9, 8, 7, 0x03), 0), true},
+		{"hatched-reserved-0x80", objTBrushRec(17, BS_HATCHED, objTColor(9, 8, 7, 0x80), 0), true},
 		{"hatched-reserved-0xFF", objTBrushRec(17, BS_HATCHED, objTColor(9, 8, 7, 0xFF), HS_SOLIDCLR), true},
 		{"hatch-12", objTBrushRec(17, BS_HATCHED, objTColor(9, 8, 7, 0), 12), true},
 		{"hatch-max", objTBrushRec(17, BS_HATCHED, objTColor(9, 8, 7, 0), 0xFFFFFFFF), true},
@@ -368,7 +371,20 @@ func TestCreatePenFields(t *testing.T) {
 		{"cosmetic-dot-width-1-with-flags", penObj{width: 1, style: PS_DOT | PS_ENDCAP_SQUARE | PS_JOIN_BEVEL, color: objTColor(0x41, 0x42, 0x43, 0)}},
 		{"cosmetic-dash-width-1-with-flags", penObj{width: 1, style: PS_DASH | PS_ENDCAP_FLAT | PS_JOIN_MITER, color: objTColor(0x51, 0x52, 0x53, 0)}},
 		{"cosmetic-alternate-width-1", penObj{width: 1, style: PS_ALTERNATE, color: objTColor(0x61, 0x62, 0x63, 0)}},
+		{"cosmetic-palette-index", penObj{width: 1, style: PS_SOLID, color: objTColor(0x05, 0x00, 0x00, 0x01)}},
+		{"geometric-palette-rgb", penObj{width: w(3), style: PS_GEOMETRIC | PS_SOLID, color: objTColor(0x12, 0x34, 0x56, 0x02)}},
 		{"cosmetic-null-width-1", penObj{width: 1, style: PS_NULL, color: objTColor(0x71, 0x72, 0x73, 0)}},
+		// 装饰笔 Width 不再被忽略：真实 GDI 与参考渲染器都按它画出相应粗细的线。
+		// 仅 width=0 按 1 个逻辑单位处理（由 penWidth 回落），其余按原始 u32 保留。
+		{"cosmetic-solid-width-0", penObj{width: w(0), style: PS_SOLID, color: objTColor(9, 8, 7, 0)}},
+		{"cosmetic-null-width-0", penObj{width: w(0), style: PS_NULL, color: objTColor(9, 8, 7, 0)}},
+		{"cosmetic-solid-width-2", penObj{width: w(2), style: PS_SOLID, color: objTColor(9, 8, 7, 0)}},
+		{"cosmetic-null-width-2", penObj{width: w(2), style: PS_NULL, color: objTColor(9, 8, 7, 0)}},
+		{"cosmetic-solid-width-0x80000001", penObj{width: w(0x80000001), style: PS_SOLID, color: objTColor(9, 8, 7, 0)}},
+		{"cosmetic-null-width-0x80000001", penObj{width: w(0x80000001), style: PS_NULL, color: objTColor(9, 8, 7, 0)}},
+		{"cosmetic-solid-width-0xffffffff", penObj{width: w(0xFFFFFFFF), style: PS_SOLID, color: objTColor(9, 8, 7, 0)}},
+		{"cosmetic-null-width-0xffffffff", penObj{width: w(0xFFFFFFFF), style: PS_NULL, color: objTColor(9, 8, 7, 0)}},
+		{"cosmetic-dash-cap-flags-width-0", penObj{width: w(0), style: PS_DASH | PS_ENDCAP_SQUARE, color: objTColor(9, 8, 7, 0)}},
 		{"geometric-zero-width", penObj{width: w(0), style: PS_GEOMETRIC | PS_SOLID, color: objTColor(0x12, 0x34, 0x56, 0)}},
 		{"geometric-width-1", penObj{width: w(1), style: PS_GEOMETRIC | PS_SOLID, color: objTColor(0x12, 0x34, 0x56, 0)}},
 		{"geometric-width-4", penObj{width: w(4), style: PS_GEOMETRIC | PS_DASH | PS_ENDCAP_SQUARE | PS_JOIN_BEVEL, color: objTColor(0x21, 0x43, 0x65, 0)}},
@@ -410,23 +426,7 @@ func TestCreatePenFields(t *testing.T) {
 		rec  []byte
 	}
 	endColor := objTColor(9, 8, 7, 0)
-	for _, raw := range []uint32{0, 2, 0x80000001, 0xFFFFFFFF} {
-		bad = append(bad,
-			struct {
-				name string
-				rec  []byte
-			}{fmt.Sprintf("cosmetic-solid-width-%#x", raw), objTPenRec(17, PS_SOLID, raw, 0, endColor)},
-			struct {
-				name string
-				rec  []byte
-			}{fmt.Sprintf("cosmetic-null-width-%#x", raw), objTPenRec(17, PS_NULL, raw, 1, endColor)},
-		)
-	}
 	bad = append(bad,
-		struct {
-			name string
-			rec  []byte
-		}{"cosmetic-with-cap-flags-still-width-0", objTPenRec(17, PS_DASH|PS_ENDCAP_SQUARE, 0, 0, endColor)},
 		struct {
 			name string
 			rec  []byte
@@ -434,7 +434,7 @@ func TestCreatePenFields(t *testing.T) {
 		struct {
 			name string
 			rec  []byte
-		}{"reserved-1", objTPenRec(17, PS_GEOMETRIC|PS_SOLID, 3, 0, objTColor(9, 8, 7, 1))},
+		}{"reserved-0x03", objTPenRec(17, PS_GEOMETRIC|PS_SOLID, 3, 0, objTColor(9, 8, 7, 0x03))},
 		struct {
 			name string
 			rec  []byte
@@ -955,11 +955,12 @@ func TestObjectTableResourceLimits(t *testing.T) {
 				name string
 				rec  []byte
 			}{
-				{"new-brush-bad-reserved", objTBrushRec(18, BS_SOLID, objTColor(1, 2, 3, 1), 0)},
+				{"new-brush-bad-reserved", objTBrushRec(18, BS_SOLID, objTColor(1, 2, 3, 0x03), 0)},
 				{"new-pen-bad-line-style", objTPenRec(18, PS_GEOMETRIC|12, 2, 0, objTColor(1, 2, 3, 0))},
 				{"new-pen-bad-reserved", objTPenRec(18, PS_GEOMETRIC, 2, 0, objTColor(1, 2, 3, 0x80))},
 				{"same-handle-bad-brush-style", objTBrushRec(17, BS_PATTERN, objTColor(1, 2, 3, 0), 0)},
 				{"same-handle-bad-pen-reserved", objTPenRec(17, PS_GEOMETRIC, 3, 0, objTColor(1, 2, 3, 0xFF))},
+				{"same-handle-bad-brush-reserved", objTBrushRec(17, BS_SOLID, objTColor(1, 2, 3, 0x11), 0)},
 			} {
 				e.diags = nil
 				objTExpectRejected(t, e, before, tc.rec, ErrInvalidEMF, strict, true)

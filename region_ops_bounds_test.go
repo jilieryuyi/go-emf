@@ -48,12 +48,16 @@ func regionRejectOp(t *testing.T, dev *RasterDevice, e *EMF, typ uint32, bounds 
 	return e.playRecord(typ, regionRecord(typ, bounds, ih, w, h, payload))
 }
 
-func TestRegionBoundsRejectsInvalidEnclosure(t *testing.T) {
+// GDI records the region Bounds in device space after mapping and clipping, so
+// a positive-area Bounds that does not enclose the logical RegionData is
+// accepted and the whole source is drawn. Only degenerate Bounds on a
+// non-empty source is rejected.
+func TestRegionBoundsRejectsDegenerateEnclosure(t *testing.T) {
 	source := []RectL{{1, 2, 5, 4}, {6, -1, 9, 3}}
 	tight := RectL{1, -1, 9, 4}
 	data := encodeTestRegion(source)
 	ink := color.RGBA{R: 91, G: 37, B: 211, A: 255}
-	bad := []struct {
+	degenerate := []struct {
 		name string
 		b    RectL
 	}{
@@ -61,13 +65,24 @@ func TestRegionBoundsRejectsInvalidEnclosure(t *testing.T) {
 		{"zero width", RectL{tight.Left, tight.Top, tight.Left, tight.Bottom}},
 		{"zero height", RectL{tight.Left, tight.Top, tight.Right, tight.Top}},
 		{"inverted both axes", RectL{tight.Right, tight.Bottom, tight.Left, tight.Top}},
+		{"inverted x only", RectL{tight.Right, tight.Top, tight.Left, tight.Bottom}},
+		{"inverted y only", RectL{tight.Left, tight.Bottom, tight.Right, tight.Top}},
+	}
+	nonEnclosing := []struct {
+		name string
+		b    RectL
+	}{
 		{"left past most negative source x", RectL{2, -1, 9, 4}},
 		{"right before largest source x", RectL{1, -1, 8, 4}},
 		{"top below smallest source y", RectL{1, 0, 9, 4}},
 		{"bottom above largest source y", RectL{1, -1, 9, 3}},
+		{"GDI inclusive edges short by one on right and bottom", RectL{1, -1, 8, 3}},
+		{"device-space envelope unrelated to logical source", RectL{-30, -10, 40, 12}},
 	}
 	for _, typ := range []uint32{EMR_FILLRGN, EMR_FRAMERGN, EMR_INVERTRGN, EMR_PAINTRGN} {
-		for _, bc := range bad {
+		widths := map[uint32][2]int32{EMR_FILLRGN: {0, 0}, EMR_FRAMERGN: {1, -2}, EMR_INVERTRGN: {0, 0}, EMR_PAINTRGN: {0, 0}}
+		w, h := widths[typ][0], widths[typ][1]
+		for _, bc := range degenerate {
 			for _, strict := range []bool{true, false} {
 				t.Run(RecordName(typ)+"/"+bc.name+map[bool]string{true: "/strict", false: "/lenient"}[strict], func(t *testing.T) {
 					dev, e, img := regionHarness(t, 14, 12, 1)
@@ -83,10 +98,6 @@ func TestRegionBoundsRejectsInvalidEnclosure(t *testing.T) {
 						if err := e.playRecord(EMR_SELECTOBJECT, crdSelect(31)); err != nil {
 							t.Fatal(err)
 						}
-					}
-					w, h := int32(0), int32(0)
-					if typ == EMR_FRAMERGN {
-						w, h = 1, -2
 					}
 					before := e.dc.clone()
 					e.off, e.idx = 4321, 17
@@ -112,20 +123,64 @@ func TestRegionBoundsRejectsInvalidEnclosure(t *testing.T) {
 				})
 			}
 		}
+		for _, bc := range nonEnclosing {
+			for _, strict := range []bool{true, false} {
+				t.Run(RecordName(typ)+"/"+bc.name+map[bool]string{true: "/strict", false: "/lenient"}[strict], func(t *testing.T) {
+					dev, e, img := regionHarness(t, 14, 12, 1)
+					regionOracleCanvas(img)
+					want := crdSnapshot(img)
+					e.opts.Strict = strict
+					e.opts.UnsupportedPolicy = UnsupportedFail
+					if err := e.playRecord(EMR_CREATEBRUSHINDIRECT, regionCreateBrushWire(31, BS_SOLID, ink.R, ink.G, ink.B)); err != nil {
+						t.Fatal(err)
+					}
+					ih := uint32(31)
+					if typ == EMR_PAINTRGN {
+						if err := e.playRecord(EMR_SELECTOBJECT, crdSelect(31)); err != nil {
+							t.Fatal(err)
+						}
+					}
+					before := e.dc.clone()
+					e.off, e.idx = 4321, 17
+					if err := regionRejectOp(t, dev, e, typ, bc.b, ih, w, h, data); err != nil {
+						t.Fatalf("%s with positive-area non-enclosing Bounds: %v", RecordName(typ), err)
+					}
+					if len(e.Diagnostics()) != 0 {
+						t.Fatalf("accepted Bounds emitted diagnostics: %+v", e.Diagnostics())
+					}
+					if !regionDCEqual(e.dc, before) {
+						t.Fatalf("%s changed DC state", RecordName(typ))
+					}
+					st := regionOracleStyle{ox: 0, oy: 0, sx: 1, sy: 1, brush: regionSolidBrush(ink), ink: true, rop: R2_COPYPEN}
+					switch typ {
+					case EMR_FRAMERGN:
+						st.frame, st.cx, st.cy = true, int64(w), int64(-h)
+					case EMR_INVERTRGN:
+						st.invert, st.ink = true, false
+					}
+					regionOracleApply(want, source, st)
+					// Bounds never crops or shifts the source, even when GDI wrote
+					// it from a mapped or clipped device-space envelope.
+					crdCheck(t, "non-enclosing positive-area Bounds draws the whole source", img, want)
+				})
+			}
+		}
 	}
 }
 
 func TestRegionBoundsPriorityAndWireRecovery(t *testing.T) {
 	source := []RectL{{1, 2, 5, 4}, {6, -1, 9, 3}}
 	data := encodeTestRegion(source)
-	badBounds := RectL{2, 0, 8, 3}
+	// A zero-area Bounds is rejected for a non-empty source; unlike a merely
+	// non-enclosing one it cannot be a GDI inclusive device-space box.
+	badBounds := RectL{2, 0, 2, 3}
 	validLoose := RectL{0, -2, 10, 5}
 	ink := color.RGBA{R: 63, G: 181, B: 119, A: 255}
 	inkSolid := regionSolidBrush(ink)
 	shear := XForm{M11: 1, M22: 1, M21: 1}
 	wideRing := []RectL{{0, 0, 8, 1}, {0, 1, 1, 7}, {7, 1, 8, 7}, {0, 7, 8, 8}}
 
-	t.Run("payload errors and budgets precede bad bounds", func(t *testing.T) {
+	t.Run("payload errors and budgets precede degenerate bounds", func(t *testing.T) {
 		badPayload := append([]byte(nil), data...)
 		binary.LittleEndian.PutUint32(badPayload[4:], 2)
 		const diagonalCount = 4097
@@ -150,10 +205,10 @@ func TestRegionBoundsPriorityAndWireRecovery(t *testing.T) {
 					{"malformed with generous budget", badPayload, Limits{MaxRegionRects: 1 << 30}, ErrInvalidEMF, "invalid RegionData"},
 				} {
 					t.Run(RecordName(typ)+"/"+tc.name+"/"+map[bool]string{true: "strict", false: "lenient"}[strict], func(t *testing.T) {
-						// For the diagonal shape these Bounds expose a far tighter record
+						// For the diagonal shape these Bounds are a far tighter record
 						// envelope than the source needs, while its canonical grid is
-						// exhausted before the enclosure can be checked.
-						badBounds := RectL{2, 0, 8, 3}
+						// exhausted before the record Bounds can be checked.
+						badBounds := RectL{2, 0, 2, 3}
 						dev, e, img := regionHarness(t, 12, 10, 1)
 						regionOracleCanvas(img)
 						want := crdSnapshot(img)
@@ -213,6 +268,14 @@ func TestRegionBoundsPriorityAndWireRecovery(t *testing.T) {
 			{"unsupported mapping all policies", EMR_FILLRGN, stockObjectFlag | 4, 0, 0, data, Limits{}, []UnsupportedPolicy{UnsupportedFail, UnsupportedWarn, UnsupportedIgnored}, func(t *testing.T, e *EMF) {
 				if err := e.playRecord(EMR_SETWORLDTRANSFORM, crdSetWorld(shear)); err != nil {
 					t.Fatalf("set world: %v", err)
+				}
+				// Integer translation keeps the mapping Raster-supported while
+				// Bounds stays the invalid zero-area box from this subtest.
+				if err := e.playRecord(EMR_SETVIEWPORTEXTEX, crdViewExt(1, 1)); err != nil {
+					t.Fatalf("set viewport ext: %v", err)
+				}
+				if err := e.playRecord(EMR_SETVIEWPORTORGEX, crdViewOrg(1, 1)); err != nil {
+					t.Fatalf("set viewport org: %v", err)
 				}
 			}},
 			// With a real cap these records would hit the raw or framed

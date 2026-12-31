@@ -1316,6 +1316,10 @@ func TestExtCreatePenVariableDataRanges(t *testing.T) {
 	if err := Validate(buildStream(1, 56, 4, 60, 4, bU32(3), make([]byte, 8)), DefaultParseOptions()); err != nil {
 		t.Fatalf("valid optional DIB blocks: %v", err)
 	}
+	// 部分 GDI 写手对未提供的可选 DIB 块写 offBmi=offBits=记录长度、cbBmi=cbBits=0。
+	if err := Validate(buildStream(1, 56, 0, 56, 0, bU32(3), nil), DefaultParseOptions()); err != nil {
+		t.Fatalf("empty DIB blocks at record end: %v", err)
+	}
 
 	shortRecord := rawRec(EMR_EXTCREATEPEN, make([]byte, 36))
 	base := extendedHeaderStream(88)
@@ -1339,6 +1343,8 @@ func TestExtCreatePenVariableDataRanges(t *testing.T) {
 		{"dibOverlapsStyleArray", 1, 52, 4, 0, 0, bU32(3), make([]byte, 8), "DIB header range"},
 		{"dibBlocksOverlap", 0, 52, 8, 56, 4, nil, make([]byte, 8), "overlaps DIB bits"},
 		{"dibPastRecord", 0, 52, 12, 0, 0, nil, make([]byte, 4), "DIB header range"},
+		{"dibSizeZeroAtStyleArray", 1, 52, 0, 0, 0, bU32(3), make([]byte, 8), "offset and size"},
+		{"dibSizeZeroPastRecord", 1, 60, 0, 0, 0, bU32(3), nil, "offset and size"},
 	}
 	for _, tc := range cases {
 		err := Validate(buildStream(tc.numEntries, tc.offBmi, tc.cbBmi, tc.offBits, tc.cbBits, tc.styleEntries, tc.payload), DefaultParseOptions())

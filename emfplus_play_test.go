@@ -413,19 +413,13 @@ func TestPlayPlusSaveRestoreAndContainers(t *testing.T) {
 	eD := epDirect(&recDevice{})
 	eD.plusRestore(nil)
 	eD.plusRestore(bU32(1))
-	eD.plus.saves = append(eD.plus.saves, eD.plus.clone())
+	eD.plus.saves = append(eD.plus.saves, plusSaveEntry{level: 0, state: eD.plus.clone()})
 	eD.plus.world = plusTranslate(5, 5)
-	eD.plusRestore(bU32(0))
-	if eD.plus.world.Dx != 5 {
-		t.Fatal("level 0 must not restore")
-	}
+	// Unknown levels still pop the most recent state instead of leaking the
+	// entry on the stack.
 	eD.plusRestore(bU32(9))
-	if eD.plus.world.Dx != 5 {
-		t.Fatal("out of range level must not restore")
-	}
-	eD.plusRestore(bU32(1))
-	if !eD.plus.world.isIdent() {
-		t.Fatalf("restore failed: %+v", eD.plus.world)
+	if !eD.plus.world.isIdent() || len(eD.plus.saves) != 0 {
+		t.Fatalf("out of range level must pop the top state: world=%+v saves=%d", eD.plus.world, len(eD.plus.saves))
 	}
 
 	// BeginContainer with non-zero rectangles scales to map dst onto src.
@@ -525,6 +519,68 @@ func TestPlayPlusSaveRestoreAndContainers(t *testing.T) {
 	}
 	if eKeep.plus.objCount != 1 {
 		t.Fatalf("objCount=%d", eKeep.plus.objCount)
+	}
+}
+
+func TestPlusSaveRestoreStackBounded(t *testing.T) {
+	// Repeated Save/restore pairs that reuse a producer-assigned level must
+	// restore every time and keep the stack tiny.
+	recs := [][]byte{plusRec(EmfPlusRecordTypeSave, 0, bU32(0))}
+	for i := 0; i < 200; i++ {
+		recs = append(recs,
+			plusRec(EmfPlusRecordTypeSetPageTransform, plusUnitInch, bF32(float32(i+2))),
+			plusRec(EmfPlusRecordTypeRestore, 0, bU32(0)),
+			plusRec(EmfPlusRecordTypeSave, 0, bU32(0)),
+		)
+	}
+	e, err := playPlus(t, &recDevice{}, recs...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.plus.pageUnit != plusUnitDisplay || e.plus.pageScale != 1 {
+		t.Fatalf("page state=%d/%v", e.plus.pageUnit, e.plus.pageScale)
+	}
+	if len(e.plus.saves) != 1 {
+		t.Fatalf("saves=%d", len(e.plus.saves))
+	}
+
+	// Nested saves restore the state matching the requested level and drop the
+	// states saved above it.
+	eN, err := playPlus(t, &recDevice{},
+		plusRec(EmfPlusRecordTypeSave, 0, bU32(0)),
+		plusRec(EmfPlusRecordTypeSetPageTransform, plusUnitInch, bF32(4)),
+		plusRec(EmfPlusRecordTypeSave, 0, bU32(1)),
+		plusRec(EmfPlusRecordTypeSetPageTransform, plusUnitInch, bF32(9)),
+		plusRec(EmfPlusRecordTypeRestore, 0, bU32(0)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if eN.plus.pageScale != 1 || len(eN.plus.saves) != 0 {
+		t.Fatalf("restore level 0: scale=%v saves=%d", eN.plus.pageScale, len(eN.plus.saves))
+	}
+	eN1, err := playPlus(t, &recDevice{},
+		plusRec(EmfPlusRecordTypeSave, 0, bU32(0)),
+		plusRec(EmfPlusRecordTypeSetPageTransform, plusUnitInch, bF32(4)),
+		plusRec(EmfPlusRecordTypeSave, 0, bU32(1)),
+		plusRec(EmfPlusRecordTypeSetPageTransform, plusUnitInch, bF32(9)),
+		plusRec(EmfPlusRecordTypeRestore, 0, bU32(1)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if eN1.plus.pageScale != 4 || len(eN1.plus.saves) != 1 {
+		t.Fatalf("restore level 1: scale=%v saves=%d", eN1.plus.pageScale, len(eN1.plus.saves))
+	}
+
+	// An unbalanced stream stops at the depth limit instead of growing without
+	// bound.
+	eDeep := epDirect(&recDevice{})
+	for i := 0; i < plusSaveDepthLimit+50; i++ {
+		eDeep.plusSave(bU32(0))
+	}
+	if len(eDeep.plus.saves) != plusSaveDepthLimit {
+		t.Fatalf("deep saves=%d", len(eDeep.plus.saves))
 	}
 }
 

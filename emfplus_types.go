@@ -734,7 +734,7 @@ type plusState struct {
 	objCount    int
 	recordCount int
 
-	saves      []plusState
+	saves      []plusSaveEntry
 	containers []plusContainer
 	pending    *plusPendingObj
 
@@ -790,28 +790,25 @@ func newPlusState() *plusState {
 	}
 }
 
-// clone copies the graphics state without copying the object table. Save
-// stacks are deep-copied so later pushes in the clone do not alias the
-// original state.
+// clone copies the graphics state without copying the object table. The save
+// stack, container stack and pending object belong to the live state, not to a
+// snapshot: copying them recursively made every Save duplicate all earlier
+// snapshots (exponential growth). Restore/EndContainer put the live stacks back
+// after overwriting the state.
 func (s *plusState) clone() plusState {
 	n := *s
 	n.clip = s.clip.clone()
 	n.saves = nil
-	if len(s.saves) > 0 {
-		n.saves = make([]plusState, len(s.saves))
-		for i := range s.saves {
-			n.saves[i] = s.saves[i].clone()
-		}
-	}
 	n.containers = nil
-	if len(s.containers) > 0 {
-		n.containers = make([]plusContainer, len(s.containers))
-		for i := range s.containers {
-			n.containers[i] = plusContainer{index: s.containers[i].index, state: s.containers[i].state.clone()}
-		}
-	}
 	n.pending = nil
 	return n
+}
+
+// plusSaveEntry is one entry on the EmfPlusSave stack: the producer-assigned
+// level (StackIndex) and the graphics state snapshot.
+type plusSaveEntry struct {
+	level uint32
+	state plusState
 }
 
 // unitScale converts one logical unit into device pixels along each axis.

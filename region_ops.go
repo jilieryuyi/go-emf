@@ -70,17 +70,16 @@ func decodeRegionOp(typ uint32, rec []byte, lim Limits) (*regionOp, error, strin
 		return nil, ErrInvalidEMF, "invalid RegionData: " + err.Error()
 	}
 	op.region = reg
-	// Local untrusted-input policy, like RegionData validation: an empty
-	// region has no record Bounds restriction; a non-empty region needs a
-	// positive-area logical enclosure of the whole source. Accept a looser
-	// enclosure but do not silently crop region geometry to Bounds. The
-	// resulting target is a subset of Bounds, so the Raster clip gate already
-	// gives no effect when Bounds is disjoint from that effective clip.
+	// Record Bounds is not a reliable logical enclosure: real GDI playback
+	// writes it from the region's bounding box in device space after the DC
+	// mapping and clip are applied (commonly with inclusive right/bottom
+	// edges one logical unit inside the RegionData bounds), while playback
+	// here draws the RegionData through the live DC. A positive-area Bounds
+	// that does not enclose the logical rectangles is therefore accepted.
+	// Only a degenerate Bounds on a non-empty source remains invalid.
 	if len(reg.rects) != 0 {
-		need := regionBounds(reg.rects)
-		if op.bounds.Left >= op.bounds.Right || op.bounds.Top >= op.bounds.Bottom ||
-			op.bounds.Left > need.Left || op.bounds.Top > need.Top || op.bounds.Right < need.Right || op.bounds.Bottom < need.Bottom {
-			return nil, ErrInvalidEMF, "region record Bounds do not enclose the non-empty RegionData"
+		if op.bounds.Left >= op.bounds.Right || op.bounds.Top >= op.bounds.Bottom {
+			return nil, ErrInvalidEMF, "region record Bounds must have positive area for a non-empty RegionData"
 		}
 	}
 	return op, nil, ""
@@ -249,7 +248,7 @@ func (e *EMF) playRegionOp(typ uint32, rec []byte) error {
 		}
 		rs = framed.rects
 	}
-	style := regionRasterStyle{brush: brush, brushOrg: e.dc.brushOrg, rop: e.dc.rop2, mapping: mapping, invert: typ == EMR_INVERTRGN}
+	style := regionRasterStyle{brush: brush, brushOrg: e.dc.brushOrg, rop: e.dc.rop2, mapping: mapping, invert: typ == EMR_INVERTRGN, resolve: e.dc.resolveColor, colors: e.dc.dcBrushColors()}
 	dev.drawRegion(rs, style)
 	return nil
 }

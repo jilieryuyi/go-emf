@@ -843,8 +843,9 @@ func TestFloodFillSequentialCallsAndStatePreserved(t *testing.T) {
 func TestExtFloodFillRasterPlayback(t *testing.T) {
 	blue := ffRef(ffBlue)
 	white := ffRef(ffWhite)
+	// MS-EMF §2.3.5.6: Start(PointL), Color(ColorRef), FloodFillMode.
 	floodRecord := func(area ColorRef, start PointL, mode uint32, tail []byte) []byte {
-		payload := bCat([]byte{area.Red, area.Green, area.Blue, area.Reserved}, bI32(start.X), bI32(start.Y), bU32(mode))
+		payload := bCat(bI32(start.X), bI32(start.Y), []byte{area.Red, area.Green, area.Blue, area.Reserved}, bU32(mode))
 		return emfRec(EMR_EXTFLOODFILL, append(payload, tail...))
 	}
 	stream := func(brush, area ColorRef, start PointL, mode uint32, tail []byte) []byte {
@@ -916,8 +917,7 @@ func TestExtFloodFillRasterPlaybackSurfaceUsesImageColor(t *testing.T) {
 	area := ffRef(ffWhite)
 	red := ffRef(ffRed)
 	flood := emfRec(EMR_EXTFLOODFILL, bCat(
-		[]byte{area.Red, area.Green, area.Blue, area.Reserved},
-		bI32(1), bI32(1), bU32(FLOODFILLSURFACE),
+		bI32(1), bI32(1), []byte{area.Red, area.Green, area.Blue, area.Reserved}, bU32(FLOODFILLSURFACE),
 	))
 	dev := NewRasterDevice(4, 4)
 	e, err := Parse(buildEMF(
@@ -962,5 +962,69 @@ func TestFloodFillSparseLargeCanvasDoesNotRecurse(t *testing.T) {
 				t.Fatalf("pixel(%d,%d)=%v, want %v", x, y, got, want)
 			}
 		}
+	}
+}
+
+// TestExtFloodFillWireFieldOrder pins the MS-EMF §2.3.5.6 field layout:
+// Start (PointL) at offset 8, Color (ColorRef) at offset 16, FloodFillMode
+// at offset 20. A regression that swaps Start and Color would either target
+// the wrong pixel or treat the wrong area color as the surface.
+func TestExtFloodFillWireFieldOrder(t *testing.T) {
+	// 6x3 canvas: left half red, right half blue; start (1,1) is red.
+	rows := [][]color.RGBA{
+		{ffRed, ffRed, ffRed, ffBlue, ffBlue, ffBlue},
+		{ffRed, ffRed, ffRed, ffBlue, ffBlue, ffBlue},
+		{ffRed, ffRed, ffRed, ffBlue, ffBlue, ffBlue},
+	}
+	rec := func(start PointL, color ColorRef, mode uint32) []byte {
+		return emfRec(EMR_EXTFLOODFILL, bCat(bI32(start.X), bI32(start.Y),
+			[]byte{color.Red, color.Green, color.Blue, color.Reserved}, bU32(mode)))
+	}
+	for _, tc := range []struct {
+		name  string
+		start PointL
+		area  ColorRef
+		mode  uint32
+		want  [][]color.RGBA
+	}{
+		{
+			// SURFACE of the red start pixel recolors only the red half.
+			name: "surface red half", start: PointL{1, 1}, area: ffRef(ffRed), mode: FLOODFILLSURFACE,
+			want: [][]color.RGBA{
+				{ffGreen, ffGreen, ffGreen, ffBlue, ffBlue, ffBlue},
+				{ffGreen, ffGreen, ffGreen, ffBlue, ffBlue, ffBlue},
+				{ffGreen, ffGreen, ffGreen, ffBlue, ffBlue, ffBlue},
+			},
+		},
+		{
+			// BORDER against the absent green color selects the whole canvas.
+			name: "border absent color", start: PointL{4, 1}, area: ffRef(ffGreen), mode: FLOODFILLBORDER,
+			want: [][]color.RGBA{
+				{ffGreen, ffGreen, ffGreen, ffGreen, ffGreen, ffGreen},
+				{ffGreen, ffGreen, ffGreen, ffGreen, ffGreen, ffGreen},
+				{ffGreen, ffGreen, ffGreen, ffGreen, ffGreen, ffGreen},
+			},
+		},
+		{
+			// BORDER against red: start on the blue half fills only blue pixels.
+			name: "border red boundary", start: PointL{4, 1}, area: ffRef(ffRed), mode: FLOODFILLBORDER,
+			want: [][]color.RGBA{
+				{ffRed, ffRed, ffRed, ffGreen, ffGreen, ffGreen},
+				{ffRed, ffRed, ffRed, ffGreen, ffGreen, ffGreen},
+				{ffRed, ffRed, ffRed, ffGreen, ffGreen, ffGreen},
+			},
+		},
+	} {
+		dev, e := ffNew(t, rows)
+		e.dev = dev
+		e.dc.brush = ffSolid(ffGreen)
+		e.dc.rop2 = R2_COPYPEN
+		if err := e.playRecord(EMR_EXTFLOODFILL, rec(tc.start, tc.area, tc.mode)); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if ds := e.Diagnostics(); len(ds) != 0 {
+			t.Fatalf("%s diagnostics=%+v", tc.name, ds)
+		}
+		ffExpect(t, dev.img, tc.want)
 	}
 }

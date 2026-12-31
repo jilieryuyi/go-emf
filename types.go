@@ -98,7 +98,8 @@ type gdiObject interface {
 
 type brushObj struct {
 	brush   LogBrush
-	pattern image.Image // MS-EMF EMR_CREATEDIBPATTERNBRUSHPT 嵌入 DIB 图案
+	pattern image.Image  // MS-EMF EMR_CREATEDIBPATTERNBRUSHPT 嵌入 DIB 图案
+	mono    *monoPattern // MS-EMF EMR_CREATEMONOBRUSH 解码后的 1bpp 位图
 }
 
 func (brushObj) gdiObject() {}

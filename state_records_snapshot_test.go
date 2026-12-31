@@ -403,7 +403,7 @@ func TestStateRecordsSaveRestoreObjectTable(t *testing.T) {
 	if font3.height != 14 || font3.weight != 400 || font3.face != "" {
 		t.Fatalf("font3 = %+v", font3)
 	}
-	if len(pal4.entries) != 1 || pal4.entries[0] != (color.RGBA{R: 30, G: 20, B: 10, A: 255}) {
+	if len(pal4.entries) != 1 || pal4.entries[0] != (color.RGBA{R: 0, G: 10, B: 20, A: 255}) {
 		t.Fatalf("pal4 entries = %v", pal4.entries)
 	}
 	if cs5.kind != EMR_CREATECOLORSPACE {
@@ -477,7 +477,7 @@ func TestStateRecordsSaveRestoreObjectTable(t *testing.T) {
 		t.Fatalf("system stock font not selected: %+v", mid.dc.font)
 	}
 	pal7, ok := mid.dc.objects[7].(*paletteObj)
-	if !ok || mid.dc.palette != pal7 || len(pal7.entries) != 1 || pal7.entries[0] != (color.RGBA{R: 1, G: 2, B: 3, A: 255}) {
+	if !ok || mid.dc.palette != pal7 || len(pal7.entries) != 1 || pal7.entries[0] != (color.RGBA{R: 0, G: 3, B: 2, A: 255}) {
 		t.Fatalf("palette selection not switched to new handle 7: %#v", mid.dc.palette)
 	}
 	cs8, ok := mid.dc.objects[8].(*colorSpaceObj)
@@ -535,7 +535,7 @@ func TestStateRecordsSaveRestoreObjectTable(t *testing.T) {
 	if restoredBrush == brush1 || restoredPen == pen2 || restoredFont == font3 || restoredPal == pal4 || restoredCS == cs5 {
 		t.Fatal("restored object graph shares object pointers with its original playback")
 	}
-	if restoredPal.entries[0] != (color.RGBA{R: 30, G: 20, B: 10, A: 255}) || restoredCS.kind != EMR_CREATECOLORSPACE {
+	if restoredPal.entries[0] != (color.RGBA{R: 0, G: 10, B: 20, A: 255}) || restoredCS.kind != EMR_CREATECOLORSPACE {
 		t.Fatalf("restored palette/color space values = %v / %#x", restoredPal.entries, restoredCS.kind)
 	}
 	if len(dc.stack) != 0 || len(restored.Diagnostics()) != 0 {

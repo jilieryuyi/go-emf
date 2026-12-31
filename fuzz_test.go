@@ -120,8 +120,8 @@ func FuzzIsEMFAndValidate(f *testing.F) {
 		crdBrushPatternRecord(43, rows, true),
 		crdSelect(41),
 		crdBrushOrg(-4, 3),
-		// Inverted record Bounds with non-empty canonical RegionData is an
-		// intentional local-policy rejection; it must not reach drawing.
+		// Inverted record Bounds with non-empty canonical RegionData is rejected
+		// by local policy; it must not reach drawing.
 		regionRecord(EMR_FILLRGN, RectL{-91, 67, 5, -8}, 41, 0, 0, regionA),
 		regionRecordAuto(EMR_FRAMERGN, 43, 2, -1, regionRing),
 		regionRecordAuto(EMR_INVERTRGN, 0, 0, 0, regionA),
@@ -208,8 +208,8 @@ func FuzzRecordStream(f *testing.F) {
 	f.Add(uint32(EMR_SELECTCLIPPATH), bU32(uint32(RgnCopy)))
 	// Real region records cover valid brushes and geometry plus malformed bounds
 	// and lengths that must diagnose without drawing. Positive seeds use an
-	// automatically derived enclosure of the wire RegionData; malformed payload,
-	// thickness and explicit record-Bounds cases remain separate negatives.
+	// automatically derived positive-area record-Bounds box for the wire RegionData;
+	// malformed payload, thickness and explicit record-Bounds cases remain separate negatives.
 	regionA := []byte(encodeTestRegion([]RectL{{Left: 1, Top: 1, Right: 7, Bottom: 4}, {Left: 7, Top: 1, Right: 10, Bottom: 6}, {Left: -3, Top: -2, Right: -1, Bottom: 2}}))
 	regionRing := []byte(encodeTestRegion([]RectL{{Left: 0, Top: 0, Right: 8, Bottom: 1}, {Left: 0, Top: 1, Right: 1, Bottom: 6}, {Left: 7, Top: 1, Right: 8, Bottom: 6}, {Left: 0, Top: 6, Right: 8, Bottom: 7}}))
 	f.Add(uint32(EMR_FILLRGN), regionRecordAuto(EMR_FILLRGN, stockObjectFlag|4, 0, 0, regionA)[8:])
@@ -218,16 +218,16 @@ func FuzzRecordStream(f *testing.F) {
 	f.Add(uint32(EMR_INVERTRGN), regionRecordAuto(EMR_INVERTRGN, 0, 0, 0, regionA)[8:])
 	f.Add(uint32(EMR_PAINTRGN), regionRecordAuto(EMR_PAINTRGN, 0, 0, 0, regionRing)[8:])
 	overlap := encodeTestRegion([]RectL{{Left: 0, Top: 0, Right: 4, Bottom: 4}, {Left: 3, Top: 3, Right: 6, Bottom: 6}})
-	// A valid record enclosure keeps this negative focused on overlapping payload rectangles.
+	// A positive-area record Bounds keeps this negative focused on overlapping payload rectangles.
 	f.Add(uint32(EMR_FILLRGN), regionRecord(EMR_FILLRGN, RectL{0, 0, 6, 6}, stockObjectFlag|4, 0, 0, overlap)[8:])
 	nonTight := append([]byte(nil), regionA...)
 	binary.LittleEndian.PutUint32(nonTight[16:], uint32(0xFFFFFF9D))
-	// Record Bounds encloses the source; the RegionDataHeader mismatch is the error under test.
+	// Record Bounds is positive-area; the RegionDataHeader mismatch is the error under test (the record still reaches the region decoder).
 	f.Add(uint32(EMR_PAINTRGN), regionRecord(EMR_PAINTRGN, RectL{-3, -2, 10, 6}, 0, 0, 0, nonTight)[8:])
 	truncated := regionRecord(EMR_INVERTRGN, RectL{-3, -2, 10, 6}, 0, 0, 0, regionA)
 	f.Add(uint32(EMR_INVERTRGN), truncated[:len(truncated)-3][8:])
 	f.Add(uint32(EMR_FRAMERGN), regionRecord(EMR_FRAMERGN, RectL{0, 0, 8, 7}, stockObjectFlag|4, math.MinInt32, 1, regionRing)[8:])
-	// Loose enclosures with negative coordinates remain valid for all four types;
+	// Positive-area loose boxes with negative coordinates remain valid for all four types;
 	// empty sources accept arbitrary record Bounds and thickness fields.
 	looseA := RectL{-100, -90, 120, 110}
 	looseRing := RectL{-50, -60, 70, 80}
@@ -239,8 +239,10 @@ func FuzzRecordStream(f *testing.F) {
 	} {
 		f.Add(binary.LittleEndian.Uint32(rec[0:4]), rec[8:])
 	}
-	// Non-empty sources require positive record Bounds enclosing the whole
-	// canonical geometry. Each side and each direction gets a separate sample.
+	// Non-empty sources require positive-area record Bounds only; GDI writes
+	// device-space bounds that may be smaller or shifted relative to RegionData.
+	// Degenerate boxes get a sample per side and direction; smaller enclosing
+	// boxes stay valid and are drawn from the canonical geometry.
 	for _, typ := range []uint32{EMR_FILLRGN, EMR_FRAMERGN, EMR_INVERTRGN, EMR_PAINTRGN} {
 		for _, bounds := range []RectL{
 			{}, {0, 0, 0, 6}, {-3, 1, 10, 1}, {-4, -2, 10, 6}, {-2, -2, 10, 6}, {-3, -2, 9, 6}, {-3, -2, 10, 5},

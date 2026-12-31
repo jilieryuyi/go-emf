@@ -154,6 +154,10 @@ type recDevice struct {
 	inverts      int
 	xors         int
 	solids       []color.RGBA
+	rops         []recPatBlt
+	blits        []recROPBlit
+	dibScanCalls int
+	dibScanRows  int
 	plusFills    [][][]plusPt
 	plusStrokes  [][]plusCurve
 	plusImages   []plusRectF
@@ -213,6 +217,53 @@ func (d *recDevice) drawPixel(_ float64, _ float64, c ColorRef) { d.pixels = app
 func (d *recDevice) fillRectSolid(_ RectL, c color.RGBA)        { d.solids = append(d.solids, c) }
 func (d *recDevice) invertRect(_ RectL)                         { d.inverts++ }
 func (d *recDevice) xorRect(_ RectL, _ color.RGBA)              { d.xors++ }
+
+// recPatBlt 记录一次未能归入旧 recDevice 字段的 PatBlt ROP3 调用。
+type recPatBlt struct {
+	Rect RectL
+	Rop  uint32
+}
+
+// recROPBlit 记录一次带源 ROP3 位块传送。
+type recROPBlit struct {
+	Dest     PointL
+	DestSize SizeL
+	Src      PointL
+	SrcSize  SizeL
+	Rop      uint32
+	Img      image.Image
+}
+
+// patBltROP3 records PatBlt: the classic ROPs keep their historical recDevice
+// counters (solids/rects/inverts/xors); every other ROP3 lands in rops.
+func (d *recDevice) patBltROP3(r RectL, rop uint32) {
+	op := rop3Op(rop)
+	switch op {
+	case 0x00:
+		d.solids = append(d.solids, color.RGBA{A: 255})
+	case 0xFF:
+		d.solids = append(d.solids, color.RGBA{R: 255, G: 255, B: 255, A: 255})
+	case 0x55:
+		d.inverts++
+	case 0x5A:
+		d.xors++
+	case 0xAA:
+		// DSTCOPY: destination unchanged, nothing to record.
+	case 0xF0:
+		d.rects = append(d.rects, r)
+	default:
+		d.rops = append(d.rops, recPatBlt{Rect: r, Rop: rop})
+	}
+}
+
+func (d *recDevice) stretchROP(dest PointL, destSize SizeL, src PointL, srcSize SizeL, rop uint32, img image.Image) {
+	d.blits = append(d.blits, recROPBlit{Dest: dest, DestSize: destSize, Src: src, SrcSize: srcSize, Rop: rop, Img: img})
+}
+
+func (d *recDevice) drawDIBScanlines(rows []dibScanRow) {
+	d.dibScanCalls++
+	d.dibScanRows += len(rows)
+}
 
 func (d *recDevice) plusFillPolys(polys [][]plusPt, evenOdd bool, br *plusBrush, clip *plusClip) {
 	d.plusFills = append(d.plusFills, polys)

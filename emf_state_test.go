@@ -434,8 +434,9 @@ func TestSetColorAdjustmentSaveRestore(t *testing.T) {
 }
 
 func TestExtFloodFillRejectsMalformedAndUnsupportedBackends(t *testing.T) {
+	// EMR_EXTFLOODFILL wire order: Start(PointL), Color(ColorRef), FloodFillMode.
 	body := func(c []byte, x, y int32, mode uint32) []byte {
-		return bCat(c, bI32(x), bI32(y), bU32(mode))
+		return bCat(bI32(x), bI32(y), c, bU32(mode))
 	}
 	area := []byte{1, 2, 3, 0}
 	e := playHarness(ParseOptions{Strict: true})
@@ -516,7 +517,7 @@ func TestExtFloodFillCompatValidation(t *testing.T) {
 	dev := e.dev.(*recDevice)
 	area := []byte{8, 9, 10, 0}
 	for i, mode := range []uint32{2, FLOODFILLSURFACE} {
-		err := e.playRecord(EMR_EXTFLOODFILL, rawRec(EMR_EXTFLOODFILL, bCat(area, bI32(0), bI32(0), bU32(mode))))
+		err := e.playRecord(EMR_EXTFLOODFILL, rawRec(EMR_EXTFLOODFILL, bCat(bI32(0), bI32(0), area, bU32(mode))))
 		if err != nil {
 			t.Fatalf("compat flood [%d]: %v", i, err)
 		}
@@ -536,7 +537,7 @@ func TestExtFloodFillCompatValidation(t *testing.T) {
 	stream := buildEMF(
 		emfRec(EMR_CREATEBRUSHINDIRECT, bCat(bU32(1), bU32(BS_SOLID), []byte{0, 0, 255, 0}, bU32(0))),
 		emfRec(EMR_SELECTOBJECT, bU32(1)),
-		emfRec(EMR_EXTFLOODFILL, bCat(area, bI32(0), bI32(0), bU32(5))),
+		emfRec(EMR_EXTFLOODFILL, bCat(bI32(0), bI32(0), area, bU32(5))),
 	)
 	for _, strict := range []bool{false, true} {
 		dev := NewRasterDevice(4, 4)

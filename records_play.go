@@ -501,7 +501,9 @@ func (e *EMF) playExtFloodFill(rec []byte) error {
 	if !ok {
 		return e.unsupported(EMR_EXTFLOODFILL)
 	}
-	dev.floodFill(readPointL(rec, 16), readColorRef(rec, 8), mode)
+	// EMR_EXTFLOODFILL (MS-EMF §2.3.5.6): Start PointL at offset 8, Color
+	// ColorRef at offset 16, FloodFillMode at offset 20.
+	dev.floodFill(readPointL(rec, 8), readColorRef(rec, 16), mode)
 	return nil
 }
 
@@ -654,17 +656,19 @@ func (e *EMF) playCreateMonoBrush(rec []byte, maxObjects int) error {
 	cbBmi := int(binary.LittleEndian.Uint32(rec[20:24]))
 	offBits := int(binary.LittleEndian.Uint32(rec[24:28]))
 	cbBits := int(binary.LittleEndian.Uint32(rec[28:32]))
-	var img image.Image
+	// EMR_CREATEMONOBRUSH: brush bitmap is 1-bpp and uses the DC text and
+	// background colours rather than a palette; decode its bits directly.
+	var mono *monoPattern
 	if offBmi > 0 && cbBmi > 0 && uint64(offBmi)+uint64(cbBmi) <= uint64(len(rec)) {
 		var bits []byte
 		if offBits > 0 && cbBits > 0 && uint64(offBits)+uint64(cbBits) <= uint64(len(rec)) {
 			bits = rec[offBits : offBits+cbBits]
 		}
-		img = dibToImageLimits(rec[offBmi:offBmi+cbBmi], bits, e.opts.Limits)
+		mono = decodeMonoPattern(rec[offBmi:offBmi+cbBmi], bits, e.opts.Limits.normalized())
 	}
 	return e.dc.createObject(ih, &brushObj{
-		brush:   LogBrush{Style: BS_DIBPATTERNPT},
-		pattern: img,
+		brush: LogBrush{Style: BS_PATTERN},
+		mono:  mono,
 	}, maxObjects)
 }
 
@@ -675,6 +679,8 @@ func (e *EMF) playCreatePen(rec []byte, maxObjects int) error {
 	}
 	ih := binary.LittleEndian.Uint32(rec[8:12])
 	style := binary.LittleEndian.Uint32(rec[12:16])
+	// 传统 CREATEPEN 的真实 GDI 输出会用 Width 绘制相应粗细的线（含非几何
+	// 笔），因此按 u32 保留为逻辑宽度；width=0 在 penWidth 中按 1 个逻辑单位处理。
 	width := float64(int32(binary.LittleEndian.Uint32(rec[16:20])))
 	if width < 1 {
 		width = 1
@@ -756,8 +762,11 @@ func (e *EMF) playExtCreatePen(rec []byte, maxObjects int) error {
 			return fail(ErrInvalidEMF, "invalid EMR_EXTCREATEPEN pattern ColorUsage")
 		}
 	}
-	if !geometric && rawWidth != 1 {
-		return fail(ErrInvalidEMF, "cosmetic pen width must be 1")
+	// 装饰笔（cosmetic）的 Width 字段由设备解释、无逻辑含义；语料中 0 表示
+	// "1 像素"，其他值同样不改变笔宽，统一归一为 1，不作为畸形记录拒绝。
+	width := float64(rawWidth)
+	if !geometric {
+		width = 1
 	}
 	// Histograms and patterns are optional: a structurally valid DIB that the
 	// decoder does not support (or that exceeds its decode limits) is not a
@@ -780,7 +789,7 @@ func (e *EMF) playExtCreatePen(rec []byte, maxObjects int) error {
 		}
 	}
 	pen := &penObj{
-		width:        float64(rawWidth),
+		width:        width,
 		color:        readColorRef(rec, 40),
 		style:        style,
 		extended:     true,
@@ -1245,6 +1254,12 @@ func (e *EMF) playPolyDraw(rec []byte, short bool) error {
 			return fail(ErrInvalidEMF, "POLYDRAW PT_MOVETO cannot close a figure")
 		}
 		if base == 0x04 {
+			if t&0x01 == 0 && i+1 < len(types) && i+2 == len(types) &&
+				types[i+1]&0x06 == 0x04 && types[i+1]&^byte(0x07) == 0 {
+				// Trailing partial cubic: two BEZIERTO points with no third.
+				// GDI-emitted paths contain these; playback drops the curve.
+				break
+			}
 			if t&0x01 != 0 || i+2 >= len(types) ||
 				types[i+1]&0x06 != 0x04 || types[i+1]&0x01 != 0 ||
 				types[i+1]&^byte(0x07) != 0 ||
@@ -1292,6 +1307,11 @@ func (e *EMF) playPolyDraw(rec []byte, short bool) error {
 				e.dc.current = figureStart
 			}
 		case 0x04:
+			if i+2 >= len(pts) {
+				// Incomplete trailing BEZIERTO group: emit no curve.
+				i = len(types)
+				break
+			}
 			if len(drawPath.pts) == 0 {
 				drawPath.moveTo(e.dc.current)
 			}
@@ -1313,31 +1333,126 @@ func (e *EMF) playPolyDraw(rec []byte, short bool) error {
 }
 
 func (e *EMF) playBitmapRecord(typ uint32, rec []byte) {
-	img := extractRecordDIBLimits(rec, e.opts.Limits)
+	lim := e.opts.Limits.normalized()
+	switch typ {
+	case EMR_SETDIBITSTODEVICE:
+		e.playSetDIBitsToDevice(rec)
+		return
+	case EMR_STRETCHDIBITS:
+		e.playStretchDIBits(rec, lim)
+		return
+	case EMR_BITBLT, EMR_STRETCHBLT:
+		e.playBitBlt(typ, rec, lim)
+		return
+	}
+	if len(rec) < 40 {
+		return
+	}
+	img := extractRecordDIBLimits(rec, lim)
 	if img == nil {
-		if typ == EMR_BITBLT || typ == EMR_STRETCHBLT {
-			e.playPatBltFromRecord(rec)
+		return
+	}
+	dest := readPointL(rec, 24)
+	destSize := SizeL{
+		CX: int32(binary.LittleEndian.Uint32(rec[32:36])),
+		CY: int32(binary.LittleEndian.Uint32(rec[36:40])),
+	}
+	e.dev.drawDIB(dest, destSize, img)
+}
+
+// playStretchDIBits 播放 EMR_STRETCHDIBITS（MS-EMF §2.3.33）：带 dwRop 的拉伸
+// DIB。rop==0 或 SRCCOPY 走旧双线性覆盖；无源（cbBmi/cbBits 缺失）且带图案
+// 操作时退化为 PatBlt。
+func (e *EMF) playStretchDIBits(rec []byte, lim Limits) {
+	if len(rec) < 80 {
+		return
+	}
+	rop := binary.LittleEndian.Uint32(rec[68:72])
+	dest := readPointL(rec, 24)
+	destSize := readSizeL(rec, 72)
+	op := rop3Op(rop)
+	if rop == 0 || op == 0xCC {
+		if img := extractRecordDIBLimits(rec, lim); img != nil {
+			e.dev.drawDIB(dest, destSize, img)
 		}
 		return
 	}
-	var dest PointL
-	var destSize SizeL
-	switch typ {
-	case EMR_STRETCHDIBITS, EMR_SETDIBITSTODEVICE:
-		if len(rec) < 80 {
+	img := extractRecordDIBLimits(rec, lim)
+	if img == nil {
+		// 无源位图：xDest/yDest 与 cxDest/cyDest 框定目标区，按 PatBlt 语义执行。
+		e.playPatBlt(dest.X, dest.Y, destSize.CX, destSize.CY, rop)
+		return
+	}
+	src := readPointL(rec, 32)
+	srcSize := readSizeL(rec, 40)
+	if dev, ok := e.dev.(rop3Device); ok {
+		dev.stretchROP(dest, destSize, src, srcSize, rop, img)
+		return
+	}
+	e.dev.drawDIB(dest, destSize, img)
+}
+
+// playBitBlt 播放 EMR_BITBLT(76) / EMR_STRETCHBLT(77)。带源记录优先按
+// MS-EMF 布局从偏移 84/88/92/96 取内嵌 DIB；无源或解析失败时退化为 PatBlt。
+// 76 的源尺寸隐含为解码位图尺寸（偏移 100 起是 BMI，不是 cxSrc/cySrc）；
+// 77 另有 cxSrc/cySrc 位于 100/104。
+func (e *EMF) playBitBlt(typ uint32, rec []byte, lim Limits) {
+	var img image.Image
+	rop := uint32(0)
+	if len(rec) >= 100 {
+		rop = binary.LittleEndian.Uint32(rec[40:44])
+	}
+	if typ == EMR_BITBLT {
+		if len(rec) >= 100 {
+			img = extractSourceDIBLimits(rec, 100, lim)
+		}
+	} else if len(rec) >= 108 {
+		img = extractSourceDIBLimits(rec, 108, lim)
+	}
+	if img == nil {
+		if typ == EMR_BITBLT {
+			if legacy := extractRecordDIBLimits(rec, lim); legacy != nil {
+				img = legacy
+			}
+		} else if len(rec) < 108 {
+			if legacy := extractRecordDIBLimits(rec, lim); legacy != nil {
+				img = legacy
+			}
+		}
+	}
+	if img == nil {
+		e.playPatBltFromRecord(rec)
+		return
+	}
+	if len(rec) < 44 {
+		return
+	}
+	dest := readPointL(rec, 24)
+	destSize := SizeL{
+		CX: int32(binary.LittleEndian.Uint32(rec[32:36])),
+		CY: int32(binary.LittleEndian.Uint32(rec[36:40])),
+	}
+	op := rop3Op(rop)
+	if rop == 0 || op == 0xCC {
+		e.dev.drawDIB(dest, destSize, img)
+		return
+	}
+	src := readPointL(rec, 44)
+	var srcSize SizeL
+	if typ == EMR_STRETCHBLT {
+		if len(rec) < 108 {
 			return
 		}
-		dest = readPointL(rec, 24)
-		destSize = readSizeL(rec, 72)
-	default:
-		if len(rec) < 40 {
-			return
+		srcSize = readSizeL(rec, 100)
+		if srcSize.CX <= 0 || srcSize.CY <= 0 {
+			srcSize = SizeL{CX: int32(img.Bounds().Dx()), CY: int32(img.Bounds().Dy())}
 		}
-		dest = readPointL(rec, 24)
-		destSize = SizeL{
-			CX: int32(binary.LittleEndian.Uint32(rec[32:36])),
-			CY: int32(binary.LittleEndian.Uint32(rec[36:40])),
-		}
+	} else {
+		srcSize = SizeL{CX: int32(img.Bounds().Dx()), CY: int32(img.Bounds().Dy())}
+	}
+	if dev, ok := e.dev.(rop3Device); ok {
+		dev.stretchROP(dest, destSize, src, srcSize, rop, img)
+		return
 	}
 	e.dev.drawDIB(dest, destSize, img)
 }
@@ -1403,6 +1518,15 @@ func (e *EMF) playPatBlt(xDest, yDest, cx, cy int32, rop uint32) {
 		t, b = b, t
 	}
 	rect := RectL{Left: l, Top: t, Right: r, Bottom: b}
+	op := rop3Op(rop)
+	if rop3NeedsP(op) && !e.dc.hasBrush() {
+		return
+	}
+	if dev, ok := e.dev.(rop3Device); ok {
+		dev.patBltROP3(rect, rop)
+		return
+	}
+	// 后端未实现完整 ROP3 时保留旧近似分支。
 	switch rop {
 	case ropD:
 		return
@@ -1473,7 +1597,7 @@ func (e *EMF) drawTextRecord(text string, ref PointL, opts uint32, rect RectL, d
 	d := &e.dc
 	rectValid := opts&ETO_NO_RECT == 0 && !rect.Empty()
 	if opts&ETO_OPAQUE != 0 && rectValid {
-		e.dev.fillRectSolid(rect, d.bkColor.RGBA())
+		e.dev.fillRectSolid(rect, d.resolveColor(d.bkColor))
 	}
 	if text == "" {
 		return
@@ -1704,8 +1828,8 @@ func (e *EMF) playCreatePalette(rec []byte, maxObjects int) error {
 	entries := make([]color.RGBA, int(n))
 	for i := 0; i < int(n); i++ {
 		o := 16 + i*logPaletteEntryByteCount
-		// LogPaletteEntry.Reserved MUST be ignored; Blue, Green, Red follow it.
-		entries[i] = color.RGBA{R: rec[o+3], G: rec[o+2], B: rec[o+1], A: 255}
+		// LogPaletteEntry 字节序为 Red, Green, Blue, Flags；Flags/Reserved 忽略。
+		entries[i] = color.RGBA{R: rec[o], G: rec[o+1], B: rec[o+2], A: 255}
 	}
 	if err := e.dc.createObject(ih, &paletteObj{entries: entries}, maxObjects); err != nil {
 		if errors.Is(err, ErrResourceLimit) {
@@ -1818,8 +1942,8 @@ func (e *EMF) playSetPaletteEntries(rec []byte) error {
 	}
 	for i := 0; i < int(n); i++ {
 		o := 20 + i*logPaletteEntryByteCount
-		// LogPaletteEntry.Reserved MUST be ignored; Blue, Green, Red follow it.
-		pal.entries[int(start)+i] = color.RGBA{R: rec[o+3], G: rec[o+2], B: rec[o+1], A: 255}
+		// LogPaletteEntry 字节序为 Red, Green, Blue, Flags；Flags/Reserved 忽略。
+		pal.entries[int(start)+i] = color.RGBA{R: rec[o], G: rec[o+1], B: rec[o+2], A: 255}
 	}
 	return nil
 }

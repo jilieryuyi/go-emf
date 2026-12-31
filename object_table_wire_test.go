@@ -60,8 +60,8 @@ func TestObjectTableWireReplay(t *testing.T) {
 			name string
 			rec  []byte
 		}{
-			{"brush reserved byte", objTBrushRec(11, BS_SOLID, objTColor(0xE1, 0x31, 0x41, 1), 0)},
-			{"pen cosmetic width two", objTPenRec(12, PS_DOT, 2, 0, objTColor(0x11, 0x72, 0xE2, 0))},
+			{"brush reserved byte", objTBrushRec(11, BS_SOLID, objTColor(0xE1, 0x31, 0x41, 0x03), 0)},
+			{"pen geometric alternate", objTPenRec(12, PS_GEOMETRIC|PS_ALTERNATE, 2, 0, objTColor(0x11, 0x72, 0xE2, 0))},
 			{"select missing handle", objTSelectRec(23)},
 			{"delete stock handle", objTDeleteRec(stockObjectFlag | 0x0D)},
 		}
@@ -122,8 +122,8 @@ func TestObjectTableWireReplay(t *testing.T) {
 			bluePen,
 			objTSelectRec(11),
 			objTSelectRec(12),
-			objTBrushRec(11, BS_SOLID, objTColor(0xE1, 0x31, 0x41, 1), 0), // [4] replace selected brush, invalid reserved
-			objTPenRec(12, PS_DOT, 2, 0, objTColor(0x11, 0x72, 0xE2, 0)),  // [5] replace selected pen, invalid cosmetic width
+			objTBrushRec(11, BS_SOLID, objTColor(0xE1, 0x31, 0x41, 0x03), 0),                // [4] replace selected brush, invalid reserved
+			objTPenRec(12, PS_GEOMETRIC|PS_ALTERNATE, 2, 0, objTColor(0x11, 0x72, 0xE2, 0)), // [5] replace selected pen, PS_ALTERNATE cannot be geometric
 			objTSelectRec(23),                     // [6] missing handle
 			objTDeleteRec(stockObjectFlag | 0x0D), // [7] delete stock handle
 			drawA,                                 // first rectangle must still use the old seeds

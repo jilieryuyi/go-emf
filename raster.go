@@ -516,8 +516,17 @@ func (d *RasterDevice) fillSpanROP(x0, x1 float64, y int, rop uint32) {
 		if !d.inClip(x, y) {
 			continue
 		}
-		brush := d.emf.dc.brushColorAt(x, y)
-		if rop == R2_COPYPEN && d.emf.dc.brush != nil && d.emf.dc.brush.pattern == nil {
+		dc := &d.emf.dc
+		if patternBrush(dc.brush) {
+			s := dc.brushSampleAt(x, y)
+			if s.skip {
+				continue
+			}
+			d.img.SetRGBA(x, y, paintBrushPixel(s, rop, d.img.RGBAAt(x, y)))
+			continue
+		}
+		brush := dc.brushColorAt(x, y)
+		if rop == R2_COPYPEN && dc.brush != nil {
 			d.img.SetRGBA(x, y, brush)
 			continue
 		}
@@ -575,9 +584,9 @@ func (d *RasterDevice) strokePolyline(points []PointL) {
 func (d *RasterDevice) fillRect(r RectL) {
 	x1, y1 := d.emf.dc.toDevice(float64(r.Left), float64(r.Top))
 	x2, y2 := d.emf.dc.toDevice(float64(r.Right), float64(r.Bottom))
-	// MS-EMF EMR_BITBLT/PATCOPY（无源 PatBlt）：当前画刷为 EMR_CREATEDIBPATTERNBRUSHPT
-	// 时须按图案平铺，不能只用 LogBrush.Color。
-	if d.emf.dc.brush != nil && d.emf.dc.brush.pattern != nil {
+	// MS-EMF EMR_BITBLT/PATCOPY（无源 PatBlt）以及 hatch/单色画刷须逐像素采样，
+	// 不能只用 LogBrush.Color。
+	if patternBrush(d.emf.dc.brush) {
 		d.fillRectPattern(x1, y1, x2, y2)
 		return
 	}
@@ -636,17 +645,17 @@ func (d *RasterDevice) fillRectPattern(x1, y1, x2, y2 float64) {
 		rop = R2_COPYPEN
 	}
 	ix1, iy1, ix2, iy2 = clampLoop(ix1, iy1, ix2, iy2, b)
+	dc := &d.emf.dc
 	for y := iy1; y < iy2; y++ {
 		for x := ix1; x < ix2; x++ {
 			if !d.inClip(x, y) {
 				continue
 			}
-			c := d.emf.dc.brushColorAt(x, y)
-			if rop == R2_COPYPEN {
-				d.img.SetRGBA(x, y, c)
+			s := dc.brushSampleAt(x, y)
+			if s.skip {
 				continue
 			}
-			d.img.SetRGBA(x, y, applyROP2(rop, c, d.img.RGBAAt(x, y)))
+			d.img.SetRGBA(x, y, paintBrushPixel(s, rop, d.img.RGBAAt(x, y)))
 		}
 	}
 }
@@ -746,11 +755,19 @@ func (d *RasterDevice) fillEllipse(r RectL) {
 	if d.img == nil || r.Empty() {
 		return
 	}
+	if d.insideFrameEnabled() {
+		d.insideFrameEllipse(r, true, false)
+		return
+	}
 	d.fillPolygon(ellipsePolygon(r, 72))
 }
 
 func (d *RasterDevice) strokeEllipse(r RectL) {
 	if d.img == nil || r.Empty() {
+		return
+	}
+	if d.insideFrameEnabled() {
+		d.insideFrameEllipse(r, false, true)
 		return
 	}
 	d.strokePolyline(ellipsePolygon(r, 72))
@@ -802,11 +819,19 @@ func (d *RasterDevice) fillRoundRect(r RectL, corner SizeL) {
 	if d.img == nil || r.Empty() {
 		return
 	}
+	if d.insideFrameEnabled() {
+		d.insideFrameRoundRect(r, corner, true, false)
+		return
+	}
 	d.fillPolygon(roundRectPolygon(r, corner))
 }
 
 func (d *RasterDevice) strokeRoundRect(r RectL, corner SizeL) {
 	if d.img == nil || r.Empty() {
+		return
+	}
+	if d.insideFrameEnabled() {
+		d.insideFrameRoundRect(r, corner, false, true)
 		return
 	}
 	d.strokePolyline(roundRectPolygon(r, corner))
@@ -817,6 +842,10 @@ func (d *RasterDevice) drawArc(r RectL, start, end PointL, kind int) {
 		return
 	}
 	dc := &d.emf.dc
+	if d.insideFrameEnabled() {
+		d.drawArcInsideFrame(r, start, end, kind)
+		return
+	}
 	pts := sampleArcPoints(r, start, end, dc.arcDir)
 	switch kind {
 	case arcPie:
@@ -891,7 +920,7 @@ func (d *RasterDevice) floodFill(start PointL, areaColor ColorRef, mode uint32) 
 	if !image.Pt(sx, sy).In(b) || !d.inClip(sx, sy) {
 		return
 	}
-	area := areaColor.RGBA()
+	area := dc.resolveColor(areaColor)
 	area.A = 255
 	match := func(x, y int) bool {
 		c := d.img.RGBAAt(x, y)
@@ -969,17 +998,17 @@ func (d *RasterDevice) floodFill(start PointL, areaColor ColorRef, mode uint32) 
 			if !d.inClip(x, s.y) {
 				continue
 			}
-			c := dc.brushColorAt(x, s.y)
-			if rop != R2_COPYPEN {
-				c = applyROP2(rop, c, d.img.RGBAAt(x, s.y))
+			sample := dc.brushSampleAt(x, s.y)
+			if sample.skip {
+				continue
 			}
-			d.img.SetRGBA(x, s.y, c)
+			d.img.SetRGBA(x, s.y, paintBrushPixel(sample, rop, d.img.RGBAAt(x, s.y)))
 		}
 	}
 }
 
 func (d *RasterDevice) drawPixel(x, y float64, c ColorRef) {
-	d.setPixel(int(math.Floor(x)), int(math.Floor(y)), c.RGBA())
+	d.setPixel(int(math.Floor(x)), int(math.Floor(y)), d.emf.dc.resolveColor(c))
 }
 
 func (d *RasterDevice) fillPath(dc *deviceContext) {
@@ -1032,7 +1061,7 @@ func (d *RasterDevice) drawText(x, y float64, text string, dc *deviceContext) {
 	if d.img == nil || text == "" {
 		return
 	}
-	tc := dc.textColor.RGBA()
+	tc := dc.resolveColor(dc.textColor)
 	// MS-EMF EMR_EXTTEXTOUTW：字形在逻辑坐标中计量，须经世界/视口变换到设备像素。
 	fhLog := 12.0
 	if dc.font != nil {

@@ -75,6 +75,10 @@ func newDeviceContext() *deviceContext {
 		arcDir:     AD_COUNTERCLOCKWISE,
 		miterLimit: 10,
 		objects:    make(map[uint32]gdiObject),
+		// GDI 默认 DC：背景色白、文字色黑。bkMode 零值表示尚未 SETBKMODE，
+		// 语义等同 OPAQUE（仅 BK_TRANSPARENT 抑制纹理/文字的背景像素）。
+		bkColor:   ColorRef{Red: 0xFF, Green: 0xFF, Blue: 0xFF},
+		textColor: ColorRef{},
 	}
 	dc.windowExt = SizeL{CX: 1, CY: 1}
 	dc.viewExt = SizeL{CX: 1, CY: 1}
@@ -206,21 +210,69 @@ func stockPen(id uint32) *penObj {
 	}
 }
 
-// stockDefaultPalette 提供设备默认调色板的确定性本地替代（MS-EMF §2.1.31
-// 的 DEFAULT_PALETTE 值由输出设备定义）。这里使用 3/3/2 色立方的 256 项，
-// 不包含额外的系统颜色，也不代表完整设备调色板或默认颜色映射。
+// stockDefaultPalette 提供设备默认调色板（MS-EMF §2.1.31 DEFAULT_PALETTE）
+// 的确定性本地近似：前 20 项为 Windows 默认静态系统调色板，其余槽位补
+// 不透明黑。参考渲染器（emf-converter）即按该 20 色映射 PALETTEINDEX。
 func stockDefaultPalette() *paletteObj {
-	entries := make([]color.RGBA, 0, 256)
-	for r := 0; r < 8; r++ {
-		for g := 0; g < 8; g++ {
-			for b := 0; b < 4; b++ {
-				entries = append(entries, color.RGBA{
-					R: uint8(r * 255 / 7), G: uint8(g * 255 / 7), B: uint8(b * 255 / 3), A: 255,
-				})
-			}
-		}
+	entries := make([]color.RGBA, 256)
+	for i := range entries {
+		entries[i] = color.RGBA{A: 255}
 	}
+	static := []color.RGBA{
+		{0, 0, 0, 255},       // 0  BLACK
+		{128, 0, 0, 255},     // 1  DARK_RED
+		{0, 128, 0, 255},     // 2  DARK_GREEN
+		{128, 128, 0, 255},   // 3  DARK_YELLOW
+		{0, 0, 128, 255},     // 4  DARK_BLUE
+		{128, 0, 128, 255},   // 5  DARK_MAGENTA
+		{0, 128, 128, 255},   // 6  DARK_CYAN
+		{192, 192, 192, 255}, // 7  LIGHT_GRAY
+		{192, 220, 192, 255}, // 8  MONEY_GREEN
+		{166, 202, 240, 255}, // 9  SKY_BLUE
+		{255, 251, 240, 255}, // 10 CREAM
+		{160, 160, 164, 255}, // 11 MEDIUM_GRAY
+		{128, 128, 128, 255}, // 12 GRAY
+		{255, 0, 0, 255},     // 13 RED
+		{0, 255, 0, 255},     // 14 GREEN
+		{255, 255, 0, 255},   // 15 YELLOW
+		{0, 0, 255, 255},     // 16 BLUE
+		{255, 0, 255, 255},   // 17 MAGENTA
+		{0, 255, 255, 255},   // 18 CYAN
+		{255, 255, 255, 255}, // 19 WHITE
+	}
+	copy(entries, static)
 	return &paletteObj{entries: entries}
+}
+
+// validColorRefReserved 判断 ColorRef.Reserved 高字节是否属于已接受的
+// 编码：0x00 为 RGB 直色；0x01 为 PALETTEINDEX；0x02 为 PALETTERGB；
+// 0x10 见于部分生成器的直色画刷（参考渲染器按直色处理）。其余值仍拒绝。
+func validColorRefReserved(v uint8) bool {
+	switch v {
+	case 0x00, 0x01, 0x02, 0x10:
+		return true
+	}
+	return false
+}
+
+// resolveColor 把 ColorRef 解析为不透明 RGBA。Reserved==0x01 表示低字节
+// （Red 字段）为调色板索引：使用当前选中调色板，未选中时回退系统默认
+// 调色板，索引越界返回黑色。其余合法高字节一律按 RGB 直色解释。
+func (dc *deviceContext) resolveColor(c ColorRef) color.RGBA {
+	if c.Reserved == 0x01 {
+		pal := dc.palette
+		if pal == nil {
+			pal = stockDefaultPalette()
+		}
+		idx := int(c.Red)
+		if idx < 0 || idx >= len(pal.entries) {
+			return color.RGBA{A: 255}
+		}
+		out := pal.entries[idx]
+		out.A = 255
+		return out
+	}
+	return color.RGBA{R: c.Red, G: c.Green, B: c.Blue, A: 255}
 }
 
 // cloneGDIObject 复制需要隔离的可变对象字段。brushObj/penObj 的 pattern
@@ -358,9 +410,9 @@ func (dc *deviceContext) selectObject(ih uint32) bool {
 
 func (dc *deviceContext) brushColor() color.RGBA {
 	if dc.brush == nil || dc.brush.brush.Style == BS_NULL || dc.brush.brush.Style == BS_HOLLOW {
-		return dc.bkColor.RGBA()
+		return dc.resolveColor(dc.bkColor)
 	}
-	return dc.brush.brush.Color.RGBA()
+	return dc.resolveColor(dc.brush.brush.Color)
 }
 
 // brushColorAt 取设备坐标 (x,y) 处画刷颜色；DIB 图案画刷按图案尺寸平铺。
@@ -450,7 +502,7 @@ func (dc *deviceContext) penColor() color.RGBA {
 	if !dc.hasPen() {
 		return color.RGBA{A: 255}
 	}
-	return dc.pen.color.RGBA()
+	return dc.resolveColor(dc.pen.color)
 }
 
 // extendedPenLength converts a LogPenEx logical/device length to the units

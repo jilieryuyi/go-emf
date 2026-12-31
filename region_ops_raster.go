@@ -14,6 +14,11 @@ type regionRasterStyle struct {
 	rop      uint32
 	mapping  regionRasterMapping
 	invert   bool
+	// resolve 解析显式画刷的 ColorRef（PALETTEINDEX 依赖调用时 DC 的调色板）。
+	resolve func(ColorRef) color.RGBA
+	// palette 是绘制时的 DC 状态：hatch/单色画刷的背景色、文字色与背景模式
+	// 取自 DC，而前景色取自本次操作解析出的画刷。
+	colors brushColors
 }
 
 // drawRegion paints canonical logical rectangles through an exact positive
@@ -72,12 +77,11 @@ func (d *RasterDevice) drawRegion(rects []RectL, style regionRasterStyle) {
 					img.SetRGBA(int(x), int(y), color.RGBA{R: 255 - dst.R, G: 255 - dst.G, B: 255 - dst.B, A: dst.A})
 					continue
 				}
-				c := regionBrushColorAt(style.brush, style.brushOrg, int(x), int(y))
-				if rop == R2_COPYPEN {
-					img.SetRGBA(int(x), int(y), c)
+				s := regionBrushSampleAt(style.brush, style.brushOrg, int(x), int(y), style.resolve, style.colors)
+				if s.skip {
 					continue
 				}
-				img.SetRGBA(int(x), int(y), applyROP2(rop, c, dst))
+				img.SetRGBA(int(x), int(y), paintBrushPixel(s, rop, dst))
 			}
 		}
 	}
@@ -87,28 +91,25 @@ func regionBrushHasInk(b *brushObj) bool {
 	if b == nil {
 		return false
 	}
-	if b.pattern != nil {
+	if b.pattern != nil || b.mono != nil {
 		return true
 	}
 	return b.brush.Style != BS_NULL && b.brush.Style != BS_HOLLOW
 }
 
-// regionBrushColorAt samples an explicit brush. DIB pattern tiles use the
-// same device-coordinate origin and modulo convention as brushColorAt, but
+// regionBrushSampleAt samples an explicit brush. fg resolves the brush's own
+// LogBrush.Color through the DC palette; background/text colours and the
+// background mode come from the DC at paint time. DIB pattern tiles use the
+// same device-coordinate origin and modulo convention as brushSampleAt, but
 // never require or alter the DC's selected brush.
-func regionBrushColorAt(b *brushObj, org PointL, x, y int) color.RGBA {
-	if b != nil && b.pattern != nil {
-		pb := b.pattern.Bounds()
-		w, h := pb.Dx(), pb.Dy()
-		if w > 0 && h > 0 {
-			px := pb.Min.X + modPositive(x-int(org.X), w)
-			py := pb.Min.Y + modPositive(y-int(org.Y), h)
-			r, g, bl, a := b.pattern.At(px, py).RGBA()
-			return color.RGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(bl >> 8), A: uint8(a >> 8)}
+func regionBrushSampleAt(b *brushObj, org PointL, x, y int, resolve func(ColorRef) color.RGBA, colors brushColors) brushSample {
+	def := colors
+	if b != nil {
+		if resolve != nil {
+			def.fg = resolve(b.brush.Color)
+		} else {
+			def.fg = color.RGBA{R: b.brush.Color.Red, G: b.brush.Color.Green, B: b.brush.Color.Blue, A: 255}
 		}
 	}
-	if b == nil {
-		return color.RGBA{A: 255}
-	}
-	return b.brush.Color.RGBA()
+	return sampleBrushAt(b, org, x, y, def)
 }

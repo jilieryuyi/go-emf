@@ -250,9 +250,11 @@ func (o *regionWireOracle) restore(saved regionWireSaved) {
 	o.clip, o.metaSet, o.meta = saved.clip, saved.metaSet, saved.meta
 }
 
+// degenerateRegionBounds is a zero-area record Bounds for a non-empty source.
+// GDI writes the record Bounds from the device-space region box, so a merely
+// non-enclosing positive-area box is legal; only a degenerate one is rejected.
 func badRegionBounds(tight RectL) RectL {
-	tight.Right--
-	return tight
+	return RectL{Left: tight.Left, Top: tight.Top, Right: tight.Left, Bottom: tight.Bottom}
 }
 
 func regionWireImage(t *testing.T, dev *RasterDevice) *image.RGBA {

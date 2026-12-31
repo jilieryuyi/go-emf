@@ -180,7 +180,7 @@ func TestPlayExtCreatePenStyleErrors(t *testing.T) {
 		{"line style above alternate", func(f *extPenFields) { f.style = PS_GEOMETRIC | 9 }},
 		{"line style 0xF", func(f *extPenFields) { f.style = PS_GEOMETRIC | 0xF }},
 		{"geometric alternate", func(f *extPenFields) { f.style = PS_GEOMETRIC | PS_ALTERNATE }},
-		{"legacy-style alternate width 2", func(f *extPenFields) { f.style = PS_ALTERNATE }},
+		{"legacy-style alternate width 2", func(f *extPenFields) { f.style = PS_ALTERNATE; f.brushStyle = BS_NULL }},
 		{"cosmetic brush null without null line", func(f *extPenFields) { f.style = PS_COSMETIC | PS_DOT; f.width = 1; f.brushStyle = BS_NULL }},
 		{"geometric brush null without null line", func(f *extPenFields) { f.style = PS_GEOMETRIC | PS_DOT; f.width = 3; f.brushStyle = BS_NULL }},
 		{"cosmetic brush null with solid line", func(f *extPenFields) { f.style = PS_SOLID; f.width = 1; f.brushStyle = BS_NULL }},
@@ -240,9 +240,6 @@ func TestPlayExtCreatePenStyleErrors(t *testing.T) {
 			f.colorR = 3
 			f.colorG = 0
 		}},
-		{"cosmetic nonzero width", func(f *extPenFields) { f.style = PS_COSMETIC | PS_SOLID; f.width = 2; f.brushStyle = BS_SOLID }},
-		{"cosmetic default width 0", func(f *extPenFields) { f.style = PS_SOLID; f.width = 0; f.brushStyle = BS_SOLID }},
-		{"cosmetic max width", func(f *extPenFields) { f.style = PS_COSMETIC | PS_USERSTYLE; f.width = 0xFFFFFFFF }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := valid
@@ -271,6 +268,50 @@ func TestPlayExtCreatePenStyleErrors(t *testing.T) {
 				t.Fatalf("compat diagnostics=%+v", compat.Diagnostics())
 			}
 		})
+	}
+}
+
+func TestPlayExtCreatePenCosmeticWidthNormalized(t *testing.T) {
+	// Width=0 是 "1 像素装饰笔" 的惯用写法；其他非 1 值在真实 GDI 语料中同样
+	// 只是被忽略的字段，不应导致整条记录回放失败。两者都归一为 1 像素。
+	for _, tc := range []struct {
+		name  string
+		style uint32
+		width uint32
+	}{
+		{"legacy solid default width 0", PS_SOLID, 0},
+		{"cosmetic solid width 0", PS_COSMETIC | PS_SOLID, 0},
+		{"cosmetic dot width 2", PS_COSMETIC | PS_DOT, 2},
+		{"cosmetic userstyle max width", PS_COSMETIC | PS_USERSTYLE, 0xFFFFFFFF},
+		{"legacy alternate width 2", PS_ALTERNATE, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := playHarness(ParseOptions{Strict: true})
+			f := extPenFields{ih: 7, style: tc.style, width: tc.width, brushStyle: BS_SOLID, colorR: 0x20, colorG: 0x20, colorB: 0x20}
+			if err := e.playRecord(EMR_EXTCREATEPEN, f.bytes()); err != nil {
+				t.Fatalf("cosmetic pen width=%#x rejected: %v", tc.width, err)
+			}
+			p, ok := e.dc.objects[7].(*penObj)
+			if !ok || p.width != 1 || !p.extended || p.style != tc.style {
+				t.Fatalf("pen=%+v", e.dc.objects[7])
+			}
+			if len(e.Diagnostics()) != 0 {
+				t.Fatalf("strict diagnostics=%+v", e.Diagnostics())
+			}
+		})
+	}
+
+	// EMR_CREATEPEN 走同一宽容口径（不因非 1 宽度报错），但保留原始 u32
+	// 数值作为逻辑宽度：非几何宽笔同样按 Width 画出粗线。
+	for rawWidth, wantWidth := range map[uint32]float64{0: 0, 2: 2, 0xFFFFFFFF: 0xFFFFFFFF} {
+		e := playHarness(ParseOptions{Strict: true})
+		rec := bCat(bU32(EMR_CREATEPEN), bU32(28), bU32(9), bU32(PS_SOLID), bU32(rawWidth), bI32(0), []byte{0x20, 0x20, 0x20, 0})
+		if err := e.playRecord(EMR_CREATEPEN, rec); err != nil {
+			t.Fatalf("EMR_CREATEPEN width=%#x: %v", rawWidth, err)
+		}
+		if p, ok := e.dc.objects[9].(*penObj); !ok || p.width != wantWidth {
+			t.Fatalf("EMR_CREATEPEN width=%#x pen=%+v", rawWidth, e.dc.objects[9])
+		}
 	}
 }
 

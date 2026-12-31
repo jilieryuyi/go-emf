@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"image/color"
 	"math"
 	"reflect"
 	"testing"
@@ -252,7 +253,7 @@ func TestStateRecordsWireRoundTrip(t *testing.T) {
 			if dc.textColor != (ColorRef{Red: 0x12, Green: 0x34, Blue: 0x56}) {
 				t.Fatalf("textColor=%+v", dc.textColor)
 			}
-			if dc.bkColor != (ColorRef{}) {
+			if dc.bkColor != (ColorRef{Red: 0xFF, Green: 0xFF, Blue: 0xFF}) {
 				t.Fatalf("SETTEXTCOLOR changed bkColor=%+v", dc.bkColor)
 			}
 		}},
@@ -362,8 +363,10 @@ func TestStateRecordsHardEnumsAndColors(t *testing.T) {
 			})
 		}
 	}
+	// Reserved 0x01(PALETTEINDEX)/0x02(PALETTERGB)/0x10 为语料与参考渲染器接受的
+	// 编码；其余未知值在改变任一颜色前被拒绝。
 	for _, typ := range []uint32{EMR_SETTEXTCOLOR, EMR_SETBKCOLOR} {
-		for _, reserved := range []byte{1, 2, 0x7F, 0x80, 0xFE, 0xFF} {
+		for _, reserved := range []byte{0x03, 0x0F, 0x11, 0x7F, 0x80, 0xFE, 0xFF} {
 			t.Run(fmt.Sprintf("%s/Reserved%d", RecordName(typ), reserved), func(t *testing.T) {
 				seed := stateTestValidRecord(typ)
 				bad := rawRec(typ, []byte{0xFF, 0xFF, 0xFF, reserved})
@@ -371,21 +374,48 @@ func TestStateRecordsHardEnumsAndColors(t *testing.T) {
 			})
 		}
 	}
-
-	// Every non-zero Reserved octet is rejected before either colour changes.
 	for _, typ := range []uint32{EMR_SETTEXTCOLOR, EMR_SETBKCOLOR} {
-		t.Run(RecordName(typ)+"/all-nonzero-Reserved", func(t *testing.T) {
+		t.Run(RecordName(typ)+"/all-unknown-Reserved", func(t *testing.T) {
 			e := playHarness(ParseOptions{Strict: true})
 			seed := stateTestValidRecord(typ)
 			stateTestPlayDirect(t, e, seed)
 			before := e.dc.clone()
 			e.idx, e.off = 7, 111
 			for reserved := 1; reserved <= 255; reserved++ {
+				if validColorRefReserved(byte(reserved)) {
+					continue
+				}
 				bad := rawRec(typ, []byte{byte(reserved), 0x80, 0x40, byte(reserved)})
 				err := e.playRecord(typ, bad)
 				stateTestExpectError(t, err, ErrInvalidEMF, 111, 7, typ)
 				if !regionDCEqual(e.dc, before) || len(e.Diagnostics()) != 0 {
 					t.Fatalf("Reserved=%d mutated state or emitted diagnostics", reserved)
+				}
+			}
+		})
+		t.Run(RecordName(typ)+"/palette-colour-encodings-kept-raw", func(t *testing.T) {
+			for _, encoding := range []uint8{0x01, 0x02, 0x10} {
+				e := playHarness(ParseOptions{Strict: true})
+				rec := rawRec(typ, []byte{0x05, 0x80, 0x40, encoding})
+				if err := e.playRecord(typ, rec); err != nil {
+					t.Fatalf("encoding=0x%02X err=%v", encoding, err)
+				}
+				// SET 时保留原始 ColorRef；调色板内容随后变化时由 resolveColor 解析。
+				want := ColorRef{Red: 0x05, Green: 0x80, Blue: 0x40, Reserved: encoding}
+				got := e.dc.textColor
+				if typ == EMR_SETBKCOLOR {
+					got = e.dc.bkColor
+				}
+				if got != want {
+					t.Fatalf("encoding=0x%02X stored=%+v want %+v", encoding, got, want)
+				}
+				wantRGBA := color.RGBA{R: 0x05, G: 0x80, B: 0x40, A: 255}
+				if encoding == 0x01 {
+					// 未选调色板时索引使用系统默认调色板：[5] 为 DARK_MAGENTA。
+					wantRGBA = color.RGBA{R: 128, G: 0, B: 128, A: 255}
+				}
+				if got := e.dc.resolveColor(got); got != wantRGBA {
+					t.Fatalf("encoding=0x%02X resolved=%v want %v", encoding, got, wantRGBA)
 				}
 			}
 		})

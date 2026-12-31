@@ -38,13 +38,16 @@ func wireNullBrush(id uint32) []byte {
 	return emfRec(EMR_CREATEBRUSHINDIRECT, bCat(bU32(id), bU32(BS_NULL), []byte{0, 0, 0, 0}, bU32(0)))
 }
 
-// patBlitOracle applies the fallback PATBLT subset to the expected ground.
-// box is already the normalized raw rectangle. Only integer logical extents at
-// identity mapping are modeled.
-func patBlitOracle(dst *image.RGBA, box RectL, rop uint32, kind string, color color.RGBA,
-	tile [][][3]byte, org PointL, rop2 uint32, allow func(x, y int) bool) {
-	hasBrush := kind == "solid" || kind == "pattern"
-	if rop == ropD || !hasBrush && (rop == ropPATINVERT || rop == ropPATCOPY || rop != ropBLACKNESS && rop != ropWHITENESS && rop != ropDSTINVERT) {
+// patBlitOracle applies the ROP3 truth table to the expected ground for a
+// source-less PATBLT: P is the selected brush's opaque sample (solid colour or
+// tiled DIB pattern), S is opaque white and D is the destination pixel. The
+// binary ROP2 set with SETROP2 is not consulted. box is already the normalized
+// raw rectangle. Only integer logical extents at identity mapping are modeled.
+func patBlitOracle(dst *image.RGBA, box RectL, rop uint32, kind string, ink color.RGBA,
+	tile [][][3]byte, org PointL, _ uint32, allow func(x, y int) bool) {
+	op := rop3Op(rop)
+	needP := rop3NeedsP(op)
+	if needP && kind == "null" {
 		return
 	}
 	left, top := int(box.Left), int(box.Top)
@@ -61,49 +64,26 @@ func patBlitOracle(dst *image.RGBA, box RectL, rop uint32, kind string, color co
 	if bottom > dst.Bounds().Max.Y {
 		bottom = dst.Bounds().Max.Y
 	}
+	white := crdColor(255, 255, 255, 255)
 	for y := top; y < bottom; y++ {
 		for x := left; x < right; x++ {
-			ix, iy := x, y
-			if allow != nil && !allow(ix, iy) {
+			if allow != nil && !allow(x, y) {
 				continue
 			}
-			d := dst.RGBAAt(ix, iy)
-			switch rop {
-			case ropBLACKNESS:
-				dst.SetRGBA(ix, iy, crdColor(0, 0, 0, 255))
-			case ropWHITENESS:
-				dst.SetRGBA(ix, iy, crdColor(255, 255, 255, 255))
-			case ropDSTINVERT:
-				dst.SetRGBA(ix, iy, crdColor(255-d.R, 255-d.G, 255-d.B, d.A))
-			case ropPATINVERT:
-				// This ROP3 spelling samples LogBrush.Color only, never the
-				// pattern bitmap. The pattern wire path stores a zero colour.
-				c := color
-				if kind == "pattern" {
-					c = crdColor(0, 0, 0, 0)
-				}
-				dst.SetRGBA(ix, iy, crdColor(d.R^c.R, d.G^c.G, d.B^c.B, d.A))
-			default:
-				// PATCOPY and unrecognised ROP3 values fall through to the
-				// selected brush and the current ROP2, including DIB tiling.
+			var p color.RGBA
+			if needP {
 				if kind == "pattern" {
 					rows := len(tile)
 					cols := len(tile[0])
-					u := ((ix-int(org.X))%cols + cols) % cols
-					v := ((iy-int(org.Y))%rows + rows) % rows
+					u := modPositive(x-int(org.X), cols)
+					v := modPositive(y-int(org.Y), rows)
 					c := tile[v][u]
-					t := crdColor(c[0], c[1], c[2], 255)
-					if rop2 == R2_COPYPEN {
-						dst.SetRGBA(ix, iy, t)
-					} else {
-						dst.SetRGBA(ix, iy, crdRop2Oracle(rop2, t, d))
-					}
-				} else if rop2 == R2_COPYPEN {
-					dst.SetRGBA(ix, iy, crdColor(color.R, color.G, color.B, 255))
+					p = crdColor(c[0], c[1], c[2], 255)
 				} else {
-					dst.SetRGBA(ix, iy, crdRop2Oracle(rop2, color, d))
+					p = ink
 				}
 			}
+			dst.SetRGBA(x, y, rop3RGB(op, p, white, dst.RGBAAt(x, y)))
 		}
 	}
 }

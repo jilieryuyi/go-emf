@@ -84,8 +84,8 @@ func (e *EMF) playObjectRecord(typ uint32, rec []byte) error {
 		hatch := binary.LittleEndian.Uint32(rec[20:24])
 		switch style {
 		case BS_SOLID, BS_HATCHED:
-			if color.Reserved != 0 {
-				return e.objectSemanticFailure(typ, ErrInvalidEMF, "brush ColorRef.Reserved must be 0x00")
+			if !validColorRefReserved(color.Reserved) {
+				return e.objectSemanticFailure(typ, ErrInvalidEMF, "brush ColorRef.Reserved must be 0x00, 0x01, 0x02 or 0x10")
 			}
 			// [MS-WMF] §2.1.1.12 的 0..5 与 MS-EMF §2.1.17 扩展的 6..11。
 			if style == BS_HATCHED && hatch > HS_DITHEREDBKCLR {
@@ -113,19 +113,14 @@ func (e *EMF) playObjectRecord(typ uint32, rec []byte) error {
 		if geometric && lineStyle == PS_ALTERNATE {
 			return e.objectSemanticFailure(typ, ErrInvalidEMF, "PS_ALTERNATE requires PS_COSMETIC")
 		}
-		if !geometric && rawWidth != 1 {
-			return e.objectSemanticFailure(typ, ErrInvalidEMF, "cosmetic pen width must be 1")
+		if !validColorRefReserved(color.Reserved) {
+			return e.objectSemanticFailure(typ, ErrInvalidEMF, "pen ColorRef.Reserved must be 0x00, 0x01, 0x02 or 0x10")
 		}
-		if color.Reserved != 0 {
-			return e.objectSemanticFailure(typ, ErrInvalidEMF, "pen ColorRef.Reserved must be 0x00")
-		}
-		// Width.y 按 §2.2.19 忽略；这里既不读取也不校验它。几何笔宽保留为
-		// 原始 u32 数值，不裁剪负位型或超出有符号范围的值；单位/消费语义未审计。
-		width := float64(rawWidth)
-		if !geometric {
-			width = 1
-		}
-		obj := &penObj{width: width, color: color, style: style}
+		// Width.y 按 §2.2.19 忽略；这里既不读取也不校验它。笔宽按原始 u32
+		// 数值保留为逻辑宽度：几何笔、以及非 1 宽度的装饰笔（真实 GDI 输出
+		// 会画出相应粗细的线，参考渲染器亦然）都不裁剪。装饰笔 width=0 表示
+		// 1 个逻辑单位，由 penWidth 统一回落；非几何宽度同样随 DC 变换缩放。
+		obj := &penObj{width: float64(rawWidth), color: color, style: style}
 		if err := e.dc.createObject(binary.LittleEndian.Uint32(rec[8:12]), obj, e.opts.Limits.normalized().MaxObjects); err != nil {
 			return e.limitError(typ, "MaxObjects exceeded")
 		}

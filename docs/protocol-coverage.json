@@ -1452,7 +1452,8 @@
       "testFiles": [
         "core_test.go",
         "object_table_records_test.go",
-        "object_table_wire_test.go"
+        "object_table_wire_test.go",
+        "extcreatepen_test.go"
       ],
       "testNames": [
         "TestRecordNames",
@@ -1461,9 +1462,10 @@
         "TestObjectTableResourceLimits",
         "TestObjectTableWireReplay",
         "TestObjectTableWireResourceLimits",
-        "TestObjectTableRenderEvidence"
+        "TestObjectTableRenderEvidence",
+        "TestPlayExtCreatePenCosmeticWidthNormalized"
       ],
-      "notes": "按 §2.3.7.7 解码 Type/Size/ihPen/LogPen16 的 28 字节固定记录；严格定位 ErrInvalidEMF/ErrTruncated 原子拒绝声明 Size 非对齐/过小/多余、实有截断，兼容 handler 定位诊断并跳过且不改对象表；重复 Type/handle 替换及未激活创建不隐式选择是本地有限政策。字段校验硬位型线型及几何/非几何约束（非几何含 cosmetic 宽度必须 1、禁止几何 PS_ALTERNATE）、ColorRef.Reserved==0，仅取 Width.x 且忽略 y；几何宽度保存原始 u32 转 float64，扩展/用户线型字段保持零值。MaxObjects 容量在字段校验后执行，严格 ErrResourceLimit、兼容静默拒绝。真实合法 wire 验证几何宽 3/5、SOLID/DASH、PS_ENDCAP_SQUARE/PS_JOIN_BEVEL 的后端 RGB/宽度/端帽/连接及近似虚线回调，直接/兼容证据含 PS_DOT、cosmetic 宽 1、PS_NULL 等；内置 dash/相位/miter/端帽等是本地后端近似，非精确 GDI/像素等价。边界：完整样式及 SHOULD 级宽一描述、单位/变换/精度、极端宽度与溢出、图案/hatch 和文字等非矩形消费者尚未审计。仅结构完成，语义/测试未审计。"
+      "notes": "按 §2.3.7.7 解码 Type/Size/ihPen/LogPen16 的 28 字节固定记录；严格定位 ErrInvalidEMF/ErrTruncated 原子拒绝声明 Size 非对齐/过小/多余、实有截断，兼容 handler 定位诊断并跳过且不改对象表；重复 Type/handle 替换及未激活创建不隐式选择是本地有限政策。字段校验硬位型线型及几何/非几何约束（PS_ALTERNATE 仅允许非几何/cosmetic，不再要求非几何笔宽为 1）、ColorRef.Reserved 经 validColorRefReserved 接受 0x00/0x01/0x02/0x10（0x01 为 PALETTEINDEX，由 DC resolveColor 按当前调色板或内置缺省系统调色板解析），仅取 Width.x 且忽略 y；playCreatePen 取 width=float64(int32(rawWidth)) 并下限 1（cosmetic 宽可大于 1 并按实体宽度描边，宽笔回归见 batch_test.md §9~§10），几何宽度保存原始 u32 转 float64，扩展/用户线型字段保持零值。MaxObjects 容量在字段校验后执行，严格 ErrResourceLimit、兼容静默拒绝。真实合法 wire 验证几何宽 3/5、SOLID/DASH、PS_ENDCAP_SQUARE/PS_JOIN_BEVEL 的后端 RGB/宽度/端帽/连接及近似虚线回调，直接/兼容证据含 PS_DOT、cosmetic 宽 1、PS_NULL 等；内置 dash/相位/miter/端帽等是本地后端近似，非精确 GDI/像素等价。边界：完整样式及 SHOULD 级宽一描述、单位/变换/精度、极端宽度与溢出、图案/hatch 和文字等非矩形消费者尚未审计。仅结构完成，语义/测试未审计。"
     },
     {
       "id": "MS-EMF:record:39",
@@ -1488,7 +1490,8 @@
       "testFiles": [
         "core_test.go",
         "object_table_records_test.go",
-        "object_table_wire_test.go"
+        "object_table_wire_test.go",
+        "hatch_test.go"
       ],
       "testNames": [
         "TestRecordNames",
@@ -1497,9 +1500,12 @@
         "TestObjectTableResourceLimits",
         "TestObjectTableWireReplay",
         "TestObjectTableWireResourceLimits",
-        "TestObjectTableRenderEvidence"
+        "TestObjectTableRenderEvidence",
+        "TestHatchMasksAndOrigins",
+        "TestHatchTransparentAndOtherStyles",
+        "TestRasterHatchRectangleOpaqueTransparentAndROP"
       ],
-      "notes": "按 §2.3.7.1 解码 Type/Size/ihBrush/LogBrushEx 的 24 字节固定记录；严格定位 ErrInvalidEMF/ErrTruncated 原子拒绝声明 Size 非对齐/过小/多余、实有截断，兼容 handler 定位诊断并跳过且不改对象表。允许 BrushStyle 仅 BS_SOLID/BS_HATCHED/BS_NULL（BS_HOLLOW 为本地别名值），实色/hatch 要求 ColorRef.Reserved==0，hatch 范围至 HS_DITHEREDBKCLR；BS_NULL 保留线格式字段但按本地规则忽略其颜色/hatch 语义。不消耗 BS_PATTERN、DIB pattern 等未支持创建形式。MaxObjects 容量在字段校验后执行，严格 ErrResourceLimit、兼容静默拒绝；合法创建不隐式选中，同 handle 替换和未重新 SELECT 仍保留旧选中身份是本地对象模型政策。完整 wire 的矩形 RenderBackend 回调验证实色 RGB、SELECT 生效、删除选中回白、BS_NULL 抑制填充，直接回归也检查 hatch 仅保留字段而非真实图案；hatch 后端仅前景 RGB 近似。边界：图案/hatch 实体及纹理、SHOULD 级忽略语义、广域消费者和 GDI 等价未审计。仅结构完成，语义/测试未审计。"
+      "notes": "按 §2.3.7.1 解码 Type/Size/ihBrush/LogBrushEx 的 24 字节固定记录；严格定位 ErrInvalidEMF/ErrTruncated 原子拒绝声明 Size 非对齐/过小/多余、实有截断，兼容 handler 定位诊断并跳过且不改对象表。允许 BrushStyle 仅 BS_SOLID/BS_HATCHED/BS_NULL（BS_HOLLOW 为本地别名值），实色/hatch 的 ColorRef.Reserved 经 validColorRefReserved 接受 0x00/0x01/0x02/0x10（0x01 为 PALETTEINDEX，由 DC resolveColor 按当前调色板或内置缺省系统调色板解析，越界索引回退不透明纯黑），hatch 仅 BS_HATCHED 时校验范围 0..11（至 HS_DITHEREDBKCLR，超出拒绝）；BS_NULL 保留线格式字段但按本地规则忽略其颜色/hatch 语义。不消耗 BS_PATTERN、DIB pattern 等未支持创建形式。MaxObjects 容量在字段校验后执行，严格 ErrResourceLimit、兼容静默拒绝；合法创建不隐式选中，同 handle 替换和未重新 SELECT 仍保留旧选中身份是本地对象模型政策。完整 wire 的矩形 RenderBackend 回调验证实色 RGB、SELECT 生效、删除选中回白、BS_NULL 抑制填充，纯 Go Raster 对 BS_HATCHED 且 Hatch 0..5 的画刷经 hatch.go 逐像素采样（前景 resolveColor(brush.Color)，BK_OPAQUE 用 DC bkColor，BK_TRANSPARENT 跳过，相位减 brush origin 模 8，按 ROP2 写入；见 hatch_test.go），Hatch 6..11 仍按前景实色近似；SVG/矢量后端仅按实色近似。边界：hatch 6..11、DIB/mono 图案画刷（由其他记录创建）、纹理、SHOULD 级忽略语义、广域消费者和 GDI 等价未审计。仅结构完成，语义/测试未审计。"
     },
     {
       "id": "MS-EMF:record:40",
@@ -2616,13 +2622,13 @@
         "TestRegionROP2AndInvert",
         "TestRegionWireValidation",
         "TestRegionMappingSupportedRaster",
-        "TestRegionBoundsRejectsInvalidEnclosure",
+        "TestRegionBoundsRejectsDegenerateEnclosure",
         "TestRegionBoundsPriorityAndWireRecovery",
         "TestRegionBoundsValidAndEmptyRaster",
         "TestRegionWireClipAndBoundsRecovery",
         "TestRegionWireMetaMapPatternRestore"
       ],
-      "notes": "本地实现登记：wire 解码通用头、Bounds、RgnDataSize、ihBrush 及变长 RegionData，要求记录长度、固定字段和 RgnDataSize 一致；RegionData 按本地严格政策校验并规范化。Bounds 是非空源区域的逻辑包围盒：接受更宽松的包围但不裁源几何，必须为正面积且完整包含源，否则原子拒绝；空源不据 Bounds 限制。显式画刷不改变 DC 当前所选画刷；仅纯 Go Raster 支持正向整数仿射映射，按当前 clip/元区域门控并遵循实色、24 位 DIB 图案近似、COPY 不透明写入与 ROP2。定向测试含真实 wire 独立像素 oracle、裁剪/映射/图案/SAVE-RESTORE 与畸形 Bounds 的严格/兼容恢复及重放；新增区域流种子已参与本批的两个有界 fuzz（各 10s、parallel=1，PASS，无 crash/hang）。仅健壮性与本地语义证据，未做 GDI 差分或完整规范审计；hatch 仅近似，非 Raster 后端及任意变换/负缩放不包含，三状态保持未审计。"
+      "notes": "本地实现登记：wire 解码通用头、Bounds、RgnDataSize、ihBrush 及变长 RegionData，要求记录长度、固定字段和 RgnDataSize 一致；RegionData 按本地严格政策校验并规范化。Bounds 是非空源区域的逻辑包围盒：接受任意正面积包围（含比源小或偏移的设备空间包围，不裁源几何），仅非正面积/反向的退化包围原子拒绝；空源不据 Bounds 限制。显式画刷不改变 DC 当前所选画刷；仅纯 Go Raster 支持正向整数仿射映射，按当前 clip/元区域门控并遵循实色、24 位 DIB 图案近似、COPY 不透明写入与 ROP2。定向测试含真实 wire 独立像素 oracle、裁剪/映射/图案/SAVE-RESTORE 与畸形 Bounds 的严格/兼容恢复及重放；新增区域流种子已参与本批的两个有界 fuzz（各 10s、parallel=1，PASS，无 crash/hang）。仅健壮性与本地语义证据，未做 GDI 差分或完整规范审计；hatch 仅近似，非 Raster 后端及任意变换/负缩放不包含，三状态保持未审计。"
     },
     {
       "id": "MS-EMF:record:72",
@@ -2660,13 +2666,13 @@
         "TestRegionROP2AndInvert",
         "TestRegionWireValidation",
         "TestRegionMappingSupportedRaster",
-        "TestRegionBoundsRejectsInvalidEnclosure",
+        "TestRegionBoundsRejectsDegenerateEnclosure",
         "TestRegionBoundsPriorityAndWireRecovery",
         "TestRegionBoundsValidAndEmptyRaster",
         "TestRegionWireClipAndBoundsRecovery",
         "TestRegionWireMetaMapPatternRestore"
       ],
-      "notes": "本地实现登记：wire 依次解码通用头、Bounds、RgnDataSize、ihBrush、有符号 Width/Height 与变长 RegionData，校验确切长度及布局；Bounds 对非空源采用与 FILLRGN 相同的宽松包围政策，空源不受其限制。边框按 R 减去四个对角移位后源区域的交集计算，取宽高绝对值，零宽为零高或零线宽时无绘制；仅纯 Go Raster 支持正向整数仿射映射和当前 clip/元区域门控。显式画刷不改当前所选画刷；实色近似、空/BS_NULL 抑制 FRAME，ROP2 作用于剩余边带。定向与真实 wire 独立 oracle 覆盖对角边框、零/负线宽、裁剪/映射、畸形及恢复；区域流种子已参与本批的两个有界 fuzz（各 10s、parallel=1，PASS，无 crash/hang）。这复用 FILLRGN 登记且仅为一个统一回放测试项，不是独立逐条 fuzz；未做 Windows GDI 差分、复杂宽线条精确性验证或完整规范审计，三状态保持未审计。"
+      "notes": "本地实现登记：wire 依次解码通用头、Bounds、RgnDataSize、ihBrush、有符号 Width/Height 与变长 RegionData，校验确切长度及布局；Bounds 对非空源采用与 FILLRGN 相同的正面积宽松政策（设备空间包围可小于源，不裁源），空源不受其限制。边框按 R 减去四个对角移位后源区域的交集计算，取宽高绝对值，零宽为零高或零线宽时无绘制；仅纯 Go Raster 支持正向整数仿射映射和当前 clip/元区域门控。显式画刷不改当前所选画刷；实色近似、空/BS_NULL 抑制 FRAME，ROP2 作用于剩余边带。定向与真实 wire 独立 oracle 覆盖对角边框、零/负线宽、裁剪/映射、畸形及恢复；区域流种子已参与本批的两个有界 fuzz（各 10s、parallel=1，PASS，无 crash/hang）。这复用 FILLRGN 登记且仅为一个统一回放测试项，不是独立逐条 fuzz；未做 Windows GDI 差分、复杂宽线条精确性验证或完整规范审计，三状态保持未审计。"
     },
     {
       "id": "MS-EMF:record:73",
@@ -2703,13 +2709,13 @@
         "TestRegionROP2AndInvert",
         "TestRegionWireValidation",
         "TestRegionMappingSupportedRaster",
-        "TestRegionBoundsRejectsInvalidEnclosure",
+        "TestRegionBoundsRejectsDegenerateEnclosure",
         "TestRegionBoundsPriorityAndWireRecovery",
         "TestRegionBoundsValidAndEmptyRaster",
         "TestRegionWireClipAndBoundsRecovery",
         "TestRegionWireMetaMapPatternRestore"
       ],
-      "notes": "本地实现登记：wire 解码通用头、Bounds、RgnDataSize 和变长 RegionData，不接受笔刷/线宽字段；非空源 Bounds 遵守宽松包围不裁源、空源无额外限制的本地政策。纯 Go Raster 对有效裁剪内的源几何逐像素反转 RGB 并保留已有 alpha；反转独立于所选画刷、BRUSHORG 与 ROP2，空/BS_NULL 画刷不会抑制。仅支持正向整数仿射映射，测试涵盖显式/当前画刷绘制后的反色、裁剪变化、SAVE/RESTORE、图案/映射及坏 Bounds 恢复。区域流种子已参与本批的两个有界 fuzz（各 10s、parallel=1，PASS，无 crash/hang）；只是统一回放健壮性证据。彩色设备反转的生成技术差异/GDI 精确行为、非 Raster 后端及任意变换未验证；未据此做完整规范审计，三状态保持未审计。"
+      "notes": "本地实现登记：wire 解码通用头、Bounds、RgnDataSize 和变长 RegionData，不接受笔刷/线宽字段；非空源 Bounds 遵守正面积宽松包围不裁源、空源无额外限制的本地政策。纯 Go Raster 对有效裁剪内的源几何逐像素反转 RGB 并保留已有 alpha；反转独立于所选画刷、BRUSHORG 与 ROP2，空/BS_NULL 画刷不会抑制。仅支持正向整数仿射映射，测试涵盖显式/当前画刷绘制后的反色、裁剪变化、SAVE/RESTORE、图案/映射及坏 Bounds 恢复。区域流种子已参与本批的两个有界 fuzz（各 10s、parallel=1，PASS，无 crash/hang）；只是统一回放健壮性证据。彩色设备反转的生成技术差异/GDI 精确行为、非 Raster 后端及任意变换未验证；未据此做完整规范审计，三状态保持未审计。"
     },
     {
       "id": "MS-EMF:record:74",
@@ -2748,13 +2754,13 @@
         "TestRegionROP2AndInvert",
         "TestRegionWireValidation",
         "TestRegionMappingSupportedRaster",
-        "TestRegionBoundsRejectsInvalidEnclosure",
+        "TestRegionBoundsRejectsDegenerateEnclosure",
         "TestRegionBoundsPriorityAndWireRecovery",
         "TestRegionBoundsValidAndEmptyRaster",
         "TestRegionWireClipAndBoundsRecovery",
         "TestRegionWireMetaMapPatternRestore"
       ],
-      "notes": "本地实现登记：wire 解码通用头、Bounds、RgnDataSize 与变长 RegionData，拒绝截断、超长、无效几何/笔刷句柄及未包围源的非空 Bounds；宽松包围不裁源，空源不受 Bounds 限制。纯 Go Raster 使用当前所选实色或 24 位 DIB 图案画刷绘制原样源几何，不以矩形容器替代区域，图案按设备坐标及 BRUSHORG 取样，遵循 ROP2 与有效 clip/元区域交集，不改变所选画刷或 DC 状态。真实 wire 独立像素 oracle 覆盖限域映射/像素缩放、五模式有限 clip、EXCLUDE/OFFSET、元区域、嵌套 SAVE/RESTOREDC、坏 Bounds 原子跳过/恢复/重放；区域流种子参与本批的两个有界 fuzz（各 10s、parallel=1，PASS，无 crash/hang）。仅纯 Go Raster 近似：COPY 为不透明写入，hatch 和复杂纹理/alpha 与 GDI 精确性未验证，非 Raster 及任意变换不支持，未做 GDI 差分或完整规范逐句审计；三状态保持未审计。"
+      "notes": "本地实现登记：wire 解码通用头、Bounds、RgnDataSize 与变长 RegionData，拒绝截断、超长、无效几何/笔刷句柄及非正面积的退化非空 Bounds；正面积包围（含小于源的设备空间包围）不裁源，空源不受 Bounds 限制。纯 Go Raster 使用当前所选实色或 24 位 DIB 图案画刷绘制原样源几何，不以矩形容器替代区域，图案按设备坐标及 BRUSHORG 取样，遵循 ROP2 与有效 clip/元区域交集，不改变所选画刷或 DC 状态。真实 wire 独立像素 oracle 覆盖限域映射/像素缩放、五模式有限 clip、EXCLUDE/OFFSET、元区域、嵌套 SAVE/RESTOREDC、坏 Bounds 原子跳过/恢复/重放；区域流种子参与本批的两个有界 fuzz（各 10s、parallel=1，PASS，无 crash/hang）。仅纯 Go Raster 近似：COPY 为不透明写入，hatch 和复杂纹理/alpha 与 GDI 精确性未验证，非 Raster 及任意变换不支持，未做 GDI 差分或完整规范逐句审计；三状态保持未审计。"
     },
     {
       "id": "MS-EMF:record:75",
@@ -2811,15 +2817,29 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "dib.go",
+        "raster.go",
+        "rop3.go",
+        "rop3_raster.go",
+        "device_render.go",
+        "hatch.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "rop3_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestRop3PlayBitBltRecordDevice",
+        "TestRop3PatBltWireRecords",
+        "TestRop3PlayPatBltRecordLayer",
+        "TestRop3StretchROPDevice",
+        "TestRop3DeviceInterfaceDispatch",
+        "TestRop3LegacyDeviceFallback",
+        "TestRop3RenderBackendDispatch"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "本地实现登记（非完整规范审计）：playBitmapRecord（records_play.go）对 EMR_BITBLT 分派 playBitBlt（1399）。dib.go extractSourceDIBLimits 在记录内偏移 84/88/92/96 取源 DIB 的 offBmi/cbBmi/offBits/cbBits 并解码为 image；EMR_BITBLT 源 DIB 起于偏移 100，仅当 len>=100 时尝试解码。公共字段：dest@24、destSize@32/36、rop@40（仅 len>=100 时读取，否则为 0）、src@44；EMR_BITBLT 的源尺寸由解码位图尺寸隐含（偏移 100 起是源 BMI，不是 cxSrc/cySrc），srcSize 取解码宽高。源 DIB 缺失时回退 extractRecordDIBLimits（整记录 DIB 负载）；仍无源（或依赖画刷的 ROP 遇到空/BS_NULL 画刷）时退回 playPatBltFromRecord→playPatBlt。有源时：rop==0 或 rop3Op(rop)==0xCC(SRCCOPY) 走 drawDIB；其余 ROP 在纯 Go Raster 上走 rop3Device.stretchROP（rop3_raster.go:64）——P 为当前画刷不透明采样（brushOpaqueAt，忽略 BK_TRANSPARENT），S 为源快照双线性采样并强制 A=255，D 为目标像素，按 rop3RGB 真值表逐字节不透明覆写；仅依赖 D 的位平面不采样源/画刷，destSize 负值按翻转目标角点处理（不镜像源），零目标尺寸不落笔，遵循 DC 映射与 inClip。PatBlt/EMR_BITBLT 无源路径在 Raster 走 patBltROP3（rop3.go/rop3_raster.go）：P=画刷不透明采样，S=不透明白，D=目标；rop3NeedsP(op) 且 !dc.hasBrush() 时整块跳过；不修改 DC 状态。旧/矢量后端（RenderBackend、device_render.go）只保留近似：patBltROP3 仅识别 0x00 黑/0xFF 白/0x55 反色/0xAA no-op，其余按当前画刷实色填充。仅本地纯 Go Raster 与独立 ROP3 真值表 oracle 测试；未做 Windows GDI 差分或完整 MS-EMF §2.3.1.1 逐句审计，三状态保持未审计。"
     },
     {
       "id": "MS-EMF:record:77",
@@ -2838,15 +2858,27 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "dib.go",
+        "raster.go",
+        "rop3.go",
+        "rop3_raster.go",
+        "device_render.go",
+        "hatch.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "rop3_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestRop3StretchWireRecords",
+        "TestRop3StretchROPDevice",
+        "TestRop3DeviceInterfaceDispatch",
+        "TestRop3LegacyDeviceFallback",
+        "TestRop3RenderBackendDispatch"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "本地实现登记（非完整规范审计）：playBitmapRecord（records_play.go）对 EMR_STRETCHBLT 分派 playBitBlt（1399）。公共字段：dest@24、destSize@32/36、rop@40（仅 len>=100 时读取）、src@44；EMR_STRETCHBLT 的源 DIB 起于偏移 108，cxSrc/cySrc 在 100/104；仅当 len>=108 时取源 DIB 并读 srcSize=readSizeL(rec,100)，两个分量均 <=0 时回退解码位图尺寸。dib.go extractSourceDIBLimits 从源 DIB 负载（记录内偏移 84/88/92/96 的 offBmi/cbBmi/offBits/cbBits）解码 image；只有 len<108 的旧式记录才回退 extractRecordDIBLimits，源位图仍解码失败则退回 playPatBltFromRecord→playPatBlt。有源时 rop==0 或 rop3Op(rop)==0xCC(SRCCOPY) 走 drawDIB；其余 ROP：纯 Go Raster 实现 rop3Device.stretchROP（rop3_raster.go:64）——目标框经 DC 映射，destSize 负值翻转目标角点（不镜像源），零目标尺寸或 !needS 采样后源矩形为空时不落笔；S 为源快照双线性采样（toRGBA→sampleBilinear）并强制 A=255；P 为当前画刷不透明采样（忽略 BK_TRANSPARENT），needP 且无画刷时整块不绘；D 为目标像素；rop3RGB 逐字节不透明写回并遵循 inClip。srcSize.CX/CY 均非零时，源矩形取规范化整数矩形与源位图边界的交集；否则使用整幅源。未实现 rop3Device 的旧/矢量后端直接 drawDIB 近似。仅本地纯 Go Raster 与独立真值表 oracle 测试；未做 Windows GDI 差分、非拷贝 ROP 下源 alpha/色彩空间与 GDI 的逐项对比或完整规范审计，三状态保持未审计。"
     },
     {
       "id": "MS-EMF:record:78",
@@ -2919,15 +2951,32 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "dib_scanlines.go",
+        "dib.go",
+        "raster.go",
+        "rop3_raster.go",
+        "device_render.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "setdib_test.go",
+        "clip_raster_dib_test.go",
+        "rop3_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestSetDIBPlaybackDispatch",
+        "TestSetDIBFallbackSinkWholeImage",
+        "TestSetDIBRasterDeviceScanlines",
+        "TestSetDIBRasterDeviceClipAndTransform",
+        "TestClipRasterDIRECTWireSetDIBitsToDevice",
+        "TestSetDIBDecodeScanlinePlacement",
+        "TestSetDIBPaletteClampAndTruncation",
+        "TestSetDIBDecodeRejectsMalformedRecords",
+        "TestSetDIBDecodeLimits"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "本地实现登记（非完整规范审计）：playBitmapRecord 对 EMR_SETDIBITSTODEVICE 分派 playSetDIBitsToDevice（dib_scanlines.go:25）。decodeSetDIBRows（dib_scanlines.go:50）解析记录固定字段与 DIB：支持 12/40/52/56/108/124 字节头；仅 planes==1，1/2/4/8/16/24/32bpp、BI_RGB 与 BI_BITFIELDS（仅 16/32bpp 且头部>=52 读 r/g/bMask，全零拒绝；32bpp BI_RGB 忽略第 4 字节，16bpp BI_RGB 按 5-5-5 扩展，BI_BITFIELDS 按掩码通道）；仅 bpp<=8 读调色板，条目按 B,G,R,0 字节序、clrUsed（非零且小于 1<<bpp 时）截断；行跨度 rowStride 4 字节对齐；受 Limits.MaxImagePixels（源 w*hh 与目标 cxs*cys 两侧）与 MaxImageBytes 限制。扫描线位置遵循本地核对到的 GDI GM_COMPATIBLE 行为：bottom-up 行号 j=hh-1-start+delta-k，top-down 行号 j=delta+k-start，delta=cys-hh+ys，且 rclBounds.Left<0 的非 top-down 位图整体下移一行（delta++）；仅 0<=j<cys 的行写入；xSrc 超出位图左侧/右侧的列被裁掉，逻辑列起点为 rclBounds.Left+dxStart；rclBounds.Right/Bottom 与 xDest/yDest 不参与当前落点。纯 Go Raster 实现 dibScanlineDevice.drawDIBScanlines（rop3_raster.go:130）：逻辑坐标 (row.X+i,row.Y) 经 dc.toDevice，x 取 Floor、y 取 Round，超采样 pixelScale 时每点写入 ss×ss 设备块，仅落于画布与 inClip 的像素被写；像素 RGBA 原样 SetRGBA，不混合 alpha、不跳过 A=0。未实现 dibScanlineDevice 的后端回退 extractRecordDIBLimits + dev.drawDIB 整图近似；矢量后端（RenderBackend.drawDIBScanlines）为空操作。已知本地取舍：调色板数组按 min(1<<bpp, clrUsed) 分配，头部内缺失的调色板项保留零值 color.RGBA{}（A=0，原样写入），超过调色板长度的像素索引回退不透明纯黑 color.RGBA{A:255}，与 dib.go 整图解码的缺项/回退约定并不完全一致；setdib_test.go 的 TestSetDIBPaletteClampAndTruncation 显式断言该行为。仅 Go 定向测试与独立解码 oracle，未做 Windows GDI 差分或完整 MS-EMF §2.3.1.3 审计，三状态保持未审计。"
     },
     {
       "id": "MS-EMF:record:81",
@@ -2946,15 +2995,31 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "dib.go",
+        "raster.go",
+        "rop3.go",
+        "rop3_raster.go",
+        "device_render.go",
+        "hatch.go",
+        "dib_scanlines.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "rop3_test.go",
+        "setdib_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestRop3StretchDIBitsWire",
+        "TestRop3StretchWireRecords",
+        "TestRop3StretchROPDevice",
+        "TestRop3DeviceInterfaceDispatch",
+        "TestRop3LegacyDeviceFallback",
+        "TestRop3RenderBackendDispatch",
+        "TestRop3PatBltHatchBrushes"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "本地实现登记（非完整规范审计）：playBitmapRecord 对 EMR_STRETCHDIBITS 分派 playStretchDIBits（records_play.go:1366），只接受至少 80 字节的记录：rop@68:72、dest=readPointL@24、destSize=readSizeL@72、src=readPointL@32、srcSize=readSizeL@40，像素数据由 extractRecordDIBLimits 解码。rop==0 或 rop3Op(rop)==0xCC(SRCCOPY) 走 drawDIB；源位图解码失败时退化为 playPatBlt(dest.X,dest.Y,destSize.CX,destSize.CY,rop)（无源 ROP3 整块运算）。有源且非 SRCCOPY 时：纯 Go Raster 走 rop3Device.stretchROP（rop3_raster.go:64）——P=当前画刷不透明采样（忽略 BK_TRANSPARENT），S=源快照双线性采样且 A 强制 255，D=目标，逐字节按 rop3RGB 真值表不透明写回；needS=false 时不采样源，needP=false 时不采样画刷，needP 且无画刷或源裁剪为空时不落笔；仅在 srcSize.CX/CY 均非零时把源矩形与位图边界取规范化交集，零 destSize 不落笔；遵循 DC 映射与 inClip。不支持 rop3Device 的旧/矢量后端回退 drawDIB（忽略 ROP 与画刷，仅近似）。仅本地纯 Go Raster 与独立真值表 oracle 测试，未做 Windows GDI 差分、拉伸采样精确性与完整 §2.3.1.4 审计，三状态保持未审计。"
     },
     {
       "id": "MS-EMF:record:82",
@@ -3386,15 +3451,35 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "hatch.go",
+        "types.go",
+        "raster.go",
+        "region_ops_raster.go",
+        "insideframe.go",
+        "rop3_raster.go",
+        "device_render.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "hatch_test.go",
+        "rop3_test.go",
+        "floodfill_test.go",
+        "region_ops_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestDecodeMonoPattern",
+        "TestDecodeMonoPatternRejects",
+        "TestPlayCreateMonoBrushRecord",
+        "TestRasterMonoBrushRectangleAndPolygon",
+        "TestRasterHatchPolygonPathEllipseAndFloodFill",
+        "TestHatchTransparentAndOtherStyles",
+        "TestRop3PatBltMonoBrush",
+        "TestRop3PatBltHatchBrushes",
+        "TestRegionExplicitBrushesHatchMonoAndOrigin"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "本地实现登记（非完整规范审计）：playCreateMonoBrush（records_play.go:650）从 wire 读 ih@8 与 offBmi@16/cbBmi@20/offBits@24/cbBits@28，范围不合法或缺失时不解码（不产生致命记录错误）。hatch.go decodeMonoPattern（63）要求 BITMAPINFOHEADER 头至少 40 字节，仅接受 planes==1、bitCount==1、compression==BI_RGB；biHeight<0 为 top-down，位图位 MSB-first，行跨度 4 字节对齐，受 Limits.MaxImagePixels/MaxImageBytes 约束并拷贝位数据使图案不引用记录缓冲。结果保存在 brushObj.mono *monoPattern（types.go），对象的 LogBrush.Style 设为 BS_PATTERN，但采样时 mono!=nil 独立于 Style 优先。hatch.go sampleBrushAt（117）按设备坐标减 brush origin 对宽高取非负模（top-down 直接把行号作为位图行，自下而上则行号翻转），mono.at 为 1 的位取 DC 背景色 resolveColor(bkColor)，为 0 的位在 BK_OPAQUE 取 DC 文字色 resolveColor(textColor)、BK_TRANSPARENT 时跳过（无墨）；输出再按 ROP2 写入。覆盖矩形/多边形/路径扫描线、椭圆/圆角矩形/弧（含 INSIDEFRAME）、floodFill、区域显式画刷、PatBlt/ROP3（brushOpaqueAt 强制不透明）。仅纯 Go Raster 真正逐像素平铺；SVG/矢量后端（RenderBackend）不绘制 mono 图案，只按画刷实色近似。仅 Go 定向测试，未做 Windows GDI 差分、图案对齐/缩放与完整规范审计，三状态保持未审计。"
     },
     {
       "id": "MS-EMF:record:94",
@@ -3413,15 +3498,34 @@
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "hatch.go",
+        "raster.go",
+        "region_ops_raster.go",
+        "insideframe.go",
+        "rop3_raster.go",
+        "device_render.go",
+        "types.go"
       ],
       "testFiles": [
-        "core_test.go"
+        "core_test.go",
+        "records_play_test.go",
+        "hatch_test.go",
+        "rop3_test.go",
+        "floodfill_test.go",
+        "region_ops_test.go"
       ],
       "testNames": [
-        "TestRecordNames"
+        "TestRecordNames",
+        "TestPlayCreateDIBPatternBrushAndMonoBrush",
+        "TestHatchTransparentAndOtherStyles",
+        "TestRasterHatchRectangleOpaqueTransparentAndROP",
+        "TestFloodFillPatternTilingAndAlpha",
+        "TestRop3PatBltMonoBrush",
+        "TestRop3PatBltHatchBrushes",
+        "TestRegionPatternBrushesWire"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。"
+      "notes": "本地实现登记（非完整规范审计）：保留既有 EMR_CREATEDIBPATTERNBRUSHPT 解码，将记录内 DIB 解码为 brushObj.pattern（image.Image）。hatch.go sampleBrushAt（117）在 mono==nil 且 pattern!=nil 时按设备坐标减 brush origin 对图案 Bounds() 宽高取非负模平铺（px=Min.X+modPositive(x-org.X,w)，py=Min.Y+modPositive(y-org.Y,h)），取 At(px,py).RGBA() 转为 8 位 RGBA 并保留源像素 alpha（w<=0 或 h<=0 时回退笔色）；DIB 图案优先于 Style 字段与 hatch/mono 分支。采样结果经 paintBrushPixel 按 ROP2 写入，覆盖矩形/多边形/路径（fillSpanROP/fillRectPattern）、椭圆/圆角矩形/弧（含 INSIDEFRAME）、floodFill、区域显式画刷、PatBlt/ROP3（P 采样，brushOpaqueAt 恒不透明）。仅纯 Go Raster 逐像素平铺；SVG/矢量后端不绘制 DIB 图案，仅按画刷实色近似。仅本地定向测试，未做 Windows GDI 差分、图案原点/缩放/色彩空间与完整 §2.3.1.7 审计，三状态保持未审计。"
     },
     {
       "id": "MS-EMF:record:95",
@@ -3478,9 +3582,11 @@
         "TestPlayExtCreatePenRecord",
         "TestPlayRecordObjectLimits",
         "TestRasterStrokeClampedAndEndpoints",
-        "TestExtCreatePenVariableDataRanges"
+        "TestExtCreatePenVariableDataRanges",
+        "TestPlayExtCreatePenCosmeticWidthNormalized",
+        "TestExtCreatePenDIBFixture"
       ],
-      "notes": "已实现部分解析/回放并有定向回归，未完成全面审计，结构/语义/测试状态保持未审计。回放校验最小 52 字节记录、NumStyleEntries 与剩余记录长度（防巨大计数分配）、StyleEntries 复制脱离输入缓冲区、可选 DIB header/bits 区间（对齐、非重叠、不越界）；严格模式报 ErrTruncated/ErrInvalidEMF，兼容模式添加诊断并跳过本记录，校验失败不改对象表/句柄计数/当前画笔。LogPenEx 规则：线型 0..8 且 PS_ALTERNATE 仅限 cosmetic；BS_NULL 仅可与 PS_NULL 搭配；几何笔仅接受 BS_SOLID/BS_HATCHED（或 PS_NULL 配 BS_NULL）；cosmetic 接受 BS_SOLID/BS_HATCHED/BS_PATTERN/BS_DIBPATTERN/BS_DIBPATTERNPT，BS_HATCHED 的 hatch 必须为 HS_SOLIDTEXTCLR 或 HS_SOLIDBKCLR；几何 hatch 接受 0..11；模式刷的 ColorUsage 必须为 DibRGBColors/DibPalColors/DibPalIndices；非几何笔宽度必须为 1，几何宽 0 保存但绘制下限为 1。保留未知 cap/join/高位与多余 entries，不编造额外 MUST。仅 BS_DIBPATTERN/PT 尝试用现有 DIB 解码器保存 pattern（如 32bpp BI_BITFIELDS）；坏/不支持纹理或超出解码限制仅令 pattern 为空，不升级为记录错误，BS_PATTERN 未解码；纹理只保存，不绘制。对象创建复用现有对象表/库存/选择/删除/SaveDC/RestoreDC，不自动选中；与 legacy CREATEPEN/库存 PS_NULL 区分。渲染：SVG 对 USERSTYLE 以描边参照线的设备长度一次性应用宽度与 entries（支持小数/奇数/全零回退实线/限幅），映射 cap/join/miter；cosmetic 宽与 entries 是设备单位（仅 Raster 超采样放大，不经 world/window/viewport）；几何仅沿变换后的 x 轴取 hypot，宽低于 1 限为 1、非有限/超过 MaxFloat32 饱和。Raster 仅实色近似描边，不实现真实虚线/cap/join/miter/纹理，含 NaN/Inf/边界夹取与大宽度防溢出。未完成：PS_NULL 空笔与填充/路径的记录级完整规范 parity、PS_ALTERNATE/PS_INSIDEFRAME 与其他内置线型精确 GDI 图案、hatch/pattern 纹理绘制与混合、cap/join/miter 的精确几何、旋转/剪切下笔宽/虚线定义、Windows GDI 差分、Inspect 级结构化 entries/pattern 访问以及 §2.2.20 逐句审计；仅 Go 定向测试，不宣称完整规范符合。"
+      "notes": "已实现部分解析/回放并有定向回归，未完成全面审计，结构/语义/测试状态保持未审计。回放校验最小 52 字节记录、NumStyleEntries 与剩余记录长度（防巨大计数分配）、StyleEntries 复制脱离输入缓冲区、可选 DIB header/bits 区间由 recordDataRange 解析：允许 offset=size=0，或 size=0 且 offset 恰等于记录长度（GDI 对空/无线索纹理笔的编码），其他一零一非零、越界或未对齐组合报错；严格模式报 ErrTruncated/ErrInvalidEMF，兼容模式添加诊断并跳过本记录，校验失败不改对象表/句柄计数/当前画笔。LogPenEx 规则：线型 0..8 且 PS_ALTERNATE 仅限 cosmetic；BS_NULL 仅可与 PS_NULL 搭配；几何笔仅接受 BS_SOLID/BS_HATCHED（或 PS_NULL 配 BS_NULL）；cosmetic 接受 BS_SOLID/BS_HATCHED/BS_PATTERN/BS_DIBPATTERN/BS_DIBPATTERNPT，BS_HATCHED 的 hatch 必须为 HS_SOLIDTEXTCLR 或 HS_SOLIDBKCLR；几何 hatch 接受 0..11；模式刷的 ColorUsage 必须为 DibRGBColors/DibPalColors/DibPalIndices；非几何/cosmetic 笔宽不再要求为 1（不再报 cosmetic pen width must be 1）：playExtCreatePen 取 width=float64(rawWidth)，几何笔保留原值，cosmetic/非几何笔归一为 1 且绘制下限 1；保留未知 cap/join/高位与多余 entries，不编造额外 MUST。仅 BS_DIBPATTERN/PT 尝试用现有 DIB 解码器保存 pattern（如 32bpp BI_BITFIELDS）；坏/不支持纹理或超出解码限制仅令 pattern 为空，不升级为记录错误，BS_PATTERN 未解码；纹理只保存，不绘制。对象创建复用现有对象表/库存/选择/删除/SaveDC/RestoreDC，不自动选中；与 legacy CREATEPEN/库存 PS_NULL 区分。渲染：SVG 对 USERSTYLE 以描边参照线的设备长度一次性应用宽度与 entries（支持小数/奇数/全零回退实线/限幅），映射 cap/join/miter；cosmetic 宽与 entries 是设备单位（仅 Raster 超采样放大，不经 world/window/viewport）；几何仅沿变换后的 x 轴取 hypot，宽低于 1 限为 1、非有限/超过 MaxFloat32 饱和。Raster 对扩展实色笔（含宽笔）实心描边，仍不实现真实虚线/cap/join/miter/纹理，含 NaN/Inf/边界夹取与大宽度防溢出；PS_INSIDEFRAME 对椭圆、圆角矩形、弧/弦/扇形实现内描边语义（insideframe.go），矩形/多边形仍为居中描边；hatch/pattern 纹理笔仍按笔色实色近似（既有契约 TestExtCreatePenRenderPatternAndHatchStaySolid 未改）。未完成：PS_NULL 空笔与填充/路径的记录级完整规范 parity、PS_ALTERNATE 与其他内置线型的精确 GDI 图案、hatch/pattern 纹理笔实际绘制与混合、cap/join/miter 的精确几何、旋转/剪切下笔宽/虚线定义、Windows GDI 差分、Inspect 级结构化 entries/pattern 访问以及 §2.2.20 逐句审计；仅 Go 定向测试，不宣称完整规范符合。"
     },
     {
       "id": "MS-EMF:record:96",
@@ -12381,7 +12487,7 @@
         "TestExtendedPenHasPen",
         "TestExtCreatePenRenderSVGUserStyleDPI"
       ],
-      "notes": "补充 LogPenEx 所用 PenStyle 常量 PS_COSMETIC=0；按现有 PenStyle 目录归类（MS-EMF/GDI 交叉引用待核对）。PS_COSMETIC 与 PS_SOLID 数值相同是源码兼容别名，台账按 domain/名称区分；cosmetic 笔宽必须为 1，width/dash 作为设备单位，Raster 超采样时随 pixelScale 放大；cosmetic 可接受 BS_PATTERN/DIB 等模式刷枚举，但当前渲染仍近似实色。PS_ALTERNATE=8 仅允许 cosmetic，Raster/SVG 未实现交替像素图案。仅登记并定向验证接受的取值范围，不表示枚举目录完成审计。"
+      "notes": "补充 LogPenEx 所用 PenStyle 常量 PS_COSMETIC=0；按现有 PenStyle 目录归类（MS-EMF/GDI 交叉引用待核对）。PS_COSMETIC 与 PS_SOLID 数值相同是源码兼容别名，台账按 domain/名称区分；EMR_EXTCREATEPEN 的 cosmetic/非几何 Width 仍按规范归一为 1（不校验为 1、不报错），width/dash 作为设备单位且 Raster 超采样时随 pixelScale 放大；legacy EMR_CREATEPEN 的 cosmetic 笔宽已不再限定为 1，按有符号宽度下限 1 保存并随 DC 变换缩放（见 batch_test.md §9~§10）；cosmetic 可接受 BS_PATTERN/DIB 等模式刷枚举，但 EXTCREATEPEN 渲染仍按笔色实色近似。PS_ALTERNATE=8 仅允许 cosmetic，Raster/SVG 未实现交替像素图案。仅登记并定向验证接受的取值范围，不表示枚举目录完成审计。"
     },
     {
       "id": "MS-EMF:enumeration:PenStyle:PS_ALTERNATE",
@@ -12414,7 +12520,7 @@
         "TestExtendedPenHasPen",
         "TestExtCreatePenRenderSVGUserStyleDPI"
       ],
-      "notes": "补充 LogPenEx 所用 PenStyle 常量 PS_ALTERNATE=8；按现有 PenStyle 目录归类（MS-EMF/GDI 交叉引用待核对）。PS_COSMETIC 与 PS_SOLID 数值相同是源码兼容别名，台账按 domain/名称区分；cosmetic 笔宽必须为 1，width/dash 作为设备单位，Raster 超采样时随 pixelScale 放大；cosmetic 可接受 BS_PATTERN/DIB 等模式刷枚举，但当前渲染仍近似实色。PS_ALTERNATE=8 仅允许 cosmetic，Raster/SVG 未实现交替像素图案。仅登记并定向验证接受的取值范围，不表示枚举目录完成审计。"
+      "notes": "补充 LogPenEx 所用 PenStyle 常量 PS_ALTERNATE=8；按现有 PenStyle 目录归类（MS-EMF/GDI 交叉引用待核对）。PS_COSMETIC 与 PS_SOLID 数值相同是源码兼容别名，台账按 domain/名称区分；EMR_EXTCREATEPEN 的 cosmetic/非几何 Width 归一为 1（不校验为 1、不报错），legacy EMR_CREATEPEN 的 cosmetic 笔宽不再限定为 1（按有符号宽度下限 1 保存并随 DC 变换缩放），width/dash 作为设备单位且 Raster 超采样时随 pixelScale 放大；cosmetic 可接受 BS_PATTERN/DIB 等模式刷枚举，但 EXTCREATEPEN 渲染仍按笔色实色近似。PS_ALTERNATE=8 仅允许 cosmetic，Raster/SVG 未实现交替像素图案。仅登记并定向验证接受的取值范围，不表示枚举目录完成审计。"
     },
     {
       "id": "MS-EMF:enumeration:HatchStyle:HS_DITHEREDBKCLR",
@@ -12445,7 +12551,7 @@
         "TestPlayExtCreatePenStyleErrors",
         "TestExtCreatePenRenderPatternAndHatchStaySolid"
       ],
-      "notes": "登记 LogPenEx.BrushHatch 所用 MS-EMF §2.1.17 HatchStyle 取值 HS_DITHEREDBKCLR=11；HS_SOLIDCLR..HS_DITHEREDBKCLR 是源码新增常量，按 GDI/MS-EMF §2.1.17 交叉引用仍待审计。回放仅保存 hatch 并按笔型校验范围：几何 BS_HATCHED 接受 0..11，cosmetic BS_HATCHED 仅接受 HS_SOLIDTEXTCLR/HS_SOLIDBKCLR；其他 brush 不校验该重叠字段。当前 SVG/Raster 不绘制 hatch/dithering 图案，按笔色实色近似；并未审计全部 GDI 值或纹理语义。"
+      "notes": "登记 LogPenEx.BrushHatch 所用 MS-EMF §2.1.17 HatchStyle 取值 HS_DITHEREDBKCLR=11；HS_SOLIDCLR..HS_DITHEREDBKCLR 是源码新增常量，按 GDI/MS-EMF §2.1.17 交叉引用仍待审计。回放仅保存 hatch 并按笔型校验范围：几何 BS_HATCHED 接受 0..11，cosmetic BS_HATCHED 仅接受 HS_SOLIDTEXTCLR/HS_SOLIDBKCLR；其他 brush 不校验该重叠字段。当前 SVG 后端与 EXTCREATEPEN 的 hatch/pattern 笔不绘制 hatch/dithering 图案，仍按笔色实色近似；纯 Go Raster 的 BS_HATCHED 画刷（EMR_CREATEBRUSHINDIRECT）仅对 Hatch 0..5 实现了逐像素图案采样（见 HS_HORIZONTAL..HS_DIAGCROSS），6..11 仍按前景实色填充（hatch.go：BS_HATCHED && Hatch<=HS_DIAGCROSS 才走掩码，其余归入实色分支）。并未审计全部 GDI 值或纹理语义。"
     },
     {
       "id": "MS-EMF:enumeration:HatchStyle:HS_SOLIDCLR",
@@ -12476,7 +12582,7 @@
         "TestPlayExtCreatePenStyleErrors",
         "TestExtCreatePenRenderPatternAndHatchStaySolid"
       ],
-      "notes": "登记 LogPenEx.BrushHatch 所用 MS-EMF §2.1.17 HatchStyle 取值 HS_SOLIDCLR=6；HS_SOLIDCLR..HS_DITHEREDBKCLR 是源码新增常量，按 GDI/MS-EMF §2.1.17 交叉引用仍待审计。回放仅保存 hatch 并按笔型校验范围：几何 BS_HATCHED 接受 0..11，cosmetic BS_HATCHED 仅接受 HS_SOLIDTEXTCLR/HS_SOLIDBKCLR；其他 brush 不校验该重叠字段。当前 SVG/Raster 不绘制 hatch/dithering 图案，按笔色实色近似；并未审计全部 GDI 值或纹理语义。"
+      "notes": "登记 LogPenEx.BrushHatch 所用 MS-EMF §2.1.17 HatchStyle 取值 HS_SOLIDCLR=6；HS_SOLIDCLR..HS_DITHEREDBKCLR 是源码新增常量，按 GDI/MS-EMF §2.1.17 交叉引用仍待审计。回放仅保存 hatch 并按笔型校验范围：几何 BS_HATCHED 接受 0..11，cosmetic BS_HATCHED 仅接受 HS_SOLIDTEXTCLR/HS_SOLIDBKCLR；其他 brush 不校验该重叠字段。当前 SVG 后端与 EXTCREATEPEN 的 hatch/pattern 笔不绘制 hatch/dithering 图案，仍按笔色实色近似；纯 Go Raster 的 BS_HATCHED 画刷（EMR_CREATEBRUSHINDIRECT）仅对 Hatch 0..5 实现了逐像素图案采样（见 HS_HORIZONTAL..HS_DIAGCROSS），6..11 仍按前景实色填充（hatch.go：BS_HATCHED && Hatch<=HS_DIAGCROSS 才走掩码，其余归入实色分支）。并未审计全部 GDI 值或纹理语义。"
     },
     {
       "id": "MS-EMF:enumeration:HatchStyle:HS_DITHEREDCLR",
@@ -12507,7 +12613,7 @@
         "TestPlayExtCreatePenStyleErrors",
         "TestExtCreatePenRenderPatternAndHatchStaySolid"
       ],
-      "notes": "登记 LogPenEx.BrushHatch 所用 MS-EMF §2.1.17 HatchStyle 取值 HS_DITHEREDCLR=7；HS_SOLIDCLR..HS_DITHEREDBKCLR 是源码新增常量，按 GDI/MS-EMF §2.1.17 交叉引用仍待审计。回放仅保存 hatch 并按笔型校验范围：几何 BS_HATCHED 接受 0..11，cosmetic BS_HATCHED 仅接受 HS_SOLIDTEXTCLR/HS_SOLIDBKCLR；其他 brush 不校验该重叠字段。当前 SVG/Raster 不绘制 hatch/dithering 图案，按笔色实色近似；并未审计全部 GDI 值或纹理语义。"
+      "notes": "登记 LogPenEx.BrushHatch 所用 MS-EMF §2.1.17 HatchStyle 取值 HS_DITHEREDCLR=7；HS_SOLIDCLR..HS_DITHEREDBKCLR 是源码新增常量，按 GDI/MS-EMF §2.1.17 交叉引用仍待审计。回放仅保存 hatch 并按笔型校验范围：几何 BS_HATCHED 接受 0..11，cosmetic BS_HATCHED 仅接受 HS_SOLIDTEXTCLR/HS_SOLIDBKCLR；其他 brush 不校验该重叠字段。当前 SVG 后端与 EXTCREATEPEN 的 hatch/pattern 笔不绘制 hatch/dithering 图案，仍按笔色实色近似；纯 Go Raster 的 BS_HATCHED 画刷（EMR_CREATEBRUSHINDIRECT）仅对 Hatch 0..5 实现了逐像素图案采样（见 HS_HORIZONTAL..HS_DIAGCROSS），6..11 仍按前景实色填充（hatch.go：BS_HATCHED && Hatch<=HS_DIAGCROSS 才走掩码，其余归入实色分支）。并未审计全部 GDI 值或纹理语义。"
     },
     {
       "id": "MS-EMF:enumeration:HatchStyle:HS_SOLIDTEXTCLR",
@@ -12538,7 +12644,7 @@
         "TestPlayExtCreatePenStyleErrors",
         "TestExtCreatePenRenderPatternAndHatchStaySolid"
       ],
-      "notes": "登记 LogPenEx.BrushHatch 所用 MS-EMF §2.1.17 HatchStyle 取值 HS_SOLIDTEXTCLR=8；HS_SOLIDCLR..HS_DITHEREDBKCLR 是源码新增常量，按 GDI/MS-EMF §2.1.17 交叉引用仍待审计。回放仅保存 hatch 并按笔型校验范围：几何 BS_HATCHED 接受 0..11，cosmetic BS_HATCHED 仅接受 HS_SOLIDTEXTCLR/HS_SOLIDBKCLR；其他 brush 不校验该重叠字段。当前 SVG/Raster 不绘制 hatch/dithering 图案，按笔色实色近似；并未审计全部 GDI 值或纹理语义。"
+      "notes": "登记 LogPenEx.BrushHatch 所用 MS-EMF §2.1.17 HatchStyle 取值 HS_SOLIDTEXTCLR=8；HS_SOLIDCLR..HS_DITHEREDBKCLR 是源码新增常量，按 GDI/MS-EMF §2.1.17 交叉引用仍待审计。回放仅保存 hatch 并按笔型校验范围：几何 BS_HATCHED 接受 0..11，cosmetic BS_HATCHED 仅接受 HS_SOLIDTEXTCLR/HS_SOLIDBKCLR；其他 brush 不校验该重叠字段。当前 SVG 后端与 EXTCREATEPEN 的 hatch/pattern 笔不绘制 hatch/dithering 图案，仍按笔色实色近似；纯 Go Raster 的 BS_HATCHED 画刷（EMR_CREATEBRUSHINDIRECT）仅对 Hatch 0..5 实现了逐像素图案采样（见 HS_HORIZONTAL..HS_DIAGCROSS），6..11 仍按前景实色填充（hatch.go：BS_HATCHED && Hatch<=HS_DIAGCROSS 才走掩码，其余归入实色分支）。并未审计全部 GDI 值或纹理语义。"
     },
     {
       "id": "MS-EMF:enumeration:HatchStyle:HS_DITHEREDTEXTCLR",
@@ -12569,7 +12675,7 @@
         "TestPlayExtCreatePenStyleErrors",
         "TestExtCreatePenRenderPatternAndHatchStaySolid"
       ],
-      "notes": "登记 LogPenEx.BrushHatch 所用 MS-EMF §2.1.17 HatchStyle 取值 HS_DITHEREDTEXTCLR=9；HS_SOLIDCLR..HS_DITHEREDBKCLR 是源码新增常量，按 GDI/MS-EMF §2.1.17 交叉引用仍待审计。回放仅保存 hatch 并按笔型校验范围：几何 BS_HATCHED 接受 0..11，cosmetic BS_HATCHED 仅接受 HS_SOLIDTEXTCLR/HS_SOLIDBKCLR；其他 brush 不校验该重叠字段。当前 SVG/Raster 不绘制 hatch/dithering 图案，按笔色实色近似；并未审计全部 GDI 值或纹理语义。"
+      "notes": "登记 LogPenEx.BrushHatch 所用 MS-EMF §2.1.17 HatchStyle 取值 HS_DITHEREDTEXTCLR=9；HS_SOLIDCLR..HS_DITHEREDBKCLR 是源码新增常量，按 GDI/MS-EMF §2.1.17 交叉引用仍待审计。回放仅保存 hatch 并按笔型校验范围：几何 BS_HATCHED 接受 0..11，cosmetic BS_HATCHED 仅接受 HS_SOLIDTEXTCLR/HS_SOLIDBKCLR；其他 brush 不校验该重叠字段。当前 SVG 后端与 EXTCREATEPEN 的 hatch/pattern 笔不绘制 hatch/dithering 图案，仍按笔色实色近似；纯 Go Raster 的 BS_HATCHED 画刷（EMR_CREATEBRUSHINDIRECT）仅对 Hatch 0..5 实现了逐像素图案采样（见 HS_HORIZONTAL..HS_DIAGCROSS），6..11 仍按前景实色填充（hatch.go：BS_HATCHED && Hatch<=HS_DIAGCROSS 才走掩码，其余归入实色分支）。并未审计全部 GDI 值或纹理语义。"
     },
     {
       "id": "MS-EMF:enumeration:HatchStyle:HS_SOLIDBKCLR",
@@ -12600,7 +12706,7 @@
         "TestPlayExtCreatePenStyleErrors",
         "TestExtCreatePenRenderPatternAndHatchStaySolid"
       ],
-      "notes": "登记 LogPenEx.BrushHatch 所用 MS-EMF §2.1.17 HatchStyle 取值 HS_SOLIDBKCLR=10；HS_SOLIDCLR..HS_DITHEREDBKCLR 是源码新增常量，按 GDI/MS-EMF §2.1.17 交叉引用仍待审计。回放仅保存 hatch 并按笔型校验范围：几何 BS_HATCHED 接受 0..11，cosmetic BS_HATCHED 仅接受 HS_SOLIDTEXTCLR/HS_SOLIDBKCLR；其他 brush 不校验该重叠字段。当前 SVG/Raster 不绘制 hatch/dithering 图案，按笔色实色近似；并未审计全部 GDI 值或纹理语义。"
+      "notes": "登记 LogPenEx.BrushHatch 所用 MS-EMF §2.1.17 HatchStyle 取值 HS_SOLIDBKCLR=10；HS_SOLIDCLR..HS_DITHEREDBKCLR 是源码新增常量，按 GDI/MS-EMF §2.1.17 交叉引用仍待审计。回放仅保存 hatch 并按笔型校验范围：几何 BS_HATCHED 接受 0..11，cosmetic BS_HATCHED 仅接受 HS_SOLIDTEXTCLR/HS_SOLIDBKCLR；其他 brush 不校验该重叠字段。当前 SVG 后端与 EXTCREATEPEN 的 hatch/pattern 笔不绘制 hatch/dithering 图案，仍按笔色实色近似；纯 Go Raster 的 BS_HATCHED 画刷（EMR_CREATEBRUSHINDIRECT）仅对 Hatch 0..5 实现了逐像素图案采样（见 HS_HORIZONTAL..HS_DIAGCROSS），6..11 仍按前景实色填充（hatch.go：BS_HATCHED && Hatch<=HS_DIAGCROSS 才走掩码，其余归入实色分支）。并未审计全部 GDI 值或纹理语义。"
     },
     {
       "id": "MS-EMF:flag:PenStyleFields:PS_GEOMETRIC",
@@ -12637,6 +12743,210 @@
         "TestExtCreatePenRenderRasterThicknessAndExtremes"
       ],
       "notes": "补充 LogPenEx 所用 PenStyle 位 PS_GEOMETRIC=0x00010000，按现有 PenStyleFields 位域目录归类（GDI/MS-EMF 交叉引用待核对）。geometric 笔宽与 PS_USERSTYLE entries 按当前 DC 变换的设备长度绘制（仅取逻辑 x 轴方向 hypot）；SVG 映射 cap/join/miter、一次性应用 DPI，Raster 仅为实色宽线近似；旋转/剪切长度、内置 dash 与纹理等未完整实现。仅登记位值与定向验证的解析/部分绘制行为，不表示位域目录完成审计。"
+    },
+    {
+      "id": "MS-EMF:enumeration:HatchStyle:HS_HORIZONTAL",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "HatchStyle",
+      "value": 0,
+      "constant": "HS_HORIZONTAL",
+      "name": "HORIZONTAL",
+      "spec": {
+        "chapter": "GDI HatchStyle values (MS-EMF cross-reference pending)",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "hatch.go",
+        "raster.go",
+        "region_ops_raster.go",
+        "insideframe.go",
+        "records_play.go",
+        "dc.go"
+      ],
+      "testFiles": [
+        "hatch_test.go",
+        "region_ops_test.go"
+      ],
+      "testNames": [
+        "TestHatchMasksAndOrigins",
+        "TestRegionBrushesWire"
+      ],
+      "notes": "登记 GDI/MS-WMF §2.1.1.12 BrushStyle 与 MS-EMF §2.1.17 HatchStyle 的取值 HS_HORIZONTAL=0；BS_HATCHED 画刷（EMR_CREATEBRUSHINDIRECT/LogBrushEx）与 EXTCREATEPEN LogPenEx.BrushHatch 共用该枚举。纯 Go Raster 对 BS_HATCHED 且 Hatch 属于 0..5 的画刷在 hatch.go（hatchMask/sampleBrushAt）按 8×8 单元逐像素采样：掩码像素取前景 resolveColor(brush.Color)；非掩码像素在 BK_OPAQUE 取 DC 背景色 resolveColor(bkColor)，BK_TRANSPARENT 跳过；相位为设备坐标 (x,y) 减 brush origin（SETBRUSHORGEX）后对 8 取非负模，掩码规则 dy==6（每隔 8 个设备像素一条水平线）；再按 ROP2（paintBrushPixel：R2_COPYPEN 直写，其余 applyROP2）写入。消费点：矩形/多边形/路径扫描线（fillRect/fillRectPattern/fillSpanROP）、椭圆/圆角矩形/弧（含 INSIDEFRAME insideframe.go）、floodFill、区域记录显式画刷（region_ops_raster.go regionBrushSampleAt）、PatBlt/ROP3（hatch.go brushOpaqueAt 恒不透明采样）。6..11（HS_SOLIDCLR..HS_DITHEREDBKCLR）仍按前景实色近似；EXTCREATEPEN 的 hatch/pattern 笔仍按笔色实色描边（既有契约 TestExtCreatePenRenderPatternAndHatchStaySolid 未改）；SVG/矢量后端不绘制 hatch 图案。仅 Go 定向测试，未做 Windows GDI 差分或完整规范审计，三状态保持未审计。"
+    },
+    {
+      "id": "MS-EMF:enumeration:HatchStyle:HS_VERTICAL",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "HatchStyle",
+      "value": 1,
+      "constant": "HS_VERTICAL",
+      "name": "VERTICAL",
+      "spec": {
+        "chapter": "GDI HatchStyle values (MS-EMF cross-reference pending)",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "hatch.go",
+        "raster.go",
+        "region_ops_raster.go",
+        "insideframe.go",
+        "records_play.go",
+        "dc.go"
+      ],
+      "testFiles": [
+        "hatch_test.go",
+        "region_ops_test.go"
+      ],
+      "testNames": [
+        "TestHatchMasksAndOrigins",
+        "TestRegionBrushesWire"
+      ],
+      "notes": "登记 GDI/MS-WMF §2.1.1.12 BrushStyle 与 MS-EMF §2.1.17 HatchStyle 的取值 HS_VERTICAL=1；BS_HATCHED 画刷（EMR_CREATEBRUSHINDIRECT/LogBrushEx）与 EXTCREATEPEN LogPenEx.BrushHatch 共用该枚举。纯 Go Raster 对 BS_HATCHED 且 Hatch 属于 0..5 的画刷在 hatch.go（hatchMask/sampleBrushAt）按 8×8 单元逐像素采样：掩码像素取前景 resolveColor(brush.Color)；非掩码像素在 BK_OPAQUE 取 DC 背景色 resolveColor(bkColor)，BK_TRANSPARENT 跳过；相位为设备坐标 (x,y) 减 brush origin（SETBRUSHORGEX）后对 8 取非负模，掩码规则 dx==1（每隔 8 个设备像素一条竖直线）；再按 ROP2（paintBrushPixel：R2_COPYPEN 直写，其余 applyROP2）写入。消费点：矩形/多边形/路径扫描线（fillRect/fillRectPattern/fillSpanROP）、椭圆/圆角矩形/弧（含 INSIDEFRAME insideframe.go）、floodFill、区域记录显式画刷（region_ops_raster.go regionBrushSampleAt）、PatBlt/ROP3（hatch.go brushOpaqueAt 恒不透明采样）。6..11（HS_SOLIDCLR..HS_DITHEREDBKCLR）仍按前景实色近似；EXTCREATEPEN 的 hatch/pattern 笔仍按笔色实色描边（既有契约 TestExtCreatePenRenderPatternAndHatchStaySolid 未改）；SVG/矢量后端不绘制 hatch 图案。仅 Go 定向测试，未做 Windows GDI 差分或完整规范审计，三状态保持未审计。"
+    },
+    {
+      "id": "MS-EMF:enumeration:HatchStyle:HS_FDIAGONAL",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "HatchStyle",
+      "value": 2,
+      "constant": "HS_FDIAGONAL",
+      "name": "FDIAGONAL",
+      "spec": {
+        "chapter": "GDI HatchStyle values (MS-EMF cross-reference pending)",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "hatch.go",
+        "raster.go",
+        "region_ops_raster.go",
+        "insideframe.go",
+        "records_play.go",
+        "dc.go"
+      ],
+      "testFiles": [
+        "hatch_test.go",
+        "region_ops_test.go"
+      ],
+      "testNames": [
+        "TestHatchMasksAndOrigins",
+        "TestRegionBrushesWire"
+      ],
+      "notes": "登记 GDI/MS-WMF §2.1.1.12 BrushStyle 与 MS-EMF §2.1.17 HatchStyle 的取值 HS_FDIAGONAL=2；BS_HATCHED 画刷（EMR_CREATEBRUSHINDIRECT/LogBrushEx）与 EXTCREATEPEN LogPenEx.BrushHatch 共用该枚举。纯 Go Raster 对 BS_HATCHED 且 Hatch 属于 0..5 的画刷在 hatch.go（hatchMask/sampleBrushAt）按 8×8 单元逐像素采样：掩码像素取前景 resolveColor(brush.Color)；非掩码像素在 BK_OPAQUE 取 DC 背景色 resolveColor(bkColor)，BK_TRANSPARENT 跳过；相位为设备坐标 (x,y) 减 brush origin（SETBRUSHORGEX）后对 8 取非负模，掩码规则 dx==dy（自左上向右下的对角/反斜线）；再按 ROP2（paintBrushPixel：R2_COPYPEN 直写，其余 applyROP2）写入。消费点：矩形/多边形/路径扫描线（fillRect/fillRectPattern/fillSpanROP）、椭圆/圆角矩形/弧（含 INSIDEFRAME insideframe.go）、floodFill、区域记录显式画刷（region_ops_raster.go regionBrushSampleAt）、PatBlt/ROP3（hatch.go brushOpaqueAt 恒不透明采样）。6..11（HS_SOLIDCLR..HS_DITHEREDBKCLR）仍按前景实色近似；EXTCREATEPEN 的 hatch/pattern 笔仍按笔色实色描边（既有契约 TestExtCreatePenRenderPatternAndHatchStaySolid 未改）；SVG/矢量后端不绘制 hatch 图案。仅 Go 定向测试，未做 Windows GDI 差分或完整规范审计，三状态保持未审计。"
+    },
+    {
+      "id": "MS-EMF:enumeration:HatchStyle:HS_BDIAGONAL",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "HatchStyle",
+      "value": 3,
+      "constant": "HS_BDIAGONAL",
+      "name": "BDIAGONAL",
+      "spec": {
+        "chapter": "GDI HatchStyle values (MS-EMF cross-reference pending)",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "hatch.go",
+        "raster.go",
+        "region_ops_raster.go",
+        "insideframe.go",
+        "records_play.go",
+        "dc.go"
+      ],
+      "testFiles": [
+        "hatch_test.go",
+        "region_ops_test.go"
+      ],
+      "testNames": [
+        "TestHatchMasksAndOrigins",
+        "TestRegionBrushesWire"
+      ],
+      "notes": "登记 GDI/MS-WMF §2.1.1.12 BrushStyle 与 MS-EMF §2.1.17 HatchStyle 的取值 HS_BDIAGONAL=3；BS_HATCHED 画刷（EMR_CREATEBRUSHINDIRECT/LogBrushEx）与 EXTCREATEPEN LogPenEx.BrushHatch 共用该枚举。纯 Go Raster 对 BS_HATCHED 且 Hatch 属于 0..5 的画刷在 hatch.go（hatchMask/sampleBrushAt）按 8×8 单元逐像素采样：掩码像素取前景 resolveColor(brush.Color)；非掩码像素在 BK_OPAQUE 取 DC 背景色 resolveColor(bkColor)，BK_TRANSPARENT 跳过；相位为设备坐标 (x,y) 减 brush origin（SETBRUSHORGEX）后对 8 取非负模，掩码规则 (dx+dy)%8==7（自左下向右上的对角/正斜线）；再按 ROP2（paintBrushPixel：R2_COPYPEN 直写，其余 applyROP2）写入。消费点：矩形/多边形/路径扫描线（fillRect/fillRectPattern/fillSpanROP）、椭圆/圆角矩形/弧（含 INSIDEFRAME insideframe.go）、floodFill、区域记录显式画刷（region_ops_raster.go regionBrushSampleAt）、PatBlt/ROP3（hatch.go brushOpaqueAt 恒不透明采样）。6..11（HS_SOLIDCLR..HS_DITHEREDBKCLR）仍按前景实色近似；EXTCREATEPEN 的 hatch/pattern 笔仍按笔色实色描边（既有契约 TestExtCreatePenRenderPatternAndHatchStaySolid 未改）；SVG/矢量后端不绘制 hatch 图案。仅 Go 定向测试，未做 Windows GDI 差分或完整规范审计，三状态保持未审计。"
+    },
+    {
+      "id": "MS-EMF:enumeration:HatchStyle:HS_CROSS",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "HatchStyle",
+      "value": 4,
+      "constant": "HS_CROSS",
+      "name": "CROSS",
+      "spec": {
+        "chapter": "GDI HatchStyle values (MS-EMF cross-reference pending)",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "hatch.go",
+        "raster.go",
+        "region_ops_raster.go",
+        "insideframe.go",
+        "records_play.go",
+        "dc.go"
+      ],
+      "testFiles": [
+        "hatch_test.go",
+        "region_ops_test.go"
+      ],
+      "testNames": [
+        "TestHatchMasksAndOrigins",
+        "TestRegionBrushesWire"
+      ],
+      "notes": "登记 GDI/MS-WMF §2.1.1.12 BrushStyle 与 MS-EMF §2.1.17 HatchStyle 的取值 HS_CROSS=4；BS_HATCHED 画刷（EMR_CREATEBRUSHINDIRECT/LogBrushEx）与 EXTCREATEPEN LogPenEx.BrushHatch 共用该枚举。纯 Go Raster 对 BS_HATCHED 且 Hatch 属于 0..5 的画刷在 hatch.go（hatchMask/sampleBrushAt）按 8×8 单元逐像素采样：掩码像素取前景 resolveColor(brush.Color)；非掩码像素在 BK_OPAQUE 取 DC 背景色 resolveColor(bkColor)，BK_TRANSPARENT 跳过；相位为设备坐标 (x,y) 减 brush origin（SETBRUSHORGEX）后对 8 取非负模，掩码规则 dx==1 || dy==6（横竖交叉网格）；再按 ROP2（paintBrushPixel：R2_COPYPEN 直写，其余 applyROP2）写入。消费点：矩形/多边形/路径扫描线（fillRect/fillRectPattern/fillSpanROP）、椭圆/圆角矩形/弧（含 INSIDEFRAME insideframe.go）、floodFill、区域记录显式画刷（region_ops_raster.go regionBrushSampleAt）、PatBlt/ROP3（hatch.go brushOpaqueAt 恒不透明采样）。6..11（HS_SOLIDCLR..HS_DITHEREDBKCLR）仍按前景实色近似；EXTCREATEPEN 的 hatch/pattern 笔仍按笔色实色描边（既有契约 TestExtCreatePenRenderPatternAndHatchStaySolid 未改）；SVG/矢量后端不绘制 hatch 图案。仅 Go 定向测试，未做 Windows GDI 差分或完整规范审计，三状态保持未审计。"
+    },
+    {
+      "id": "MS-EMF:enumeration:HatchStyle:HS_DIAGCROSS",
+      "protocol": "MS-EMF",
+      "kind": "enumeration",
+      "domain": "HatchStyle",
+      "value": 5,
+      "constant": "HS_DIAGCROSS",
+      "name": "DIAGCROSS",
+      "spec": {
+        "chapter": "GDI HatchStyle values (MS-EMF cross-reference pending)",
+        "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
+      },
+      "structureStatus": "未审计",
+      "semanticStatus": "未审计",
+      "testStatus": "未审计",
+      "implementationFiles": [
+        "records.go",
+        "hatch.go",
+        "raster.go",
+        "region_ops_raster.go",
+        "insideframe.go",
+        "records_play.go",
+        "dc.go"
+      ],
+      "testFiles": [
+        "hatch_test.go",
+        "region_ops_test.go"
+      ],
+      "testNames": [
+        "TestHatchMasksAndOrigins",
+        "TestRegionBrushesWire"
+      ],
+      "notes": "登记 GDI/MS-WMF §2.1.1.12 BrushStyle 与 MS-EMF §2.1.17 HatchStyle 的取值 HS_DIAGCROSS=5；BS_HATCHED 画刷（EMR_CREATEBRUSHINDIRECT/LogBrushEx）与 EXTCREATEPEN LogPenEx.BrushHatch 共用该枚举。纯 Go Raster 对 BS_HATCHED 且 Hatch 属于 0..5 的画刷在 hatch.go（hatchMask/sampleBrushAt）按 8×8 单元逐像素采样：掩码像素取前景 resolveColor(brush.Color)；非掩码像素在 BK_OPAQUE 取 DC 背景色 resolveColor(bkColor)，BK_TRANSPARENT 跳过；相位为设备坐标 (x,y) 减 brush origin（SETBRUSHORGEX）后对 8 取非负模，掩码规则 dx==dy || (dx+dy)%8==7（两条对角交叉网格）；再按 ROP2（paintBrushPixel：R2_COPYPEN 直写，其余 applyROP2）写入。消费点：矩形/多边形/路径扫描线（fillRect/fillRectPattern/fillSpanROP）、椭圆/圆角矩形/弧（含 INSIDEFRAME insideframe.go）、floodFill、区域记录显式画刷（region_ops_raster.go regionBrushSampleAt）、PatBlt/ROP3（hatch.go brushOpaqueAt 恒不透明采样）。6..11（HS_SOLIDCLR..HS_DITHEREDBKCLR）仍按前景实色近似；EXTCREATEPEN 的 hatch/pattern 笔仍按笔色实色描边（既有契约 TestExtCreatePenRenderPatternAndHatchStaySolid 未改）；SVG/矢量后端不绘制 hatch 图案。仅 Go 定向测试，未做 Windows GDI 差分或完整规范审计，三状态保持未审计。"
     }
   ]
 }

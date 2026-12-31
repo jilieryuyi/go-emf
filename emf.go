@@ -381,7 +381,10 @@ func dibRecordVariableDataError(typ uint32, rec []byte) string {
 func recordDataRange(rec []byte, offAt, sizeAt int, dataStart uint64, name string) (uint64, uint64, string) {
 	off := uint64(binary.LittleEndian.Uint32(rec[offAt : offAt+4]))
 	size := uint64(binary.LittleEndian.Uint32(rec[sizeAt : sizeAt+4]))
-	if (off == 0) != (size == 0) {
+	// 空缺的可选 DIB 块有两种常见写法：offset 与 size 全 0；或 size 为 0 且
+	// offset 指向记录末尾（空区间）。两者都表示"未提供该块"；其余一零一非零
+	// 的组合仍视为不成对。
+	if (off == 0) != (size == 0) && !(size == 0 && off == uint64(len(rec))) {
 		return 0, 0, name + " offset and size must both be zero or nonzero"
 	}
 	if size == 0 {

@@ -187,8 +187,15 @@ const (
 	PS_GEOMETRIC     = 0x00010000
 )
 
-// HatchStyle values used by LogPenEx (MS-EMF §2.1.17); 0..5 also occur in MS-WMF.
+// HatchStyle values (MS-WMF §2.1.1.12 BrushStyle hatch patterns 0..5 and
+// MS-EMF §2.1.17 extended pen styles 6..11).
 const (
+	HS_HORIZONTAL      = 0x0000
+	HS_VERTICAL        = 0x0001
+	HS_FDIAGONAL       = 0x0002
+	HS_BDIAGONAL       = 0x0003
+	HS_CROSS           = 0x0004
+	HS_DIAGCROSS       = 0x0005
 	HS_SOLIDCLR        = 0x0006
 	HS_DITHEREDCLR     = 0x0007
 	HS_SOLIDTEXTCLR    = 0x0008

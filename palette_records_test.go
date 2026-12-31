@@ -13,7 +13,7 @@ import (
 func paletteCreateRec(ih uint32, entries ...color.RGBA) []byte {
 	body := bCat(bU32(ih), bU16(logPaletteVersion), bU16(uint16(len(entries))))
 	for _, c := range entries {
-		body = append(body, 0x7F, c.B, c.G, c.R) // Reserved MUST be ignored.
+		body = append(body, c.R, c.G, c.B, 0x7F) // Flags/Reserved MUST be ignored.
 	}
 	return rawRec(EMR_CREATEPALETTE, body)
 }
@@ -21,7 +21,7 @@ func paletteCreateRec(ih uint32, entries ...color.RGBA) []byte {
 func paletteSetRec(ih, start, count uint32, entries ...color.RGBA) []byte {
 	body := bCat(bU32(ih), bU32(start), bU32(count))
 	for _, c := range entries {
-		body = append(body, 0xC3, c.B, c.G, c.R)
+		body = append(body, c.R, c.G, c.B, 0xC3)
 	}
 	return rawRec(EMR_SETPALETTEENTRIES, body)
 }
@@ -198,16 +198,21 @@ func TestStockDefaultPaletteLocalSubstitute(t *testing.T) {
 	if len(got.entries) != 256 {
 		t.Fatalf("default palette substitute len=%d", len(got.entries))
 	}
-	i := 0
-	for r := 0; r < 8; r++ {
-		for g := 0; g < 8; g++ {
-			for b := 0; b < 4; b++ {
-				want := color.RGBA{R: uint8(r * 255 / 7), G: uint8(g * 255 / 7), B: uint8(b * 255 / 3), A: 255}
-				if got.entries[i] != want {
-					t.Fatalf("default palette entry %d = %v, want %v", i, got.entries[i], want)
-				}
-				i++
-			}
+	// 前 20 项为 Windows 默认静态系统调色板（与参考渲染器实测一致）。
+	static := []color.RGBA{
+		{0, 0, 0, 255}, {128, 0, 0, 255}, {0, 128, 0, 255}, {128, 128, 0, 255},
+		{0, 0, 128, 255}, {128, 0, 128, 255}, {0, 128, 128, 255}, {192, 192, 192, 255},
+		{192, 220, 192, 255}, {166, 202, 240, 255}, {255, 251, 240, 255}, {160, 160, 164, 255},
+		{128, 128, 128, 255}, {255, 0, 0, 255}, {0, 255, 0, 255}, {255, 255, 0, 255},
+		{0, 0, 255, 255}, {255, 0, 255, 255}, {0, 255, 255, 255}, {255, 255, 255, 255},
+	}
+	for i := 0; i < 256; i++ {
+		want := color.RGBA{A: 255}
+		if i < len(static) {
+			want = static[i]
+		}
+		if got.entries[i] != want {
+			t.Fatalf("default palette entry %d = %v, want %v", i, got.entries[i], want)
 		}
 	}
 	// 每次选择分配独立对象，不复用可被后续修改的单例。

@@ -113,9 +113,9 @@ func (e *EMF) playStateRecord(typ uint32, rec []byte) error {
 
 	case EMR_SETBKCOLOR, EMR_SETTEXTCOLOR:
 		c := readColorRef(rec, 8)
-		if c.Reserved != 0 {
-			// [MS-WMF] §2.2.2.8 ColorRef: Reserved MUST be 0x00.
-			return fail(ErrInvalidEMF, fmt.Sprintf("invalid ColorRef Reserved 0x%02X (must be 0)", c.Reserved))
+		if !validColorRefReserved(c.Reserved) {
+			// 0x00 直色、0x01 PALETTEINDEX、0x02 PALETTERGB、0x10 直色画刷兼容。
+			return fail(ErrInvalidEMF, fmt.Sprintf("invalid ColorRef Reserved 0x%02X", c.Reserved))
 		}
 		if typ == EMR_SETBKCOLOR {
 			e.dc.bkColor = c
