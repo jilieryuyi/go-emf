@@ -1491,7 +1491,8 @@
         "core_test.go",
         "object_table_records_test.go",
         "object_table_wire_test.go",
-        "hatch_test.go"
+        "hatch_test.go",
+        "floodfill_brush_test.go"
       ],
       "testNames": [
         "TestRecordNames",
@@ -1503,9 +1504,10 @@
         "TestObjectTableRenderEvidence",
         "TestHatchMasksAndOrigins",
         "TestHatchTransparentAndOtherStyles",
-        "TestRasterHatchRectangleOpaqueTransparentAndROP"
+        "TestRasterHatchRectangleOpaqueTransparentAndROP",
+        "TestExtFloodFillPlaybackHatchBrushUsesBackgroundColorAndOrigin"
       ],
-      "notes": "按 §2.3.7.1 解码 Type/Size/ihBrush/LogBrushEx 的 24 字节固定记录；严格定位 ErrInvalidEMF/ErrTruncated 原子拒绝声明 Size 非对齐/过小/多余、实有截断，兼容 handler 定位诊断并跳过且不改对象表。允许 BrushStyle 仅 BS_SOLID/BS_HATCHED/BS_NULL（BS_HOLLOW 为本地别名值），实色/hatch 的 ColorRef.Reserved 经 validColorRefReserved 接受 0x00/0x01/0x02/0x10（0x01 为 PALETTEINDEX，由 DC resolveColor 按当前调色板或内置缺省系统调色板解析，越界索引回退不透明纯黑），hatch 仅 BS_HATCHED 时校验范围 0..11（至 HS_DITHEREDBKCLR，超出拒绝）；BS_NULL 保留线格式字段但按本地规则忽略其颜色/hatch 语义。不消耗 BS_PATTERN、DIB pattern 等未支持创建形式。MaxObjects 容量在字段校验后执行，严格 ErrResourceLimit、兼容静默拒绝；合法创建不隐式选中，同 handle 替换和未重新 SELECT 仍保留旧选中身份是本地对象模型政策。完整 wire 的矩形 RenderBackend 回调验证实色 RGB、SELECT 生效、删除选中回白、BS_NULL 抑制填充，纯 Go Raster 对 BS_HATCHED 且 Hatch 0..5 的画刷经 hatch.go 逐像素采样（前景 resolveColor(brush.Color)，BK_OPAQUE 用 DC bkColor，BK_TRANSPARENT 跳过，相位减 brush origin 模 8，按 ROP2 写入；见 hatch_test.go），Hatch 6..11 仍按前景实色近似；SVG/矢量后端仅按实色近似。边界：hatch 6..11、DIB/mono 图案画刷（由其他记录创建）、纹理、SHOULD 级忽略语义、广域消费者和 GDI 等价未审计。仅结构完成，语义/测试未审计。"
+      "notes": "按 §2.3.7.1 解码 Type/Size/ihBrush/LogBrushEx 的 24 字节固定记录；严格定位 ErrInvalidEMF/ErrTruncated 原子拒绝声明 Size 非对齐/过小/多余、实有截断，兼容 handler 定位诊断并跳过且不改对象表。允许 BrushStyle 仅 BS_SOLID/BS_HATCHED/BS_NULL（BS_HOLLOW 为本地别名值），实色/hatch 的 ColorRef.Reserved 经 validColorRefReserved 接受 0x00/0x01/0x02/0x10（0x01 为 PALETTEINDEX，由 DC resolveColor 按当前调色板或内置缺省系统调色板解析，越界索引回退不透明纯黑），hatch 仅 BS_HATCHED 时校验范围 0..11（至 HS_DITHEREDBKCLR，超出拒绝）；BS_NULL 保留线格式字段但按本地规则忽略其颜色/hatch 语义。不消耗 BS_PATTERN、DIB pattern 等未支持创建形式。MaxObjects 容量在字段校验后执行，严格 ErrResourceLimit、兼容静默拒绝；合法创建不隐式选中，同 handle 替换和未重新 SELECT 仍保留旧选中身份是本地对象模型政策。完整 wire 的矩形 RenderBackend 回调验证实色 RGB、SELECT 生效、删除选中回白、BS_NULL 抑制填充，纯 Go Raster 对 BS_HATCHED 且 Hatch 0..5 的画刷经 hatch.go 逐像素采样（前景 resolveColor(brush.Color)，BK_OPAQUE 用 DC bkColor，BK_TRANSPARENT 跳过，相位减 brush origin 模 8，按 ROP2 写入；见 hatch_test.go），Hatch 6..11 仍按前景实色近似；SVG/矢量后端仅按实色近似。floodfill_brush_test.go 的 TestExtFloodFillPlaybackHatchBrushUsesBackgroundColorAndOrigin 以完整 wire 回放（CREATEBRUSHINDIRECT hatch→SETBKCOLOR→SETBRUSHORGEX→SELECT→EXTFLOODFILL）锁定 hatch 画刷在洪泛涂布时按 DC 前景/背景色与 brush origin 逐像素着色。边界：hatch 6..11、DIB/mono 图案画刷（由其他记录创建）、纹理、SHOULD 级忽略语义、广域消费者和 GDI 等价未审计。仅结构完成，语义/测试未审计。"
     },
     {
       "id": "MS-EMF:record:40",
@@ -2009,12 +2011,16 @@
       ],
       "testFiles": [
         "floodfill_test.go",
+        "floodfill_brush_test.go",
         "emf_state_test.go",
         "records_play2_test.go"
       ],
       "testNames": [
         "TestExtFloodFillRasterPlayback",
         "TestExtFloodFillRasterPlaybackSurfaceUsesImageColor",
+        "TestExtFloodFillPlaybackResolvesBrushAndAreaPaletteIndex",
+        "TestExtFloodFillPlaybackHatchBrushUsesBackgroundColorAndOrigin",
+        "TestExtFloodFillPlaybackMonoBrushUsesBackgroundAndTextColors",
         "TestFloodFillPatternTilingAndAlpha",
         "TestFloodFillNullBrushDoesNotPaint",
         "TestFloodFillROPAndSnapshotSinglePass",
@@ -2029,7 +2035,7 @@
         "TestExtFloodFillCompatValidation",
         "TestPlayRecordDrawingDispatch"
       ],
-      "notes": "已落地但未完成全面审计：已实现 MS-EMF §2.3.5.6 EMR_EXTFLOODFILL 校验与 Raster 近似绘制。记录字段布局为类型 0x35、Size、逻辑坐标 Start(PointL)、区域色 Color(ColorRef)、FloodFillMode(FloodFill)，合计最小 24 字节；实现按小于 24 字节返回 ErrTruncated/诊断，模式仅接受 FLOODFILLBORDER=0/FLOODFILLSURFACE=1，其余返回 ErrInvalidEMF/诊断且不绘制。模式与长度校验先于设备能力检查：无 raster floodFill 能力的后端（recDevice、SVG RenderBackend 等）不调用 drawPixel、无绘制输出，合法记录交由 UnsupportedPolicy 产生忽略/诊断/ErrUnsupported。Raster 行为：无图像/无效画刷不绘制，模式非法或无区域/隐藏起点不绘制；起点经 DC 映射与变换后取整并检查图像边界及 clip，区域色只用于判定区域，涂布使用当前 brush（实心/位图案平铺/透明通道）、ROP2 与 clip。四邻接边界/表面模式、透明与半透明匹配、隐藏像素发现/裁剪写入、单次 ROP、重复调用、坐标守卫及大稀疏画布均有定向测试，随机 800 组小网格与独立队列 BFS oracle 一致。回放校验记录至少含 24 字节字段布局且 FloodFillMode 仅 0/1；实现接受带额外尾随负载的记录（floodfill_test.go 的 extra payload bytes 用例在严格/兼容模式均成功），完整尾随/填充规则尚待规范复核。Raster 后端仅为四邻接、整数设备像素的近似实现（填充前快照发现区域、span 栈迭代、无递归），使用当前 brush/pattern（含 alpha）/ROP2/clip 并保持 DC 状态不变；非 Raster 后端不绘制，合法记录按 UnsupportedPolicy 可观测为忽略/诊断/错误。这些仅是 Go Raster 近似及自测，不是 Windows GDI 精确 oracle，不实现抗锯齿/浮点覆盖或默认非 Raster 后端的洪泛。MS-EMF §2.3.5.6 未在该页明确规定固定 Size MUST，完整尾随/填充规则、规范语义和记录级测试证据尚未逐项收口；结构/语义/测试状态均保守保持未审计。"
+      "notes": "已落地但未完成全面审计：已实现 MS-EMF §2.3.5.6 EMR_EXTFLOODFILL 校验与 Raster 近似绘制。记录字段布局为类型 0x35、Size、逻辑坐标 Start(PointL)、区域色 Color(ColorRef)、FloodFillMode(FloodFill)，合计最小 24 字节；实现按小于 24 字节返回 ErrTruncated/诊断，模式仅接受 FLOODFILLBORDER=0/FLOODFILLSURFACE=1，其余返回 ErrInvalidEMF/诊断且不绘制。模式与长度校验先于设备能力检查：无 raster floodFill 能力的后端（recDevice、SVG RenderBackend 等）不调用 drawPixel、无绘制输出，合法记录交由 UnsupportedPolicy 产生忽略/诊断/ErrUnsupported。Raster 行为：无图像/无效画刷不绘制，模式非法或无区域/隐藏起点不绘制；起点经 DC 映射与变换后取整并检查图像边界及 clip，区域色只用于判定区域，涂布使用当前 brush（实心/位图案平铺/透明通道）、ROP2 与 clip。四邻接边界/表面模式、透明与半透明匹配、隐藏像素发现/裁剪写入、单次 ROP、重复调用、坐标守卫及大稀疏画布均有定向测试，随机 800 组小网格与独立队列 BFS oracle 一致。回放校验记录至少含 24 字节字段布局且 FloodFillMode 仅 0/1；实现接受带额外尾随负载的记录（floodfill_test.go 的 extra payload bytes 用例在严格/兼容模式均成功），完整尾随/填充规则尚待规范复核。Raster 后端仅为四邻接、整数设备像素的近似实现（填充前快照发现区域、span 栈迭代、无递归），使用当前 brush/pattern（含 alpha）/ROP2/clip 并保持 DC 状态不变；非 Raster 后端不绘制，合法记录按 UnsupportedPolicy 可观测为忽略/诊断/错误。这些仅是 Go Raster 近似及自测，不是 Windows GDI 精确 oracle，不实现抗锯齿/浮点覆盖或默认非 Raster 后端的洪泛。MS-EMF §2.3.5.6 未在该页明确规定固定 Size MUST，完整尾随/填充规则、规范语义和记录级测试证据尚未逐项收口；结构/语义/测试状态均保守保持未审计。s13 后复核补充（仅测试，无生产代码改动）：floodfill_brush_test.go 以完整 Parse/Play 回放锁定 s9 起的取色语义——区域色与实色画刷的 ColorRef.Reserved=0x01 经 resolveColor 按调色板解析（TestExtFloodFillPlaybackResolvesBrushAndAreaPaletteIndex）；hatch 画刷按 DC 前景/背景色与 brush origin 着色（TestExtFloodFillPlaybackHatchBrushUsesBackgroundColorAndOrigin）；mono 画刷 set 位取 bkColor、clear 位在 BK_OPAQUE 取 textColor、BK_TRANSPARENT 跳过（TestExtFloodFillPlaybackMonoBrushUsesBackgroundAndTextColors）。这些只锁定本地 Raster 行为，三状态保持未审计。"
     },
     {
       "id": "MS-EMF:record:54",
@@ -3575,6 +3581,7 @@
         "hatch_test.go",
         "rop3_test.go",
         "floodfill_test.go",
+        "floodfill_brush_test.go",
         "region_ops_test.go"
       ],
       "testNames": [
@@ -3583,13 +3590,14 @@
         "TestDecodeMonoPatternRejects",
         "TestPlayCreateMonoBrushRecord",
         "TestRasterMonoBrushRectangleAndPolygon",
+        "TestExtFloodFillPlaybackMonoBrushUsesBackgroundAndTextColors",
         "TestRasterHatchPolygonPathEllipseAndFloodFill",
         "TestHatchTransparentAndOtherStyles",
         "TestRop3PatBltMonoBrush",
         "TestRop3PatBltHatchBrushes",
         "TestRegionExplicitBrushesHatchMonoAndOrigin"
       ],
-      "notes": "本地实现登记（非完整规范审计）：playCreateMonoBrush（records_play.go:650）从 wire 读 ih@8 与 offBmi@16/cbBmi@20/offBits@24/cbBits@28，范围不合法或缺失时不解码（不产生致命记录错误）。hatch.go decodeMonoPattern（63）要求 BITMAPINFOHEADER 头至少 40 字节，仅接受 planes==1、bitCount==1、compression==BI_RGB；biHeight<0 为 top-down，位图位 MSB-first，行跨度 4 字节对齐，受 Limits.MaxImagePixels/MaxImageBytes 约束并拷贝位数据使图案不引用记录缓冲。结果保存在 brushObj.mono *monoPattern（types.go），对象的 LogBrush.Style 设为 BS_PATTERN，但采样时 mono!=nil 独立于 Style 优先。hatch.go sampleBrushAt（117）按设备坐标减 brush origin 对宽高取非负模（top-down 直接把行号作为位图行，自下而上则行号翻转），mono.at 为 1 的位取 DC 背景色 resolveColor(bkColor)，为 0 的位在 BK_OPAQUE 取 DC 文字色 resolveColor(textColor)、BK_TRANSPARENT 时跳过（无墨）；输出再按 ROP2 写入。覆盖矩形/多边形/路径扫描线、椭圆/圆角矩形/弧（含 INSIDEFRAME）、floodFill、区域显式画刷、PatBlt/ROP3（brushOpaqueAt 强制不透明）。仅纯 Go Raster 真正逐像素平铺；SVG/矢量后端（RenderBackend）不绘制 mono 图案，只按画刷实色近似。仅 Go 定向测试，未做 Windows GDI 差分、图案对齐/缩放与完整规范审计，三状态保持未审计。"
+      "notes": "本地实现登记（非完整规范审计）：playCreateMonoBrush（records_play.go:650）从 wire 读 ih@8 与 offBmi@16/cbBmi@20/offBits@24/cbBits@28，范围不合法或缺失时不解码（不产生致命记录错误）。hatch.go decodeMonoPattern（63）要求 BITMAPINFOHEADER 头至少 40 字节，仅接受 planes==1、bitCount==1、compression==BI_RGB；biHeight<0 为 top-down，位图位 MSB-first，行跨度 4 字节对齐，受 Limits.MaxImagePixels/MaxImageBytes 约束并拷贝位数据使图案不引用记录缓冲。结果保存在 brushObj.mono *monoPattern（types.go），对象的 LogBrush.Style 设为 BS_PATTERN，但采样时 mono!=nil 独立于 Style 优先。hatch.go sampleBrushAt（117）按设备坐标减 brush origin 对宽高取非负模（top-down 直接把行号作为位图行，自下而上则行号翻转），mono.at 为 1 的位取 DC 背景色 resolveColor(bkColor)，为 0 的位在 BK_OPAQUE 取 DC 文字色 resolveColor(textColor)、BK_TRANSPARENT 时跳过（无墨）；输出再按 ROP2 写入。覆盖矩形/多边形/路径扫描线、椭圆/圆角矩形/弧（含 INSIDEFRAME）、floodFill、区域显式画刷、PatBlt/ROP3（brushOpaqueAt 强制不透明）。仅纯 Go Raster 真正逐像素平铺；SVG/矢量后端（RenderBackend）不绘制 mono 图案，只按画刷实色近似。仅 Go 定向测试，未做 Windows GDI 差分、图案对齐/缩放与完整规范审计，三状态保持未审计。floodfill_brush_test.go 的 TestExtFloodFillPlaybackMonoBrushUsesBackgroundAndTextColors 以完整 wire 回放（CREATEMONOBRUSH→SETBKCOLOR/SETTEXTCOLOR/SETBRUSHORGEX→SELECT→EXTFLOODFILL）锁定 set 位→bkColor、clear 位→textColor（BK_TRANSPARENT 时跳过）与 brush origin 平铺。"
     },
     {
       "id": "MS-EMF:record:94",

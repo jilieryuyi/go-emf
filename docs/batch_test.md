@@ -42,6 +42,11 @@ img := dev.Image()                     // *image.Alpha → 实际为 *image.RGBA
 
 - 参考图是 3x/4.5x 渲染后缩小的结果，LANCZOS 重采样必然在边缘、细线和文字上引入抗锯齿差异；因此 gt16/gt48/meanAbs 应作为**相对差异与异常信号**，不是规范符合性判定。几何/填充面积、前景 IoU、空白与否、诊断与错误信息是更稳健的信号。
 - 库没有按参考 DPI 或缩放倍率输出的接口，1x 直出是最接近的可用路径。
+- 参考图的超采样并不覆盖所有图元（s13 后复核 `emfrec-floodfill`、`pattern-fill-rect-mono`、`pattern-fill-roundrect-mono` 时实测）：
+  - **线宽**：参考中 width=0/1 的 cosmetic 笔描边只有 1 个 raw 像素宽（约 1/3 逻辑像素）且带抗锯齿，按逻辑像素中心抽样时细边框时有时无；库把这类笔描边画成 2 逻辑像素厚（见 §11.3）。
+  - **单色图案（mono brush）**：参考的 1bpp 图案按 raw 设备分辨率绘制（8 raw px 周期≈2.67 逻辑 px、白点宽 2 raw px），再经 LANCZOS/BOX 降采样 3 倍后点阵被平均成灰阶斑驳；库按逻辑像素以 8 逻辑 px 周期平铺。两者在 `compare2.py` 的“把参考缩到输出尺寸”口径下无法逐像素对齐，参考前景面积会因灰阶被平均而偏大。
+  - **参考自身瑕疵**：`pattern-fill-*-mono` 参考顶部条纹在 raw x=108..117 处有 1 raw px 的接缝相位异常，属第三方渲染器输出特性，不是库的差异。
+  - 因此对含细笔描边或 mono/hatch 图案的样本，`compare2.py` 的 IoU/gt48 只能作粗信号；复核时改用“参考按 3x 整数块中心抽样到逻辑像素”口径（每 3x3 块取中心 raw 像素，对应库 1x 直出）并直接核对颜色直方图与记录语义。
 
 ### 2.4 复现方式与证据位置
 
@@ -615,6 +620,8 @@ s11 指标取 `compare2_s11.csv`（历史记录值，原始文件已不在磁盘
 
 这些回落集中在 s9 首次出现（s5~s8 对应值稳定），s10 未使其恢复；属于本轮修复引入/暴露的回归，必须在后续优先排查（见 §11.2）。其中 `emfrec-floodfill` 的参考 PNG 是第三方渲染器输出而非 Windows GDI 实拍（§2.3），判断其“正确外观”需先核对参考与 GDI 行为，但同一参考下 s8→s9 的自身指标恶化是客观事实。
 
+**s13 后复核结论（详见 §11.2）**：上表 5 个回落样本中，`emfrec-floodfill`、`pattern-fill-rect-mono`、`pattern-fill-roundrect-mono` 已定性为**假回归**——s8 的错误/退化输出（未解析调色板与图案、把整张画布涂满或整片涂黑）在 `compare2.py` 口径下碰巧得分更高，s9 起的实现方向正确，无需回滚；改用 3x 中心抽样口径后 s13 明显优于 s8（见 §11.2 数据）。`emfrec-path-flatten`、`emfrec-path-widen` 的 s8→s13 IoU 差距仍待单独核对。`wmf-embedded-emf.recovered` 非 MS-EMF 范围，`emfrec-palette-dib` 为轻微 mixed，均不属回归。
+
 **s12~s13 路径录制 / `SELECTCLIPPATH` / `WIDENPATH` 专项（保留 CSV 实测，s11/s12/s12b/s13）**
 
 | 样例 | s11（记录值） | s12 首版 | s12b | s13 | s13 其他实测 |
@@ -661,7 +668,7 @@ s11 指标取 `compare2_s11.csv`（历史记录值，原始文件已不在磁盘
 | render-blank | 44 | 58 | 58 | compat 24→38（原 114 个 play-error 中更多负视口样本现可出图并暴露为全白），其余 grad 12/gpx 6/codec 2；s13 名单与 s11 相同 |
 | `Diagnostics()` 条数/文件 | 1261 / 172 | 1266 / 177 | 1262 / 173 | s13 减少 4 条 `SELECTCLIPPATH` 未实现诊断；剩余 7 类全部为功能未实现的提示性诊断，无致命错误 |
 
-结论：s2~s11 消除了**全部解析/回放错误**与阻断性卡死，使 855 个文件均可跑完并产出图像，并对宽笔、INSIDEFRAME（5 类几何）、区域记录、hatch/mono/FloodFill、ROP3/PatBlt/Stretch/SETDIB 扫描线做了实质性实现或修正，部分样本指标大幅改善。s12~s13 在此基础上实现了 `BEGINPATH…ENDPATH` 录制期语义、`SELECTCLIPPATH` 真路径裁剪与 `WIDENPATH` 环绕填充：`sample-clip-gdi` 由 major-diff（meanAbs 22.87、gt48 10000）提升为 near（meanAbs 0.3214、gt48 2、IoU 0.9901），`emfrec-path-flatten`、`emfrec-path-widen` 的 meanAbs/IoU/gt48 显著改善，4 个路径样本的诊断清零；同时修正了 s12 首版引入的回退（s12b）与后续的展平/加宽精度问题（s13），最终 `emfrec-path-widen-outline`、`raster-paths` 回到 s11 记录值且无任何文件指标劣于 s11。但相对参考图，s13 仍仅 1 个 identical、1 个 near、28 个 minor-diff、766 个 major-diff、58 个 render-blank（另有 1 个 both-blank），剩余差异的主体是 EMF+ 渐变色/对象未实现、EMF+ 效果与相对坐标/裁剪、负视口镜像、字体近似等基线已定位但尚未修的架构性缺口，以及 s9 引入的若干指标回落（`emfrec-floodfill`、`pattern-fill-*-mono` 未恢复；`emfrec-path-flatten`/`emfrec-path-widen` 虽已明显改善，IoU 仍略低于 s8）。不能宣称已达到与参考渲染器像素一致。
+结论：s2~s11 消除了**全部解析/回放错误**与阻断性卡死，使 855 个文件均可跑完并产出图像，并对宽笔、INSIDEFRAME（5 类几何）、区域记录、hatch/mono/FloodFill、ROP3/PatBlt/Stretch/SETDIB 扫描线做了实质性实现或修正，部分样本指标大幅改善。s12~s13 在此基础上实现了 `BEGINPATH…ENDPATH` 录制期语义、`SELECTCLIPPATH` 真路径裁剪与 `WIDENPATH` 环绕填充：`sample-clip-gdi` 由 major-diff（meanAbs 22.87、gt48 10000）提升为 near（meanAbs 0.3214、gt48 2、IoU 0.9901），`emfrec-path-flatten`、`emfrec-path-widen` 的 meanAbs/IoU/gt48 显著改善，4 个路径样本的诊断清零；同时修正了 s12 首版引入的回退（s12b）与后续的展平/加宽精度问题（s13），最终 `emfrec-path-widen-outline`、`raster-paths` 回到 s11 记录值且无任何文件指标劣于 s11。但相对参考图，s13 仍仅 1 个 identical、1 个 near、28 个 minor-diff、766 个 major-diff、58 个 render-blank（另有 1 个 both-blank），剩余差异的主体是 EMF+ 渐变色/对象未实现、EMF+ 效果与相对坐标/裁剪、负视口镜像、字体近似等基线已定位但尚未修的架构性缺口，以及 s9 引入的若干指标回落（经 s13 后复核，`emfrec-floodfill`、`pattern-fill-*-mono` 为 s8 退化输出得分更高的假回归，s9 起正确；`emfrec-path-flatten`/`emfrec-path-widen` 虽已明显改善，IoU 仍略低于 s8，待单独核对，见 §11.2）。不能宣称已达到与参考渲染器像素一致。
 
 ### 10.7 单元测试、静态检查与台账校验（s13 收尾复核）
 
@@ -672,6 +679,12 @@ s11 指标取 `compare2_s11.csv`（历史记录值，原始文件已不在磁盘
 - `go vet ./...` → 无输出、退出码 0；`gofmt -l clip_expr.go clip_path_expr_test.go clip_path_mask_test.go clip_path_stream_test.go clip_path_widen_test.go clip_path_renderer_test.go records_play.go path.go raster.go dc.go records_play_geom.go` → 无输出。仓库内既有的 `dib.go`、`device_render.go`、`floodfill_test.go`、`testutil_test.go` 仍出现在 `gofmt -l` 中（CRLF 行尾与既有格式差异，属预先存在，不在本轮整文件改写）。
 - 新增测试文件与顶层测试：`clip_path_mask_test.go` 4 个（`TestClipPathMaskBitIndexing`、`TestClipPathMaskGeometry`、`TestClipPathMaskDegenerate`、`TestClipPathMaskCache`）；`clip_path_widen_test.go` 6 个（`TestClipPathWidenPointSet`、`TestClipPathInPathAppendsClearWidened`、`TestClipPathEndAndAbortState`、`TestClipPathWidenFillUnion`、`TestClipPathWidenConsumingRecordsResetState`、`TestClipPathWidenSaveRestore`）；`clip_path_expr_test.go` 9 个（`TestClipPathExprEffectiveNode`、`TestClipPathExprCombineNode`、`TestClipPathExprPathClipRegion`、`TestClipPathExprOffsetClipNode`、`TestClipPathExprBoundsAndAllows`、`TestClipPathExprCacheInvalidation`、`TestClipPathExprDeviceClipQueries`、`TestClipPathExprDCCloneAndSaveRestore`、`TestClipPathExprLegacyCompatRecords`）；`clip_path_stream_test.go` 5 个（`TestClipPathStreamRecordingDrawsNothing`、`TestClipPathStreamSelectClipPathRaster`、`TestClipPathStreamClipCombinationAndState`、`TestClipPathStreamWidenClip`、`TestClipPathStreamTransformsAndScale`）；`clip_path_renderer_test.go` 3 个（`TestClipPathRendererBackendFillStroke`、`TestClipPathRendererBackendClipIgnored`、`TestClipPathRendererVectorSVGAndRaster`）。另在既有 `clip_records_test.go`、`records_play2_test.go`、`poly_playback_test.go` 中把原先期望 `SELECTCLIPPATH` 报“未实现/按 UnsupportedPolicy 拒绝”的断言改为新的路径裁剪语义（`TestClipRecordsSelectClipPathPolicy`、`TestClipRecordsFullStream`、`TestPlayRecordClipAndState` 等）。
 - `docs/protocol-coverage.json`：仅同步本轮相关的 3 条记录（`MS-EMF:record:65` `EMR_FLATTENPATH`、`66` `EMR_WIDENPATH`、`67` `EMR_SELECTCLIPPATH`）：补登记 `clip_expr.go` 与 5 个新测试文件及 27 个新测试名，并按现实现重写 notes（旧 notes 中“只登记并按 UnsupportedPolicy 报告/全流测试期望诊断”的描述已不符合现状）；`67` 的 `structureStatus` 由未审计改为结构完成，语义与测试状态仍为未审计，`65`/`66` 三状态保持原值。其余条目未改，既有台账校验规则未被放宽。
+
+**s13 后复核补充（§11.2 回落定性，仅新增测试与文档，无生产代码改动）**：
+
+- 新增 `floodfill_brush_test.go`，顶层测试 536 → 539 个，全部为完整 `Parse/Play` wire 流回放（`crdPlay`，ssScale=1，要求 0 诊断）：`TestExtFloodFillPlaybackResolvesBrushAndAreaPaletteIndex`（区域色与实色画刷 `ColorRef.Reserved=0x01` 经 `resolveColor` 按调色板解析）、`TestExtFloodFillPlaybackHatchBrushUsesBackgroundColorAndOrigin`（hatch 画刷取 DC 前景/背景色并遵守 `SETBRUSHORGEX`）、`TestExtFloodFillPlaybackMonoBrushUsesBackgroundAndTextColors`（`opaque`/`transparent` 子用例：set 位→`bkColor`，clear 位→`textColor` 或 `BK_TRANSPARENT` 保留底色）。三者锁定 s9 起的正确行为，防止回退到 s8 的未解析调色板/图案输出。
+- `docs/protocol-coverage.json`：仅同步 3 条相关记录的 `testFiles`/`testNames`/`notes`（`MS-EMF:record:39` `EMR_CREATEBRUSHINDIRECT` 登记 hatch 回放测试；`53` `EMR_EXTFLOODFILL` 登记 3 个新测试并补记 s9 起的取色/采样语义；`93` `EMR_CREATEMONOBRUSH` 登记 mono 回放测试），三状态保持未审计，校验规则未放宽。
+- 验证：`gofmt -l floodfill_brush_test.go` 无输出；`go vet ./...` 无输出；`go test -count=1 -run 'TestProtocolCoverage' .` 通过；`go test -count=1 ./...` 全部通过。因未改生产代码，库二进制与 s13 全量输出（`D:\emf\_batch_out\s13`、`compare2_s13.csv`）仍为当前口径，未重跑 855 全量。
 
 ## 11. 未修复项、已知取舍与后续建议
 
@@ -685,16 +698,29 @@ s11 指标取 `compare2_s11.csv`（历史记录值，原始文件已不在磁盘
    - `emfrec-path-flatten`、`emfrec-path-widen`、`emfrec-path-widen-outline`、`emfrec-path-abort`、`raster-paths` 仍为 major-diff（s13 meanAbs 分别为 21.2836、32.359、20.2253、15.7433、14.9378），差异来自描边/加宽几何近似、曲线展平精度与抗锯齿缺失（§10.4）；`emfrec-path-flatten`、`emfrec-path-widen` 的 IoU 仍略低于 s8（§11.2）。
    - `emfrec-fillrgn-scaled` 的非轴对齐/负缩放 Raster 区域仍被诊断拒绝（仅整块跳过；s13 仍 meanAbs 35.9014、IoU 0.9231、1 条 Raster 区域诊断）；`emfrec-cliprgn-mapped`（29.6805/0.9424）、`emfrec-fillrgn` 等区域帧/映射/图案填充仍近似；`sample-gradient-clip`、`emf-roundrect-mode-adv-null` 仍 minor-diff。
    - 路径裁剪实现本身的近似与矢量后端不消费裁剪，见 §11.3。
-6. **hatch/pattern/笔的纹理**：`gpx-rec-hatch`、`-origin`、`-rotated` 的颜色/密度/旋转差异未查清；EXTCREATEPEN 的 hatch/pattern 纹理笔仍按笔色实色近似（契约 `TestExtCreatePenRenderPatternAndHatchStaySolid` 保留）；BS_HATCHED 的 Hatch 6..11（HS_SOLIDCLR..HS_DITHEREDBKCLR）仍为前景实色近似；pattern-fill 单色样本（`pattern-fill-rect-mono`、`pattern-fill-roundrect-mono`）s9 后指标回落未恢复。
+6. **hatch/pattern/笔的纹理**：`gpx-rec-hatch`、`-origin`、`-rotated` 的颜色/密度/旋转差异未查清；EXTCREATEPEN 的 hatch/pattern 纹理笔仍按笔色实色近似（契约 `TestExtCreatePenRenderPatternAndHatchStaySolid` 保留）；BS_HATCHED 的 Hatch 6..11（HS_SOLIDCLR..HS_DITHEREDBKCLR）仍为前景实色近似；pattern-fill 单色样本（`pattern-fill-rect-mono`、`pattern-fill-roundrect-mono`）经 s13 后复核已定性为假回归：s8 忽略 mono 图案画成纯黑是错误输出，s9 起按 1bpp 图案着色方向正确，剩余差异来自参考按 raw 设备分辨率绘制 mono 图案（§2.3）与库 1px 描边画成 2 逻辑 px 厚（§11.2、§11.3），不再列为待修缺陷。
 7. **INSIDEFRAME 未完整**：仅椭圆、圆角矩形、弧/弦/扇形按内描边语义绘制；`emf-insideframe-rect`、`-polygon` 仍居中描边，`emf-insideframe-scaled` 仍差（IoU 约 0.31、meanAbs 约 84），需核对缩放/负尺寸/变换组合。
 8. **其它 P2/P3**：`emfrec-ca-*` 颜色管理/光照图表（仍无诊断、静默近似，根因未取证）；`emfrec-gradient-tri` 的 EMR_GRADIENTFILL、`emfrec-alphablend-sweep` 的 EMR_ALPHABLEND、`gpx-texture-clamp` 纹理 clamp、`gpx-metafile-scaled`/`gpx-rec-fillregion(-aa)` 空白未修；PS_ALTERNATE 与内置虚线/cap/join/miter 的精确几何、pen line caps（`pen-anchor-*`、`pen-scale3-dash`）等仍为近似；字体/文字（text/textx/textpb）是架构性近似，需先确定目标是否为 GDI 字形一致；`wmf-embedded-emf.recovered` 不属 MS-EMF 范围。
 9. **恢复出图不等于正确**：188 个原错误文件进入渲染后多被归为 major-diff（加 58 render-blank 等），说明 P1 修复只是解除误拒，它们暴露的真实渲染差异需按上述条目继续处理。
 
-### 11.2 s9 引入或暴露的指标回落（待优先排查）
+### 11.2 s9 引入或暴露的指标回落（s13 后复核：3 个已定性为假回归，2 个待查）
 
-- `emfrec-floodfill`：非白 6,445,281→15,158、IoU 0.4544→0.0（s9 起；s12/s12b/s13 三轮指标与 s11 相同，未恢复），但 gt48 仍约 591 万。建议单文件对比 s8 与 s9 的像素差，并逐步二分 s9 改动（floodFill 消费 `resolveColor`/`brushSampleAt`/ROP2、调色板解析、hatch/mono 采样、区域显式画刷），确认是填充语义变化还是调色板/背景色解析变化；同时核对参考图（第三方渲染，非 GDI 实拍）对填充色与范围的预期。
-- `pattern-fill-rect-mono`、`pattern-fill-roundrect-mono`：非白减少约 2 千、IoU 0.965/0.966→0.846/0.834、meanAbs 上升（s9 起，s12~s13 未恢复）；与 s9 `sampleBrushAt` 的 mono/DIB 图案优先级或透明/背景色处理改动直接相关，应优先复核 1bpp 图案的 set/clear 位颜色映射与 BK_TRANSPARENT 语义是否与参考一致。
-- `emfrec-path-flatten`、`emfrec-path-widen`：s9 起从 s8 的 IoU 0.9401/0.9387 降至约 0.79/0.84；s12~s13 实现了 `BEGINPATH…ENDPATH` 录制期语义、`SELECTCLIPPATH` 真路径裁剪与 `WIDENPATH` 环绕填充后已明显改善（s13 实测：`emfrec-path-flatten` meanAbs 21.2836、IoU 0.8984、gt48 9565、非白 31965；`emfrec-path-widen` meanAbs 32.359、IoU 0.9172、gt48 14060、非白 41265；均仍 major-diff），但 IoU 仍低于 s8（0.9401/0.9387），且两者 s13 的非白像素数（31965/41265）也低于 s8 记录值（34670/44156），不能视为回落已根除。s9 的根因（hatch/DIB 图案/alpha 采样与 insideframe 路径改动可能改变了路径描边/填充外观）仍需隔离；剩余差异来自描边/加宽几何近似（无端帽/连接/斜接/虚线，逐段四边形加宽）、曲线展平精度（8 段三次贝塞尔）与抗锯齿缺失。
+> 复核方法（仅取证与补测试，**未改动任何生产代码**）：重读 s8 源码快照（`D:\emf\_batch_out\s8src`）、用归档的 s8 二进制重渲染三样本、用 `dump` 逐记录转储 `emfrec-floodfill.emf`（74 条，含 73 条记录与 EOF）与 `pattern-fill-rect-mono.emf`（281 条），核对 s13 输出 PNG 与参考 PNG 的颜色直方图，并另做“参考按 3x 整数块中心抽样到逻辑像素”（每 3x3 块取中心 raw 像素）与 s13 1x 直出的逐像素对比，排除 `compare2.py` 缩放口径的干扰。结论：`compare2.py` 下 s8 得分更高，是因为 s8 的错误/退化输出（未解析调色板与图案、把整张画布涂满或整片涂黑）碰巧与“参考被等比放大/降采样成灰阶”后的前景更重合，属**假回归**；s9 起的实现方向正确，不应回滚。已补 3 个回放级回归测试锁定正确行为（见本节末）。
+
+- `emfrec-floodfill`（**假回归，s9 起正确**）：
+  - 文件头 `bounds (0,0,4479,1439)`、`frame (0,0,5130,3500)`、设备 2560x1440、`offBits 597000 / cbBits 336000` 超出 1700 字节的文件本体，属夹具头字段异常；但 Bounds 是文件真实值，库 `OutputSize` 按 Bounds 等比缩小是既有契约（§11.3），批量 harness 因此得到 4479x1439 画布，逻辑坐标 1:1 映射，实际图形只占左上约 215×145 逻辑像素（探针以 `-w 663 -h 453` 渲染得 663x213，非白仍为 15158）。
+  - s8 的 `floodFill` 用未解析调色板的 `brushColorAt`（直接取 `ColorRef.RGBA()`，忽略 `Reserved=0x01` 的调色板索引）把整张 4479x1439 画布涂满，非白 6,445,281 = 4479×1439 是退化泄漏；s9 改为 `resolveColor` + `brushSampleAt` + `paintBrushPixel` 后只涂实际区域，非白 15,158，输出 7 种颜色与参考完全一致。
+  - `compare2.py` 用 `s = 663/4479 = 0.148` 把参考放大到 4479x3060 再白底补到 4479x3060，与仅 1439 高的输出严重错位，因此 IoU 0.0、gt48 约 591 万（43.13%）、gt16 约 594.8 万均为对齐失真，不是渲染缺陷。
+  - 改用 3x 中心抽样口径（参考 663x453 → 221x151）与 s13 左上 221×151 对比：`meanAbs 9.64`、`gt48 1506`（占 33371 像素的 4.5%）、`maxAbs 255`、差异像素 1506。残余差异全部可归因于既有笔描边近似与参考口径（§2.3、§11.3）：(a) 库把 width=0/1 的笔描边画成 2 逻辑 px 厚（s13 纯黑 1822 像素 vs 参考 457；s13 的 1400 个黑点中 628 紧邻参考黑、772 为加粗外扩；椭圆/矩形/对角线/菱形轮廓均如此，填充边界随之偏移约 1px，红 -225、黄 -264、紫 -33、绿 -38）；(b) 参考为 3x 超采样，线宽 1 raw px = 1/3 逻辑 px 且带抗锯齿，中心抽样时细边框时有时无（如 rect2 右边框 raw x=642 不在 3k+1 采样列上），35 个参考黑点在 s13 为红/白。均为既有近似，非 s9 引入，非洪泛逻辑缺陷。
+  - 已补回归测试：`TestExtFloodFillPlaybackResolvesBrushAndAreaPaletteIndex`（区域色与画刷均为 `PALETTEINDEX`）、`TestExtFloodFillPlaybackHatchBrushUsesBackgroundColorAndOrigin`、`TestExtFloodFillPlaybackMonoBrushUsesBackgroundAndTextColors`（均走完整 Parse/Play wire 流）。
+- `pattern-fill-rect-mono`、`pattern-fill-roundrect-mono`（**假回归，s9 起正确**）：
+  - s8 忽略 mono 图案，把整个图案区域画成纯黑（错误）；s9 起按 `CREATEMONOBRUSH` 的 1bpp 图案渲染：set 位→`bkColor` 白、clear 位→`textColor` 黑（`BK_OPAQUE`），占空比 25%、菱形点阵、周期 8 逻辑 px，与记录语义一致。
+  - 参考是 3x 超采样，但 mono 图案在 raw 设备分辨率绘制（周期 8 raw px ≈ 2.67 逻辑 px、白点宽 2 raw px）；经 LANCZOS/BOX 降采样 3 倍后点阵被平均成灰阶斑驳（参考 3x3 块非均匀数：rect 11080、roundrect 11610），与 s13 的 8 逻辑 px 周期不可逐像素对齐。`compare2.py` 口径下 s8 纯黑前景面积更大、碰巧 IoU 更高（0.9653/0.9661 vs 0.8464/0.834）。
+  - 中心抽样口径下 s13 明显优于 s8：`pattern-fill-rect-mono` s13 `meanAbs 10.51 / gt48 1371`，s8 `40.53 / 3626`；`pattern-fill-roundrect-mono` s13 `10.17 / 1330`，s8 `43.59 / 3841`（原点抽样 s8/s13 均约 49.5，说明 s8 的“高分”仅来自对齐口径）。
+  - 残余真实小差异：参考顶部条纹在 raw x=108..117 处有 1 raw px 接缝相位异常（参考自身瑕疵）；库把 1px 矩形/圆角矩形描边画成 2 逻辑 px 厚（s13 边框位于逻辑 19-20/138-139/98-99，参考 raw 59-61/418-420/298-300 ≈ 逻辑 19.67-20.33/139.33-140/99.33-100），与 `emfrec-floodfill` 同源的既有描边近似。
+  - 已补回归测试：`TestExtFloodFillPlaybackMonoBrushUsesBackgroundAndTextColors`（`opaque` 与 `transparent` 两个子用例，锁定 set→bkColor、clear→textColor 或 `BK_TRANSPARENT` 保留底色、brush origin 平铺）。
+- 上两条原“待排查”判断作废：无需修改 `hatch.go`/`dc.go`/`raster.go`，`compare2.py` 的 IoU/gt48 对细笔描边与 mono/hatch 图案样本只作粗信号（§2.3）。
+- `emfrec-path-flatten`、`emfrec-path-widen`：s9 起从 s8 的 IoU 0.9401/0.9387 降至约 0.79/0.84；s12~s13 实现了 `BEGINPATH…ENDPATH` 录制期语义、`SELECTCLIPPATH` 真路径裁剪与 `WIDENPATH` 环绕填充后已明显改善（s13 实测：`emfrec-path-flatten` meanAbs 21.2836、IoU 0.8984、gt48 9565、非白 31965；`emfrec-path-widen` meanAbs 32.359、IoU 0.9172、gt48 14060、非白 41265；均仍 major-diff），但 IoU 仍低于 s8（0.9401/0.9387），且两者 s13 的非白像素数（31965/41265）也低于 s8 记录值（34670/44156），不能视为回落已根除。s9 的根因（hatch/DIB 图案/alpha 采样与 insideframe 路径改动可能改变了路径描边/填充外观）仍需隔离；剩余差异来自描边/加宽几何近似（无端帽/连接/斜接/虚线，逐段四边形加宽）、曲线展平精度（8 段三次贝塞尔）与抗锯齿缺失。**尚未核对 s8 的路径填充是否同样因未解析 mono/hatch 而碰巧得分更高，保留为待查项。**
 - `emfrec-path-abort`、`emfrec-path-widen-outline`、`raster-paths`、`sample-clip-gdi`：s12 首版曾回退（`emfrec-path-abort` meanAbs 44.8887、`emfrec-path-widen-outline` 49.3776、`raster-paths` 23.808、`sample-clip-gdi` 23.8909），s12b/s13 已修正：前三者回到 s11 记录值（15.7433/20.2253/14.9378），`sample-clip-gdi` 在 s13 进一步升为 near（0.3214）；`emfrec-path-abort` 仅诊断由 1 清零，像素与 s12b 相同。这些不属 s9 回落，但同属路径样本，保留在此供追踪。
 - `wmf-embedded-emf.recovered`：非范围样本，仅记录；`emfrec-palette-dib` 轻微 mixed。
 - s8→s9 曾一度变差但 s10 已明显改善的 `rop3-grid-hatch`、`rop3-patblt-hatch` 不需单独回滚，保留 s10 ROP3 实现即可。
@@ -711,6 +737,8 @@ s11 指标取 `compare2_s11.csv`（历史记录值，原始文件已不在磁盘
   - 入路径的录制：`ROUNDRECT`/`ELLIPSE`/`ARC`/`CHORD`/`PIE` 已支持 `inPath` 写入 pending path；`SETPIXELV` 在 `inPath` 时例外地仍立即绘制；开放的 `ARC`/`POLYLINE` 入路径时按闭合区域参与裁剪；`ABORTPATH` 丢弃并清 `widened`，`FILLPATH`/`STROKEPATH`/`STROKEANDFILLPATH` 消费后复位路径状态；`SELECTCLIPPATH` 不消费当前路径。`EXTSELECTCLIPRGN` 的空 RgnCopy 会清 `clipExpr`/`clip` 但保留旧 `metaSet`/`metaClip`；`SETMETARGN` 在表达式裁剪生效时为 no-op；无界裁剪下 `SELECTCLIPPATH` 的 OR/XOR/DIFF 组合仍走 `clipUnsupported`。
   - 以上均为本地实现取舍与已知精度上限，不应理解为与 GDI 路径裁剪/加宽逐像素等价。
 - **1x 直出 vs 参考超采样**：本轮回归仍走 `NewRasterDevice + Parse + Play`（scale=1），参考为第三方 3x/4.5x 缩小图；ROP3/hatch/pattern 的图案周期与相位差异、抗锯齿边缘差在 1x 路径下不可能完全消除，gt48/meanAbs 只作相对信号。
+- **细笔描边厚度与位置（既有近似，s13 后复核量化）**：库把 width=0/1 的 cosmetic 笔描边画成 2 逻辑像素厚（`strokePath` 逐段方帽折线近似等），相对于参考的 1 raw px（≈1/3 逻辑 px）线宽，外扩约 1 逻辑 px，并使填充边界随之偏移约 1px。`emfrec-floodfill`（s13 纯黑 1822 vs 参考 457，1400 个黑点中 772 个为加粗外扩）、`pattern-fill-rect-mono`/`pattern-fill-roundrect-mono`（边框逻辑 19-20/138-139/98-99 vs 参考约 19.67-20.33/139.33-140/99.33-100）的残余差异均属此类，非洪泛或 mono 图案着色逻辑缺陷。
+- **参考的 mono 图案与条纹接缝**：第三方参考把 1bpp mono 图案按 raw 设备分辨率绘制（周期 8 raw px、白点宽 2 raw px），降采样 3 倍后成为灰阶斑驳，与库按逻辑像素 8 px 周期平铺不可逐像素对齐；参考 `pattern-fill-*-mono` 顶部条纹在 raw x=108..117 处还有 1 raw px 接缝相位异常（参考自身瑕疵）。
 
 ### 11.4 回归口径差异：4 个 pen 样本
 
@@ -727,11 +755,11 @@ s5 起 `compare2.py` 用等比宽度缩放替代 `compare.py` 的双轴独立拉
 
 ### 11.5 后续建议（优先级，s13 之后）
 
-1. **先处理 §11.2 回落**：`emfrec-floodfill` 是最严重且原因明确集中在一轮改动内的回归；`pattern-fill-*-mono` 与 s9 mono/DIB 图案采样直接相关。对 s8/s9 输出做逐像素 diff 或对 s9 改动做二分，确认后修正并重跑全量回归，目标至少恢复到 s8 指标；`emfrec-path-flatten`/`emfrec-path-widen` 在 s13 已改善但 IoU 仍低于 s8，需结合 s9 根因与剩余几何近似一起收尾。
+1. **§11.2 回落已复核 3 项，剩余 2 项待查**：`emfrec-floodfill`、`pattern-fill-*-mono` 已定性为 s8 退化输出得分更高的假回归，s9 起正确，不回滚、无需改 `hatch.go`/`dc.go`/`raster.go`，并已补 3 个回放级回归测试（`floodfill_brush_test.go`）；`emfrec-path-flatten`/`emfrec-path-widen` 在 s13 已改善但 IoU 仍略低于 s8，需先核对 s8 的路径填充是否也因未解析 mono/hatch 而碰巧得分高，再结合剩余几何近似（描边/加宽、展平精度、抗锯齿）收尾。
 2. **EMF+ 渐变与对象解码**（type 1/2/3/5、路径渐变裁剪与 focus、gamma/sigma、渐变翻转、Effect 与扩边）：影响 plus 149、grad 52、effect 2 等约 200 个 major-diff/render-blank，是剩余差异最大来源；可先用 `gpx-lin-gamma`（IoU=1.0 的纯颜色问题）与 `grad-path-focus-*`（全白）作为最小复现。
 3. **P2-2 负视口镜像**：以 38 个 compat render-blank（尤其 `compat-ellipses-*-cosmetic/dot/null` 的镜像椭圆）与 `compat-widemirror-line-*`、`compat-rects-r12o-dot` 为回归集，定位窗口/视口负扩展与反向包围盒在椭圆/路径/宽笔描边中的裁剪与镜像符号。
 4. **EMF+ 相对坐标/容器/TS Graphics/裁剪/合成、文本抗锯齿模式**：继续按 P2-6/P2-7 的复现样本推进；半透明输出需先决定是否保留 alpha。
 5. **调色板与区域能力**：实现 `REALIZEPALETTE` 或明确其诊断语义；补 Raster 区域负缩放/旋转支持（`emfrec-fillrgn-scaled` 仍被诊断拒绝）；继续核对 `emfrec-setdibits`、`emfrec-palette-dib`。
-6. **路径裁剪与加宽的精度收尾**：如需更高一致性，可优先补 Raster 裁剪掩码的抗锯齿/覆盖率采样、曲线展平精度与 GDI 差分、`WIDENPATH` 的端帽/连接/斜接/虚线与旋转剪切下的法向；Raster `strokePath` 的方帽折线近似与 `fillEllipse`/`fillRoundRect` 忽略 widened 也需对齐；若矢量/RenderBackend 也需要裁剪，须另立契约（当前 `TestClipPathRendererBackendClipIgnored` 固化“忽略”行为）。
-7. **hatch 阴影与 INSIDEFRAME 收尾**：查清 `gpx-rec-hatch*` 的颜色/密度/旋转差异属于参考相位还是实现偏差；补 RECTANGLE/POLYGON16 与 scaled 的 INSIDEFRAME；明确 EXTCREATEPEN 纹理笔是否要实现真实图案描边（需改既有契约测试），并同步更新 `docs/protocol-coverage.json` 的语义/测试状态。注意台账中 `65/66/67` 仅 `structureStatus` 为结构完成，语义与测试仍未审计，后续修改需同步维护 notes 与测试链接。
+6. **路径裁剪与加宽的精度收尾**：如需更高一致性，可优先补 Raster 裁剪掩码的抗锯齿/覆盖率采样、曲线展平精度与 GDI 差分、`WIDENPATH` 的端帽/连接/斜接/虚线与旋转剪切下的法向；Raster `strokePath` 的方帽折线近似与 `fillEllipse`/`fillRoundRect` 忽略 widened 也需对齐；若矢量/RenderBackend 也需要裁剪，须另立契约（当前 `TestClipPathRendererBackendClipIgnored` 固化“忽略”行为）。可选独立改进项：**1px 笔描边的厚度/位置**（当前 2 逻辑 px 且外扩 1px，导致 `emfrec-floodfill`、`pattern-fill-*-mono` 等样本的边框与填充边界偏移），需与参考的 1 raw px + AA 口径一起评估，并同步更新受影响的既有描边测试。
+7. **hatch 阴影与 INSIDEFRAME 收尾**：查清 `gpx-rec-hatch*` 的颜色/密度/旋转差异属于参考相位还是实现偏差；补 RECTANGLE/POLYGON16 与 scaled 的 INSIDEFRAME；明确 EXTCREATEPEN 纹理笔是否要实现真实图案描边（需改既有契约测试），并同步更新 `docs/protocol-coverage.json` 的语义/测试状态。pattern-fill 单色样本已定性为假回归，不再列为待修项。注意台账中 `65/66/67` 仅 `structureStatus` 为结构完成，语义与测试仍未审计，后续修改需同步维护 notes 与测试链接。
 8. **P3 文本/旋转/抗锯齿**：字体与真实 GDI 字形一致的成本高，先与需求方确认目标；旋转/图像/纹理/ROP2 类剩余多为超采样与边缘差异，可不在本轮继续追。
