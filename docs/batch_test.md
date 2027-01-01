@@ -686,6 +686,16 @@ s11 指标取 `compare2_s11.csv`（历史记录值，原始文件已不在磁盘
 - `docs/protocol-coverage.json`：仅同步 3 条相关记录的 `testFiles`/`testNames`/`notes`（`MS-EMF:record:39` `EMR_CREATEBRUSHINDIRECT` 登记 hatch 回放测试；`53` `EMR_EXTFLOODFILL` 登记 3 个新测试并补记 s9 起的取色/采样语义；`93` `EMR_CREATEMONOBRUSH` 登记 mono 回放测试），三状态保持未审计，校验规则未放宽。
 - 验证：`gofmt -l floodfill_brush_test.go` 无输出；`go vet ./...` 无输出；`go test -count=1 -run 'TestProtocolCoverage' .` 通过；`go test -count=1 ./...` 全部通过。因未改生产代码，库二进制与 s13 全量输出（`D:\emf\_batch_out\s13`、`compare2_s13.csv`）仍为当前口径，未重跑 855 全量。
 
+**s14 全量重跑验证（2027-01-02，当前 HEAD `c77c979`，无任何代码改动）**：
+
+- 重建：用当前仓库重新 `go build` 仓库外 harness（`D:\emf\_batch_harness\emfbatch.exe`，5,288,960 字节，MD5 口径哈希 `48F2C9F2…`；s13 旧二进制已另存为同目录 `emfbatch_s13.exe`，5,251,584 字节，哈希 `A438F24A…`，两者不同仅因构建时间戳/元数据，源码未变）。
+- 渲染：`.\emfbatch.exe -scale 1 -write -out D:\emf\_batch_out\s14 -json D:\emf\_batch_out\results_s14.json -timeout 12` → `total 855 files, ran 855 in 1m9.69s`，退出码 0；`s14\` 下 855 张 PNG；`parseErr/playErr/panic` 均为 0，诊断 1262 条 / 173 文件（与 s13 相同）。
+- 对比：`python compare2.py D:\emf\_batch_out\results_s14.json D:\emf\_batch_out\s14 D:\emf\_batch_out\compare2_s14.csv` → `major-diff 766 / render-blank 58 / minor-diff 28 / both-blank 1 / identical 1 / near 1`，与 s13 分类计数完全一致。
+- 与 s13 逐项核对：`compare2_s14.csv` 与 `compare2_s13.csv` 855 行同键，除 `renderMs`（851 行不同，属计时波动）外**所有列逐行完全一致**；`s14\*.png` 与 `s13\*.png` 855 个文件 MD5 **全部相同（0 个不同）**；`results_s14.json` 与 `results_s13.json` 除 `renderMs` 外无任何字段差异。
+- 关键样本 s14 实测（与 s13 记录值一致）：`emfrec-floodfill` major-diff 4479x1439、非白 15158、meanAbs 45.3945、gt16 5948372、gt48 5911032、IoU 0.0、诊断 0；`pattern-fill-rect-mono` major-diff 161x119、非白 16055、meanAbs 49.0653、gt48 8338、IoU 0.8464；`pattern-fill-roundrect-mono` major-diff 161x119、非白 15866、meanAbs 52.002、gt48 8722、IoU 0.834；`emfrec-path-flatten` major-diff 221x179、非白 31965、meanAbs 21.2836、gt48 9565、IoU 0.8984；`emfrec-path-widen` major-diff 239x199、非白 41265、meanAbs 32.359、gt48 14060、IoU 0.9172；`sample-clip-gdi` near 299x250、meanAbs 0.3214、gt48 2、IoU 0.9901；`gpx-lin-preset5-huge` identical 159x99、meanAbs 0.2569、maxAbs 2、gt16 0、gt48 0、IoU 1.0；`codec-jpeg-12bit-playback` both-blank、诊断 1。
+- 回归测试复跑：`go test -count=1 -run 'TestExtFloodFillPlayback' -v .` → 3 个测试（含 `opaque`/`transparent` 子用例）全部 PASS，`ok 0.560s`；`go test -count=1 ./...` → `ok 9.172s` 全部通过。
+- 结论：当前 HEAD 的批量渲染结果与 s13 逐字节一致，复核结论（3 个假回归、s9 起正确）在全量口径下复现；s14 产物归档于 `D:\emf\_batch_out\s14\`、`results_s14.json`、`run_s14.log`、`compare2_s14.csv`，未覆盖 s12/s12b/s13 历史快照。
+
 ## 11. 未修复项、已知取舍与后续建议
 
 ### 11.1 仍未修复的缺陷（按影响，s13 现状）
