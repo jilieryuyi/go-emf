@@ -55,9 +55,10 @@ func (e *EMF) playRecord(typ uint32, rec []byte) error {
 		if mode < uint32(RgnAnd) || mode > uint32(RgnCopy) {
 			return e.clipSemanticFailure(typ, ErrInvalidEMF, "invalid SELECTCLIPPATH RegionCombineMode")
 		}
-		// Path geometry is not reduced to bounding boxes: arbitrary polygons
-		// cannot be represented by the rectangular region implementation.
-		return e.clipUnsupported(typ, "SELECTCLIPPATH requires non-rectangular path region geometry; not implemented")
+		// MS-EMF §2.3.5.27 SELECTCLIPPATH: converts the current path to a
+		// region and combines it with the DC clipping region using mode.
+		// The path itself is not consumed or cleared.
+		return e.selectClipPath(mode)
 	case EMR_CREATEBRUSHINDIRECT, EMR_CREATEPEN, EMR_SELECTOBJECT, EMR_DELETEOBJECT:
 		return e.playObjectRecord(typ, rec)
 	case EMR_EXTCREATEPEN:
@@ -260,6 +261,11 @@ func (e *EMF) playClipRecord(typ uint32, rec []byte) error {
 		// In particular, both operations treat the given rectangle as the
 		// half-open cell set above, with EXCLUDE removing exactly that set.
 		if typ == EMR_EXCLUDECLIPRECT {
+			if e.dc.clipExpr != nil {
+				next := &clipNode{op: gdiClipDiff, a: e.dc.clipExpr, b: clipRectsNode([]RectL{r})}
+				e.dc.commitClipExpr(next)
+				return nil
+			}
 			if e.dc.clip == nil {
 				// The unbounded implementation default has no finite rectangle
 				// decomposition; its complement is also unbounded.
@@ -270,6 +276,11 @@ func (e *EMF) playClipRecord(typ uint32, rec []byte) error {
 				return fail(ErrResourceLimit, "exclude clip exceeds region budget")
 			}
 			e.dc.clip = out
+			return nil
+		}
+		if e.dc.clipExpr != nil {
+			next := &clipNode{op: gdiClipAnd, a: e.dc.clipExpr, b: clipRectsNode([]RectL{r})}
+			e.dc.commitClipExpr(next)
 			return nil
 		}
 		// Intersecting the unbounded implementation default with a finite
@@ -293,6 +304,14 @@ func (e *EMF) playClipRecord(typ uint32, rec []byte) error {
 			return err
 		}
 		off := readPointL(rec, 8)
+		if e.dc.clipExpr != nil {
+			shifted, serr := offsetClipNode(e.dc.clipExpr, off.X, off.Y)
+			if serr != nil {
+				return fail(ErrResourceLimit, "offset clipping exceeds coordinate or rectangle budget")
+			}
+			e.dc.commitClipExpr(shifted)
+			return nil
+		}
 		// offsetRegion preserves the unbounded default (nil) and explicit
 		// empty state; all coordinates are computed in int64 before commit.
 		shifted, err := offsetRegion(e.dc.clip, off.X, off.Y, budget)
@@ -314,6 +333,12 @@ func (e *EMF) playClipRecord(typ uint32, rec []byte) error {
 		// record uses it. The first SETMETARGN seeds it from the current clip.
 		// Meta and clip are independently nullable (unbounded) or explicit.
 		// metaSet=true plus metaClip=nil is an unbounded metaregion.
+		if e.dc.clipExpr != nil {
+			// The expression is already the effective clip (meta ∩ clip).
+			// SETMETARGN moves it into the metaregion and leaves clip
+			// unbounded, so the effective region is unchanged.
+			return nil
+		}
 		if !e.dc.metaSet {
 			e.dc.metaSet = true
 			e.dc.metaClip = e.dc.clip
@@ -370,6 +395,7 @@ func (e *EMF) playClipRecord(typ uint32, rec []byte) error {
 			// RGN_COPY with omitted data sets the default clipping region.
 			// Here the default is the unbounded implementation region.
 			// Other modes require a region to combine; omission is not an empty set.
+			e.dc.clipExpr = nil
 			e.dc.clip = nil
 			return nil
 		}
@@ -391,6 +417,25 @@ func (e *EMF) playClipRecord(typ uint32, rec []byte) error {
 				return fail(ErrResourceLimit, "EXTSELECTCLIPRGN exceeds MaxRegionRects or region complexity budget")
 			}
 			return fail(ErrInvalidEMF, "invalid EXTSELECTCLIPRGN RegionData: "+err.Error())
+		}
+		// A path-clip expression already is the whole effective clip, so the
+		// incoming rectangular region is combined directly with it.
+		if cur := e.dc.clipExpr; cur != nil {
+			if mode == uint32(RgnCopy) {
+				e.dc.commitClipExpr(clipRectsNode(reg.rects))
+				return nil
+			}
+			op := gdiClipAnd
+			switch mode {
+			case uint32(RgnOr):
+				op = gdiClipOr
+			case uint32(RgnXor):
+				op = gdiClipXor
+			case uint32(RgnDiff):
+				op = gdiClipDiff
+			}
+			e.dc.commitClipExpr(&clipNode{op: op, a: cur, b: clipRectsNode(reg.rects)})
+			return nil
 		}
 		// Combine against the current finite region. The unbounded default
 		// is handled explicitly: AND/Copy produce a finite result; subtract
@@ -564,6 +609,69 @@ func (e *EMF) legacyPathRegionRectsBBox() *regionObj {
 	return out
 }
 
+// pathFillEvenOdd reports whether the current path is filled with the
+// alternate (even-odd) rule rather than zero-winding.
+func (dc *deviceContext) pathFillEvenOdd() bool {
+	return dc.polyFillMode != WINDING && !dc.path.widened
+}
+
+// combineClipNode 把路径裁剪节点 node 按 mode 与当前有效裁剪 cur 组合。
+// cur 为 nil 表示无界裁剪：AND/COPY 直接得到路径区域；OR/XOR/DIFF 对无界
+// 裁剪没有有限表示，返回 ErrUnsupported 交给 UnsupportedPolicy 处理。
+func combineClipNode(cur, node *clipNode, mode uint32) (*clipNode, error) {
+	if mode == uint32(RgnCopy) {
+		return node, nil
+	}
+	if cur == nil {
+		if mode == uint32(RgnAnd) {
+			return node, nil
+		}
+		return nil, ErrUnsupported
+	}
+	var op gdiClipOp
+	switch mode {
+	case uint32(RgnAnd):
+		op = gdiClipAnd
+	case uint32(RgnOr):
+		op = gdiClipOr
+	case uint32(RgnXor):
+		op = gdiClipXor
+	case uint32(RgnDiff):
+		op = gdiClipDiff
+	default:
+		return nil, ErrUnsupported
+	}
+	return &clipNode{op: op, a: cur, b: node}, nil
+}
+
+// commitClipExpr 用表达式结果替换 DC 的整个裁剪状态（含已并入的元区域）。
+func (dc *deviceContext) commitClipExpr(n *clipNode) {
+	dc.clipExpr = n
+	dc.clip = nil
+	dc.metaSet = false
+	dc.metaClip = nil
+}
+
+// selectClipPath 实现 EMR_SELECTCLIPPATH（MS-EMF §2.3.5.27）：把当前路径按
+// DC 的多边形填充模式转为区域，以 mode 与当前裁剪区组合。路径与 inPath 状态
+// 保持不变；空路径无法构成区域，GDI 不做任何改变（也不产生诊断）。
+func (e *EMF) selectClipPath(mode uint32) error {
+	path := &e.dc.path
+	polys := path.polygons()
+	if len(polys) == 0 {
+		return nil
+	}
+	fill := &clipNode{op: gdiClipPath, path: e.dc.pathClipRegion(polys, e.dc.pathFillEvenOdd())}
+	cur := effectiveClipNode(&e.dc)
+	next, err := combineClipNode(cur, fill, mode)
+	if err != nil {
+		return e.clipUnsupported(EMR_SELECTCLIPPATH, "RGN_OR/RGN_XOR/RGN_DIFF with the unbounded default clip is not representable as a finite region")
+	}
+	// 仅在组合成功后提交；路径本身不被消费。
+	e.dc.commitClipExpr(next)
+	return nil
+}
+
 func (e *EMF) playFlattenPath() {
 	// Flattening can expand each cubic to 8 points; stop at MaxPathPoints.
 	maxPath := e.opts.Limits.normalized().MaxPathPoints
@@ -622,6 +730,9 @@ func (e *EMF) playWidenPath() {
 		)
 	}
 	e.dc.path.pts = out
+	// 点集是各线段加宽四边形的并集：填充时按非零环绕求并，不受
+	// ALTERNATE 奇偶配对影响（MS-EMF EMR_WIDENPATH 的路径表示笔宽覆盖区域）。
+	e.dc.path.widened = true
 }
 
 func (e *EMF) playCreateDIBPatternBrushPT(rec []byte, maxObjects int) error {
@@ -875,6 +986,21 @@ func (e *EMF) playArc(rec []byte, kind int) error {
 	box := readRectL(rec, 8)
 	start := readPointL(rec, 24)
 	end := readPointL(rec, 32)
+	if e.dc.inPath {
+		// 路径录制期间 ARC/CHORD/PIE 只写入路径，不立即描边/填充，也不改变
+		// CurrentPosition。ARC 是开放 figure；CHORD 以弦闭合；PIE 连到椭圆中心。
+		pts := sampleArcPoints(box, start, end, e.dc.arcDir)
+		switch kind {
+		case arcPie:
+			c := PointL{X: roundClamp((float64(box.Left) + float64(box.Right)) / 2), Y: roundClamp((float64(box.Top) + float64(box.Bottom)) / 2)}
+			e.dc.path.appendFigure(append([]PointL{c}, pts...), true)
+		case arcChord:
+			e.dc.path.appendFigure(pts, true)
+		default:
+			e.dc.path.appendFigure(pts, false)
+		}
+		return nil
+	}
 	e.device().drawArc(box, start, end, kind)
 	return nil
 }
@@ -1086,7 +1212,14 @@ func (e *EMF) playPolyL(rec []byte, fill bool) error {
 	return nil
 }
 
+// emitPolygon 处理 POLYGON/POLYLINE/POLYGON16/POLYLINE16 及 PPOLY* 的各组。
+// 路径录制期间（BEGINPATH…ENDPATH）它们只把 figure 追加进 DC 路径：
+// 闭合多边形追加闭合 figure，折线追加开放 figure，且不立即绘制。
 func (e *EMF) emitPolygon(pts []PointL, fill bool) {
+	if e.dc.inPath {
+		e.dc.path.appendFigure(pts, fill)
+		return
+	}
 	if fill {
 		if e.dc.hasBrush() {
 			e.dev.fillPolygon(pts)
@@ -1162,7 +1295,7 @@ func (e *EMF) playPoly16(rec []byte, typ uint32) error {
 	case EMR_POLYGON16:
 		e.emitPolygon(pts, true)
 	default:
-		e.dev.strokePolyline(pts)
+		e.emitPolygon(pts, false)
 	}
 	return nil
 }

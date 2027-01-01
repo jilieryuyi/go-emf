@@ -106,29 +106,47 @@ func (e *EMF) playFixedGeomRecord(typ uint32, rec []byte) error {
 		e.dev.strokePath(&e.dc)
 		e.dc.path.reset()
 		e.dc.inPath = false
-	case EMR_RECTANGLE, EMR_ELLIPSE:
+	case EMR_RECTANGLE, EMR_ELLIPSE, EMR_ROUNDRECT:
 		r := readRectL(rec, 8)
+		var c SizeL
+		if typ == EMR_ROUNDRECT {
+			c = readSizeL(rec, 24)
+		}
+		// BEGINPATH…ENDPATH 期间这些记录只把几何写入 DC 路径，不立即绘制，
+		// 也不参考当前笔/画刷（笔和画刷只在 FILLPATH/STROKEPATH 时生效）。
+		if e.dc.inPath {
+			e.dc.path.clearWidened()
+			switch typ {
+			case EMR_RECTANGLE:
+				e.dc.path.appendFigure([]PointL{{r.Left, r.Top}, {r.Right, r.Top}, {r.Right, r.Bottom}, {r.Left, r.Bottom}}, true)
+			case EMR_ELLIPSE:
+				if !r.Empty() {
+					e.dc.path.appendFigure(ellipsePolygon(r, 72), true)
+				}
+			default:
+				if !r.Empty() {
+					e.dc.path.appendFigure(roundRectPolygon(r, c), true)
+				}
+			}
+			break
+		}
 		switch {
 		case typ == EMR_RECTANGLE && e.dc.hasBrush():
 			e.dev.fillRect(r)
 		case typ == EMR_ELLIPSE && e.dc.hasBrush():
 			e.dev.fillEllipse(r)
-		}
-		if e.dc.hasPen() {
-			if typ == EMR_RECTANGLE {
-				e.dev.strokeRect(r)
-			} else {
-				e.dev.strokeEllipse(r)
-			}
-		}
-	case EMR_ROUNDRECT:
-		r := readRectL(rec, 8)
-		c := readSizeL(rec, 24)
-		if e.dc.hasBrush() {
+		case typ == EMR_ROUNDRECT && e.dc.hasBrush():
 			e.dev.fillRoundRect(r, c)
 		}
 		if e.dc.hasPen() {
-			e.dev.strokeRoundRect(r, c)
+			switch typ {
+			case EMR_RECTANGLE:
+				e.dev.strokeRect(r)
+			case EMR_ELLIPSE:
+				e.dev.strokeEllipse(r)
+			default:
+				e.dev.strokeRoundRect(r, c)
+			}
 		}
 	case EMR_SETPIXELV:
 		col := readColorRef(rec, 16)

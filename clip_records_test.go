@@ -2,6 +2,7 @@ package emf
 
 import (
 	"errors"
+	"image"
 	"math"
 	"reflect"
 	"testing"
@@ -670,6 +671,15 @@ func RectLRegion(t *testing.T, r RectL) *regionObj {
 func TestClipRecordsSelectClipPathPolicy(t *testing.T) {
 	band := clipCanonical(t, []RectL{{0, 0, 12, 9}})
 	meta := clipCanonical(t, []RectL{{2, 1, 8, 7}})
+	square := []pathPoint{
+		{P: PointL{X: 0, Y: 0}, Move: true},
+		{P: PointL{X: 8, Y: 0}},
+		{P: PointL{X: 8, Y: 8}},
+		{P: PointL{X: 0, Y: 8}},
+		{Close: true},
+	}
+	inSquare := func(x, y int) bool { return x >= 0 && x < 8 && y >= 0 && y < 8 }
+	inMeta := func(x, y int) bool { return x >= 2 && x < 8 && y >= 1 && y < 7 }
 	for _, strict := range []bool{true, false} {
 		for _, policy := range []UnsupportedPolicy{UnsupportedFail, UnsupportedWarn, UnsupportedIgnored} {
 			for _, start := range []*regionObj{nil, clipCanonical(t, nil), band} {
@@ -677,17 +687,66 @@ func TestClipRecordsSelectClipPathPolicy(t *testing.T) {
 					dev := &recDevice{}
 					e := playHarnessWithDevice(ParseOptions{Strict: strict, UnsupportedPolicy: policy}, dev)
 					e.dc.clip, e.dc.metaSet, e.dc.metaClip = start, true, meta
-					e.dc.path.pts = []pathPoint{{P: PointL{X: 1, Y: 2}, Move: true}, {P: PointL{X: 4, Y: 2}}}
+					e.dc.path.pts = append([]pathPoint(nil), square...)
 					e.dc.inPath = true
 					pathBefore := append([]pathPoint(nil), e.dc.path.pts...)
 					err := e.playRecord(EMR_SELECTCLIPPATH, clipSelectPathRec(mode))
+					if err != nil {
+						t.Fatalf("strict=%v policy=%d mode=%d err=%v", strict, policy, mode, err)
+					}
+					clipNeedExactDiagnostics(t, e.Diagnostics(), EMR_SELECTCLIPPATH, 0)
+					if e.dc.clipExpr == nil || e.dc.clip != nil || e.dc.metaClip != nil || e.dc.metaSet {
+						t.Fatalf("clip expression not committed exclusively: expr=%v clip=%v meta=%v/%v", e.dc.clipExpr != nil, e.dc.clip, e.dc.metaSet, e.dc.metaClip)
+					}
+					if !reflect.DeepEqual(e.dc.path.pts, pathBefore) || !e.dc.inPath || !clipDeviceIdle(dev) {
+						t.Fatal("SELECTCLIPPATH mutated path state or drew")
+					}
+					raster := &RasterDevice{emf: e, img: image.NewRGBA(image.Rect(0, 0, 16, 16))}
+					for y := 0; y < 16; y++ {
+						for x := 0; x < 16; x++ {
+							// start == nil 表示无界；空区域与 band 都是有限裁剪。
+							cur := inMeta(x, y)
+							if start != nil {
+								cur = cur && len(start.rects) > 0 && x >= 0 && x < 12 && y >= 0 && y < 9
+							}
+							var want bool
+							switch mode {
+							case uint32(RgnAnd):
+								want = cur && inSquare(x, y)
+							case uint32(RgnOr):
+								want = cur || inSquare(x, y)
+							case uint32(RgnXor):
+								want = cur != inSquare(x, y)
+							case uint32(RgnDiff):
+								want = cur && !inSquare(x, y)
+							case uint32(RgnCopy):
+								want = inSquare(x, y)
+							}
+							if got := raster.inClip(x, y); got != want {
+								t.Fatalf("strict=%v policy=%d mode=%d start=%v inClip(%d,%d)=%v, want %v", strict, policy, mode, start != nil, x, y, got, want)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	// Against the unbounded default clip only AND/COPY are representable;
+	// OR/XOR/DIFF follow UnsupportedPolicy and never change state.
+	for _, strict := range []bool{true, false} {
+		for _, policy := range []UnsupportedPolicy{UnsupportedFail, UnsupportedWarn, UnsupportedIgnored} {
+			for _, mode := range []uint32{uint32(RgnAnd), uint32(RgnOr), uint32(RgnXor), uint32(RgnDiff), uint32(RgnCopy)} {
+				dev := &recDevice{}
+				e := playHarnessWithDevice(ParseOptions{Strict: strict, UnsupportedPolicy: policy}, dev)
+				e.dc.path.pts = append([]pathPoint(nil), square...)
+				e.dc.inPath = true
+				pathBefore := append([]pathPoint(nil), e.dc.path.pts...)
+				err := e.playRecord(EMR_SELECTCLIPPATH, clipSelectPathRec(mode))
+				if mode == uint32(RgnOr) || mode == uint32(RgnXor) || mode == uint32(RgnDiff) {
 					if policy == UnsupportedFail {
 						var ue *UnsupportedError
 						if !errors.As(err, &ue) || !errors.Is(err, ErrUnsupported) || ue.Feature != RecordName(EMR_SELECTCLIPPATH) || ue.RecordType != EMR_SELECTCLIPPATH || ue.RecordIndex != 0 || ue.Offset != 0 {
-							t.Fatalf("policy=fail err=%#v", err)
-						}
-						if len(e.Diagnostics()) != 0 {
-							t.Fatalf("strict=%v diagnostics=%+v", strict, e.Diagnostics())
+							t.Fatalf("policy=fail mode=%d err=%#v", mode, err)
 						}
 					} else if err != nil {
 						t.Fatal(err)
@@ -696,14 +755,29 @@ func TestClipRecordsSelectClipPathPolicy(t *testing.T) {
 					if policy == UnsupportedWarn {
 						wantDiag = 1
 					}
-					if strict && policy == UnsupportedFail {
-						wantDiag = 0
-					}
 					clipNeedExactDiagnostics(t, e.Diagnostics(), EMR_SELECTCLIPPATH, wantDiag)
-					clipNeedStateExact(t, e, start, meta, true)
-					if !reflect.DeepEqual(e.dc.path.pts, pathBefore) || !e.dc.inPath || !clipDeviceIdle(dev) {
-						t.Fatal("SELECTCLIPPATH mutated path state or drew")
+					if e.dc.clipExpr != nil || e.dc.clip != nil || e.dc.metaSet || e.dc.metaClip != nil {
+						t.Fatalf("rejected mode=%d changed clip state", mode)
 					}
+				} else {
+					if err != nil {
+						t.Fatalf("mode=%d err=%v", mode, err)
+					}
+					clipNeedExactDiagnostics(t, e.Diagnostics(), EMR_SELECTCLIPPATH, 0)
+					if e.dc.clipExpr == nil || e.dc.clipExpr.op != gdiClipPath {
+						t.Fatalf("mode=%d did not install a path clip: %+v", mode, e.dc.clipExpr)
+					}
+					raster := &RasterDevice{emf: e, img: image.NewRGBA(image.Rect(0, 0, 16, 16))}
+					for y := 0; y < 16; y++ {
+						for x := 0; x < 16; x++ {
+							if got, want := raster.inClip(x, y), inSquare(x, y); got != want {
+								t.Fatalf("mode=%d inClip(%d,%d)=%v, want %v", mode, x, y, got, want)
+							}
+						}
+					}
+				}
+				if !reflect.DeepEqual(e.dc.path.pts, pathBefore) || !e.dc.inPath || !clipDeviceIdle(dev) {
+					t.Fatal("SELECTCLIPPATH mutated path state or drew")
 				}
 			}
 		}
@@ -985,7 +1059,10 @@ func TestClipRecordsFullStream(t *testing.T) {
 		t.Fatalf("play lifecycle or device calls wrong: begin=%d end=%d", dev.beginCalls, dev.endCalls)
 	}
 	ds := e.Diagnostics()
-	if len(ds) != 1 || ds[0].RecordType != EMR_SELECTCLIPPATH || ds[0].RecordIndex != 7 || ds[0].Offset != int64(88+len(records[0])+24+len(offset)+24+len(setMeta)) || ds[0].Message == "" {
+	// The stream contains no path records, so SELECTCLIPPATH sees an empty
+	// path and is a silent no-op; the later EXTSELECTCLIPRGN RGN_COPY sets
+	// the final clip to the region.
+	if len(ds) != 0 {
 		t.Fatalf("unexpected stream diagnostics: %+v", ds)
 	}
 	// Replay must reset DC state and stay deterministic.
@@ -993,8 +1070,8 @@ func TestClipRecordsFullStream(t *testing.T) {
 	if err := e.Play(); err != nil {
 		t.Fatal(err)
 	}
-	// Play resets state but intentionally keeps diagnostics cumulative.
-	if !clipSameRects(clipRectsOf(e.dc.clip), before) || len(e.Diagnostics()) != 2*len(ds) || e.Diagnostics()[0] != ds[0] || e.Diagnostics()[1] != ds[0] {
+	// Play resets state; an empty-path SELECTCLIPPATH keeps producing no diagnostics.
+	if !clipSameRects(clipRectsOf(e.dc.clip), before) || len(e.Diagnostics()) != 0 {
 		t.Fatalf("second play final clip=%v diagnostics=%+v", clipRectsOf(e.dc.clip), e.Diagnostics())
 	}
 

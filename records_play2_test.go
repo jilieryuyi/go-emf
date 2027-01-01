@@ -3,6 +3,7 @@ package emf
 import (
 	"encoding/binary"
 	"errors"
+	"image"
 	"image/color"
 	"math"
 	"reflect"
@@ -1207,20 +1208,27 @@ func TestPlayRecordClipAndState(t *testing.T) {
 	e.dc.path.lineTo(PointL{10, 0})
 	e.dc.path.lineTo(PointL{10, 10})
 	e.dc.path.closeFigure()
-	// SELECTCLIPPATH is parsed but explicitly unsupported: do not substitute
-	// the path's bounding box, and leave clip/meta unchanged under Ignored.
+	// SELECTCLIPPATH converts the current path into a device-space clip;
+	// RGN_COPY replaces the unbounded default with that path region.
 	if err := e.playRecord(EMR_SELECTCLIPPATH, rawRec(EMR_SELECTCLIPPATH, bU32(uint32(RgnCopy)))); err != nil {
-		t.Fatalf("selectclippath ignored: %v", err)
+		t.Fatalf("selectclippath: %v", err)
 	}
-	if e.dc.clip != nil || e.dc.metaSet {
-		t.Fatalf("unsupported SELECTCLIPPATH changed state: clip=%v meta=%v/%v", e.dc.clip, e.dc.metaSet, e.dc.metaClip)
+	if e.dc.clipExpr == nil || e.dc.clipExpr.op != gdiClipPath || e.dc.metaSet || e.dc.clip != nil {
+		t.Fatalf("SELECTCLIPPATH did not install path clip: clip=%v meta=%v/%v", e.dc.clip, e.dc.metaSet, e.dc.metaClip)
+	}
+	raster := &RasterDevice{emf: e, img: image.NewRGBA(image.Rect(0, 0, 16, 16))}
+	if !raster.inClip(8, 2) || raster.inClip(2, 8) || raster.inClip(14, 14) {
+		t.Fatal("triangular path clip mask is wrong")
 	}
 	// EXTSELECTCLIPRGN body order is [RgnDataSize, RegionMode, RgnData].
 	if err := e.playRecord(EMR_EXTSELECTCLIPRGN, rawRec(EMR_EXTSELECTCLIPRGN, bCat(bU32(0), bU32(uint32(RgnCopy))))); err != nil {
 		t.Fatalf("extselectcliprgn: %v", err)
 	}
-	if e.dc.clip != nil {
+	if e.dc.clip != nil || e.dc.clipExpr != nil {
 		t.Fatal("extselectcliprgn copy omitted data did not restore unbounded default")
+	}
+	if !raster.inClip(2, 8) || !raster.inClip(14, 14) {
+		t.Fatal("reset clip is not unbounded")
 	}
 }
 

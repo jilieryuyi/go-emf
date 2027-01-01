@@ -2432,18 +2432,54 @@
         "records.go",
         "names.go",
         "records_play.go",
-        "records_play_geom.go"
+        "records_play_geom.go",
+        "path.go",
+        "dc.go",
+        "raster.go",
+        "device_render.go"
       ],
       "testFiles": [
         "core_test.go",
-        "geom_path_records_test.go"
+        "geom_path_records_test.go",
+        "clip_path_mask_test.go",
+        "clip_path_widen_test.go",
+        "clip_path_expr_test.go",
+        "clip_path_stream_test.go",
+        "clip_path_renderer_test.go"
       ],
       "testNames": [
         "TestRecordNames",
         "TestFixedGeomRecordsFraming",
-        "TestFixedGeomRecordsWireTruncation"
+        "TestFixedGeomRecordsWireTruncation",
+        "TestClipPathMaskBitIndexing",
+        "TestClipPathMaskGeometry",
+        "TestClipPathMaskDegenerate",
+        "TestClipPathMaskCache",
+        "TestClipPathWidenPointSet",
+        "TestClipPathInPathAppendsClearWidened",
+        "TestClipPathEndAndAbortState",
+        "TestClipPathWidenFillUnion",
+        "TestClipPathWidenConsumingRecordsResetState",
+        "TestClipPathWidenSaveRestore",
+        "TestClipPathExprEffectiveNode",
+        "TestClipPathExprCombineNode",
+        "TestClipPathExprPathClipRegion",
+        "TestClipPathExprOffsetClipNode",
+        "TestClipPathExprBoundsAndAllows",
+        "TestClipPathExprCacheInvalidation",
+        "TestClipPathExprDeviceClipQueries",
+        "TestClipPathExprDCCloneAndSaveRestore",
+        "TestClipPathExprLegacyCompatRecords",
+        "TestClipPathStreamRecordingDrawsNothing",
+        "TestClipPathStreamSelectClipPathRaster",
+        "TestClipPathStreamClipCombinationAndState",
+        "TestClipPathStreamWidenClip",
+        "TestClipPathStreamTransformsAndScale",
+        "TestClipPathRendererBackendFillStroke",
+        "TestClipPathRendererBackendClipIgnored",
+        "TestClipPathRendererVectorSVGAndRaster"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。 固定几何 framing 批次：本批统一接入 records_play_geom.go，固定字段至少 8 字节；非对齐或小于固定字段的 Size 在 handler 层严格定位 ErrInvalidEMF，声明超出实有字节定位 ErrTruncated；允许对齐的声明 padding，忽略声明范围外字节。严格拒绝不绘制、不改 DC/path，兼容 handler 写单条诊断并跳过（真实 wire 的非严格 scanner 对基本结构错误可静默停止）。 固定字段仅需公共 8 字节头，无额外负载。TestFixedGeomRecordsFraming 覆盖合法回放进入既有 flatten 算法；recorder 回归仅检查两点直线开放路径仍为两点、第二点保持且 inPath 维持 false。仅证明 framing 与既有简单回放可观察结果；曲线真实展平精度、洞/变换/退化/上限及其他后端未完整审计，语义/测试仍未审计。"
+      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。 固定几何 framing 批次：本批统一接入 records_play_geom.go，固定字段至少 8 字节；非对齐或小于固定字段的 Size 在 handler 层严格定位 ErrInvalidEMF，声明超出实有字节定位 ErrTruncated；允许对齐的声明 padding，忽略声明范围外字节。严格拒绝不绘制、不改 DC/path，兼容 handler 写单条诊断并跳过（真实 wire 的非严格 scanner 对基本结构错误可静默停止）。 固定字段仅需公共 8 字节头，无额外负载。TestFixedGeomRecordsFraming 覆盖合法回放进入既有 flatten 算法；recorder 回归仅检查两点直线开放路径仍为两点、第二点保持且 inPath 维持 false。 路径裁剪/录制批次（s12~s13）：BEGINPATH 至 ENDPATH 期间的绘制记录只写 DC 路径（moveTo/lineTo/curveTo/appendFigure/closeFigure），不立即绘制；SETPIXELV 例外仍立即绘制；FILLPATH/STROKEPATH/STROKEANDFILLPATH 消费后 reset 并退出 inPath，ABORTPATH 丢弃录制并清 widened。本批未改动 playFlattenPath 的展平算法（曲线三次细分 8 段写回 pending path、受 MaxPathPoints 限制），新增测试主要固定其与录制/裁剪/变换/缩放/渲染后端交互的可观察行为。实跑证据：clip_path_mask_test.go 4 项、clip_path_expr_test.go 9 项、clip_path_stream_test.go 5 项、clip_path_widen_test.go 6 项、clip_path_renderer_test.go 3 项均通过，go test -count=1 ./... 通过。残余限制：曲线展平精度未与真实 GDI 差分；描边仍为方帽/独立四边形近似；矢量 RenderBackend/SVG 不消费 EMF 裁剪表达式（不输出 clipPath，已由 TestClipPathRendererBackendClipIgnored 与 TestClipPathRendererVectorSVGAndRaster 固化）；语义/测试状态仍保守保持“未审计”。"
     },
     {
       "id": "MS-EMF:record:66",
@@ -2463,18 +2499,54 @@
         "records.go",
         "names.go",
         "records_play.go",
-        "records_play_geom.go"
+        "records_play_geom.go",
+        "path.go",
+        "dc.go",
+        "raster.go",
+        "device_render.go"
       ],
       "testFiles": [
         "core_test.go",
-        "geom_path_records_test.go"
+        "geom_path_records_test.go",
+        "clip_path_mask_test.go",
+        "clip_path_widen_test.go",
+        "clip_path_expr_test.go",
+        "clip_path_stream_test.go",
+        "clip_path_renderer_test.go"
       ],
       "testNames": [
         "TestRecordNames",
         "TestFixedGeomRecordsFraming",
-        "TestFixedGeomRecordsWireTruncation"
+        "TestFixedGeomRecordsWireTruncation",
+        "TestClipPathMaskBitIndexing",
+        "TestClipPathMaskGeometry",
+        "TestClipPathMaskDegenerate",
+        "TestClipPathMaskCache",
+        "TestClipPathWidenPointSet",
+        "TestClipPathInPathAppendsClearWidened",
+        "TestClipPathEndAndAbortState",
+        "TestClipPathWidenFillUnion",
+        "TestClipPathWidenConsumingRecordsResetState",
+        "TestClipPathWidenSaveRestore",
+        "TestClipPathExprEffectiveNode",
+        "TestClipPathExprCombineNode",
+        "TestClipPathExprPathClipRegion",
+        "TestClipPathExprOffsetClipNode",
+        "TestClipPathExprBoundsAndAllows",
+        "TestClipPathExprCacheInvalidation",
+        "TestClipPathExprDeviceClipQueries",
+        "TestClipPathExprDCCloneAndSaveRestore",
+        "TestClipPathExprLegacyCompatRecords",
+        "TestClipPathStreamRecordingDrawsNothing",
+        "TestClipPathStreamSelectClipPathRaster",
+        "TestClipPathStreamClipCombinationAndState",
+        "TestClipPathStreamWidenClip",
+        "TestClipPathStreamTransformsAndScale",
+        "TestClipPathRendererBackendFillStroke",
+        "TestClipPathRendererBackendClipIgnored",
+        "TestClipPathRendererVectorSVGAndRaster"
       ],
-      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。 固定几何 framing 批次：本批统一接入 records_play_geom.go，固定字段至少 8 字节；非对齐或小于固定字段的 Size 在 handler 层严格定位 ErrInvalidEMF，声明超出实有字节定位 ErrTruncated；允许对齐的声明 padding，忽略声明范围外字节。严格拒绝不绘制、不改 DC/path，兼容 handler 写单条诊断并跳过（真实 wire 的非严格 scanner 对基本结构错误可静默停止）。 固定字段仅需公共 8 字节头，无额外负载。TestFixedGeomRecordsFraming 覆盖合法回放进入既有 widen 算法；recorder 回归仅检查默认画笔对两点开放路径得到五点 pending path 且 inPath 维持 false。未验证形状/GDI 描边等价、端帽/连接/曲线/洞/变换/上限；仅有限结构及回归证据，语义/测试仍未审计。"
+      "notes": "已登记枚举身份；本条结构、语义及记录级测试证据尚未逐项审计。 固定几何 framing 批次：本批统一接入 records_play_geom.go，固定字段至少 8 字节；非对齐或小于固定字段的 Size 在 handler 层严格定位 ErrInvalidEMF，声明超出实有字节定位 ErrTruncated；允许对齐的声明 padding，忽略声明范围外字节。严格拒绝不绘制、不改 DC/path，兼容 handler 写单条诊断并跳过（真实 wire 的非严格 scanner 对基本结构错误可静默停止）。 固定字段仅需公共 8 字节头，无额外负载。TestFixedGeomRecordsFraming 覆盖合法回放进入既有 widen 算法；recorder 回归仅检查默认画笔对两点开放路径得到五点 pending path 且 inPath 维持 false。 路径录制/加宽批次（s12~s13）：playWidenPath 取 dc.penWidth()（NULL 笔仍按 1 加宽）与 path.lineSegments()（曲线先经 flattenCubic 展平为折线段），每段按法向 ±w/2 生成一个封闭四边形（Move+3 点+Close，坐标向零截断），受 MaxPathPoints/5 段数上限约束；结果写回 pending path 并置 path.widened=true，inPath 不变；之后任何 moveTo/lineTo/curveTo/closeFigure/appendFigure 或 ENDPATH 后的新图元都会清 widened；FILLPATH 在 Raster 与 RenderBackend 均对 widened 路径按非零环绕填充（即使 polyFillMode 为 ALTERNATE），STROKEPATH 描边仍逐段 strokeLine。ABORTPATH 丢弃并复位、SAVEDC/RESTOREDC 恢复 widened 与点集。实跑证据：TestClipPathWiden* 6 项、TestClipPathStreamWidenClip（非零环绕快照、ALTERNATE 下 widened 仍按非零）、TestClipPathStreamClipCombinationAndState、TestClipPathStreamTransformsAndScale、TestClipPathRendererBackendFillStroke（宽笔参数与 widened 读参数）、TestClipPathRendererVectorSVGAndRaster（WIDENPATH 后 SVG fill-rule=nonzero）、TestClipPathInPathAppendsClearWidened、TestClipPathEndAndAbortState、TestClipPathWidenFillUnion、TestClipPathWidenConsumingRecordsResetState、TestClipPathWidenSaveRestore 均通过；go test -count=1 ./... 通过。批量回归 s12b→s13：emfrec-path-widen meanAbs 42.5986→32.359、IoU 0.8398→0.9172，emfrec-path-widen-outline 保持 20.2253（较 s12 的 49.3776 改善），路径展平/中止诊断归零。残余限制：不做端帽形状、连接样式、斜接限制或虚线；旋转/剪切/非均匀缩放下的法向与宽度按设备空间直线近似；每段独立四边形未做并集轮廓；未与真实 GDI 描边等价性差分。语义/测试状态仍保守保持“未审计”。"
     },
     {
       "id": "MS-EMF:record:67",
@@ -2487,26 +2559,64 @@
         "chapter": "§2.1.1",
         "url": "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emf/"
       },
-      "structureStatus": "未审计",
+      "structureStatus": "结构完成",
       "semanticStatus": "未审计",
       "testStatus": "未审计",
       "implementationFiles": [
         "records.go",
         "names.go",
-        "records_play.go"
+        "records_play.go",
+        "records_play_geom.go",
+        "clip_expr.go",
+        "dc.go",
+        "path.go",
+        "raster.go",
+        "device_render.go"
       ],
       "testFiles": [
         "core_test.go",
         "clip_records_test.go",
-        "records_play2_test.go"
+        "records_play2_test.go",
+        "clip_path_mask_test.go",
+        "clip_path_widen_test.go",
+        "clip_path_expr_test.go",
+        "clip_path_stream_test.go",
+        "clip_path_renderer_test.go"
       ],
       "testNames": [
         "TestRecordNames",
         "TestClipRecordsSelectClipPathPolicy",
         "TestClipRecordsFullStream",
-        "TestPlayRecordClipAndState"
+        "TestPlayRecordClipAndState",
+        "TestClipPathMaskBitIndexing",
+        "TestClipPathMaskGeometry",
+        "TestClipPathMaskDegenerate",
+        "TestClipPathMaskCache",
+        "TestClipPathWidenPointSet",
+        "TestClipPathInPathAppendsClearWidened",
+        "TestClipPathEndAndAbortState",
+        "TestClipPathWidenFillUnion",
+        "TestClipPathWidenConsumingRecordsResetState",
+        "TestClipPathWidenSaveRestore",
+        "TestClipPathExprEffectiveNode",
+        "TestClipPathExprCombineNode",
+        "TestClipPathExprPathClipRegion",
+        "TestClipPathExprOffsetClipNode",
+        "TestClipPathExprBoundsAndAllows",
+        "TestClipPathExprCacheInvalidation",
+        "TestClipPathExprDeviceClipQueries",
+        "TestClipPathExprDCCloneAndSaveRestore",
+        "TestClipPathExprLegacyCompatRecords",
+        "TestClipPathStreamRecordingDrawsNothing",
+        "TestClipPathStreamSelectClipPathRaster",
+        "TestClipPathStreamClipCombinationAndState",
+        "TestClipPathStreamWidenClip",
+        "TestClipPathStreamTransformsAndScale",
+        "TestClipPathRendererBackendFillStroke",
+        "TestClipPathRendererBackendClipIgnored",
+        "TestClipPathRendererVectorSVGAndRaster"
       ],
-      "notes": "本地实现仅登记记录并校验参数：要求 12 字节记录头和 4 字节 RegionMode；定向测试覆盖截断、额外字节、非法模式、严格/兼容诊断且不改状态。合法记录随后始终按 UnsupportedPolicy 报告 UnsupportedError/诊断或忽略，不把路径或其外接矩形当作裁剪区域，不修改 clip/meta、关闭中的路径或绘制设备。该记录有意不实现路径裁剪，现有真实全流测试显式使用 UnsupportedWarn 并在 SELECTCLIPPATH 处期望一条诊断，不能描述为严格零诊断全流。本轮新增的完整裁剪流种子参与 FuzzIsEMFAndValidate 的 25s、parallel=1 有界运行（该 target 实际 307269 次执行，PASS），新增 1 条单记录体种子参与 FuzzRecordStream 的 25s、parallel=1 有界运行（该 target 实际 80982 次执行，PASS）；未观察到 crash/hang，仅说明不崩溃/挂起，不代表路径裁剪已支持。结构、语义、测试状态保守保持“未审计”。"
+      "notes": "路径裁剪已实现（s12~s13），取代早先“仅登记并按 UnsupportedPolicy 报告”的行为：记录仍需 12 字节头与 RgnAnd..RgnCopy 合法 RegionMode，截断/额外字节/非法模式沿用原严格与兼容诊断测试。回放时 selectClipPath 取 pending path 的 polygons()，把每个环顶点经 dc.toDevice 固化为设备空间快照 clipPathRegion（含当时 evenOdd = polyFillMode!=WINDING 且非 widened 的填充规则快照），空路径为 no-op；不消费记录路径（pts/inPath/current 保持）。安装时用 effectiveClipNode 把旧 clip/meta 矩形归一为 gdiClipRects 节点，再由 combineClipNode 按 RGN_AND/OR/XOR/DIFF/COPY 与新 gdiClipPath 组合成 clipNode 树（clip_expr.go：rects/path/and/or/xor/diff），commitClipExpr 写入 dc.clipExpr 并清旧 clip/meta。无界默认裁剪下 AND 得到路径节点，OR/XOR/DIFF 经 clipUnsupported 按 UnsupportedPolicy 报告（严格失败、Warn 写诊断、Ignored 忽略且不提交）。Raster 端 rasterizeClipPath 按像素中心单采样（even-odd 两两配对、winding 按边方向累加），生成位图 clipMask（bounds/stride/uint64 bits/ink 包围盒，按节点指针缓存），exprAllows 逐像素求值，inClip/clipBounds/inClipBounds 接入 fillRect/fillRectF/fillSpanROP/plot/setPixel/pattern/区域等全部绘制入口；exprBounds 提供包围盒估计。INTERSECTCLIPRECT/EXCLUDECLIPRECT/OFFSETCLIPRGN/EXTSELECTCLIPRGN 在 clipExpr 存在时以 and/diff/offset/COPY/OR/XOR/DIFF 组合保持表达式（offsetClipNode 仅移动 rect 节点、路径快照不移动，坐标越界报 ErrResourceLimit），空 RgnCopy 清空表达式，SETMETARGN 在表达式下 no-op；SAVEDC/RESTOREDC clone/恢复 clipExpr（路径共享不可变快照）。批量回归 s12b→s13：sample-clip-gdi 由 major-diff（meanAbs 22.8709、IoU 0.8476、gt16 10500）改善为 near（0.3214、0.9901、gt16 606、gt48 2），EMF+ 渐变裁剪样本 sample-gradient-clip 仍 minor；SELECTCLIPPATH 相关诊断由 4 条/4 文件降为 0，四个样本（path-abort/path-flatten/path-widen/sample-clip-gdi）均严格回放零诊断。实跑证据：clip_path_expr_test.go 9 项、clip_path_mask_test.go 4 项、clip_path_stream_test.go 5 项（录制期不绘制、SELECTCLIPPATH 光栅结果对照独立 oracle、AND/OR/XOR/DIFF/COPY 与旧矩形/元区域组合、EXTSELECTCLIPRGN 各模式、OFFSETCLIPRGN、空 RgnCopy、SETMETARGN、SAVEDC/RESTOREDC、世界变换/缩放快照）、clip_path_renderer_test.go 3 项、clip_path_widen_test.go 6 项与既有 TestClipRecordsSelectClipPathPolicy/TestClipRecordsFullStream/TestPlayRecordClipAndState 一并通过；go test -count=1 ./... 通过。已由 TestClipPathRendererBackendClipIgnored 与 TestClipPathRendererVectorSVGAndRaster 固化的限制：RenderBackend/SVG 矢量后端不读取 EMF clip/clipExpr/metaClip，不输出 clipPath/defs，裁剪表达式只影响 Raster；Raster 无抗锯齿、像素中心单采样；旋转/剪切下 gdiClipRects 以设备轴对齐包围盒近似；widen 路径仅矩形四边形近似；开放 figure 入路径按闭合区域。结构状态更新为结构完成，语义/测试状态保守保持“未审计”（未做真实 GDI 差分与完整规范审计）。"
     },
     {
       "id": "MS-EMF:record:68",

@@ -31,6 +31,12 @@ type RasterDevice struct {
 	clipWindow   [4]int32
 	clipView     [4]int32
 	clipScale    float64
+	// clipExprSrc 记录上次 inClip 缓存对应的裁剪表达式指针；路径裁剪掩码
+	// 按不可变节点缓存（图像尺寸在 beginPlayback 后不变）。
+	clipExprSrc *clipNode
+	clipMasks   map[*clipNode]*clipMask
+	// clipExprRects 缓存 clipOpRects 节点在当前变换下的设备矩形。
+	clipExprRects map[*clipNode][]image.Rectangle
 }
 
 func NewRasterDevice(maxW, maxH float64) *RasterDevice {
@@ -94,6 +100,9 @@ func (d *RasterDevice) beginPlayback(e *EMF) {
 	d.clipMetaSet = false
 	d.clipOverride = nil
 	d.clipRects = nil
+	d.clipExprSrc = nil
+	d.clipMasks = nil
+	d.clipExprRects = nil
 }
 
 func (d *RasterDevice) endPlayback() {}
@@ -101,7 +110,7 @@ func (d *RasterDevice) endPlayback() {}
 // effectiveClipBounded reports whether the DC clip/meta pair imposes any
 // restriction. nil denotes unbounded; a non-nil empty region is empty.
 func effectiveClipBounded(dc *deviceContext) bool {
-	return dc.clip != nil || (dc.metaSet && dc.metaClip != nil)
+	return dc.clipExpr != nil || dc.clip != nil || (dc.metaSet && dc.metaClip != nil)
 }
 
 func maxInt32(a, b int32) int32 {
@@ -124,6 +133,10 @@ func minInt32(a, b int32) int32 {
 // bands; pairwise intersection is therefore sufficient when both are finite.
 // Legacy raw rectangular lists remain accepted for internal Raster callers.
 func forEachEffectiveClipRect(dc *deviceContext, fn func(RectL)) bool {
+	if dc.clipExpr != nil {
+		// 表达式裁剪（可能含路径）由 exprAllows/exprBounds 处理，这里不产出矩形。
+		return false
+	}
 	if !effectiveClipBounded(dc) {
 		return false
 	}
@@ -219,6 +232,37 @@ func deviceCoverBounds(dc *deviceContext, rc RectL, bounds image.Rectangle) imag
 	return devicePixelBounds(minX, minY, maxX, maxY, bounds)
 }
 
+// syncClipCache 把设备裁剪缓存与 DC 当前裁剪状态及变换输入对齐；裁剪指针、
+// 变换或超采样倍率任一变化时重建矩形缓存并丢弃表达式矩形映射。inClip 与
+// inClipBounds 都先调用它，避免包围盒估计读到变换改变前残留的矩形映射。
+func (d *RasterDevice) syncClipCache(dc *deviceContext) {
+	window := [4]int32{dc.windowOrg.X, dc.windowOrg.Y, dc.windowExt.CX, dc.windowExt.CY}
+	view := [4]int32{dc.viewOrg.X, dc.viewOrg.Y, dc.viewExt.CX, dc.viewExt.CY}
+	// struct equality is true for identical NaN bit patterns as well, so even
+	// malformed non-finite transforms cannot cause a perpetual cache miss.
+	if d.clipExprSrc != dc.clipExpr || d.clipSrc != dc.clip || d.clipMetaSrc != dc.metaClip || d.clipMetaSet != dc.metaSet ||
+		d.clipWorld != dc.world || d.clipHasWorld != dc.hasWorld ||
+		d.clipWindow != window || d.clipView != view || d.clipScale != dc.pixelScale {
+		d.clipExprSrc = dc.clipExpr
+		d.clipSrc = dc.clip
+		d.clipMetaSrc = dc.metaClip
+		d.clipMetaSet = dc.metaSet
+		d.clipWorld = dc.world
+		d.clipHasWorld = dc.hasWorld
+		d.clipWindow = window
+		d.clipView = view
+		d.clipScale = dc.pixelScale
+		d.clipRects = d.clipRects[:0]
+		d.clipExprRects = nil
+		forEachEffectiveClipRect(dc, func(rc RectL) {
+			r := deviceCoverBounds(dc, rc, d.img.Bounds())
+			if !r.Empty() {
+				d.clipRects = append(d.clipRects, r)
+			}
+		})
+	}
+}
+
 // inClip 报告设备像素 (x,y) 是否落在当前有效裁剪区域（裁剪区与元区域交集）内。
 // 逻辑矩形映射到设备包围盒后按像素中心采样，并显式夹在目标图像范围内。
 func (d *RasterDevice) inClip(x, y int) bool {
@@ -242,31 +286,12 @@ func (d *RasterDevice) inClip(x, y int) bool {
 		}
 	}
 	dc := &dcl
-	window := [4]int32{dc.windowOrg.X, dc.windowOrg.Y, dc.windowExt.CX, dc.windowExt.CY}
-	view := [4]int32{dc.viewOrg.X, dc.viewOrg.Y, dc.viewExt.CX, dc.viewExt.CY}
-	// struct equality is true for identical NaN bit patterns as well, so even
-	// malformed non-finite transforms cannot cause a perpetual cache miss.
-	if d.clipSrc != dc.clip || d.clipMetaSrc != dc.metaClip || d.clipMetaSet != dc.metaSet ||
-		d.clipWorld != dc.world || d.clipHasWorld != dc.hasWorld ||
-		d.clipWindow != window || d.clipView != view || d.clipScale != dc.pixelScale {
-		d.clipSrc = dc.clip
-		d.clipMetaSrc = dc.metaClip
-		d.clipMetaSet = dc.metaSet
-		d.clipWorld = dc.world
-		d.clipHasWorld = dc.hasWorld
-		d.clipWindow = window
-		d.clipView = view
-		d.clipScale = dc.pixelScale
-		d.clipRects = d.clipRects[:0]
-		forEachEffectiveClipRect(dc, func(rc RectL) {
-			r := deviceCoverBounds(dc, rc, d.img.Bounds())
-			if !r.Empty() {
-				d.clipRects = append(d.clipRects, r)
-			}
-		})
-	}
+	d.syncClipCache(dc)
 	if !effectiveClipBounded(dc) {
 		return true
+	}
+	if dc.clipExpr != nil {
+		return d.exprAllows(dc.clipExpr, dc, x, y)
 	}
 	for _, r := range d.clipRects {
 		if x >= r.Min.X && x < r.Max.X && y >= r.Min.Y && y < r.Max.Y {
@@ -308,9 +333,19 @@ func (d *RasterDevice) clipBounds() image.Rectangle {
 // It never copies clipRects directly, which may retain capacity from a prior
 // region or a different transform.
 func (d *RasterDevice) inClipBounds() image.Rectangle {
+	if d.img == nil {
+		return image.Rectangle{}
+	}
+	if d.emf == nil {
+		return d.img.Bounds()
+	}
 	dc := &d.emf.dc
+	d.syncClipCache(dc)
 	if !effectiveClipBounded(dc) {
 		return d.img.Bounds()
+	}
+	if dc.clipExpr != nil {
+		return d.exprBounds(dc.clipExpr, dc).Intersect(d.img.Bounds())
 	}
 	first := true
 	r := image.Rectangle{}
@@ -390,6 +425,12 @@ func (d *RasterDevice) fillPolygonScan(pts []PointL) {
 // 同一组扫描交点：WINDING 跨环累计有向环绕数，ALTERNATE 全局两两配对，
 // 否则嵌套的内环会被当作独立实心多边形，无法镂空。
 func (d *RasterDevice) fillRingsScan(rings [][]PointL) {
+	d.fillRingsScanMode(rings, d.emf != nil && d.emf.dc.polyFillMode == WINDING)
+}
+
+// fillRingsScanMode 按显式指定的填充规则扫描多条环：winding 为真时用非零
+// 环绕规则，否则用 ALTERNATE 偶奇规则。复用调用方构造的环切片。
+func (d *RasterDevice) fillRingsScanMode(rings [][]PointL, winding bool) {
 	if d.img == nil || d.emf == nil {
 		return
 	}
@@ -455,7 +496,6 @@ func (d *RasterDevice) fillRingsScan(rings [][]PointL) {
 	if y1 > b.Max.Y {
 		y1 = b.Max.Y
 	}
-	winding := d.emf.dc.polyFillMode == WINDING
 	rop := d.emf.dc.rop2
 	if rop == 0 {
 		rop = R2_COPYPEN
@@ -1025,6 +1065,12 @@ func (d *RasterDevice) fillPath(dc *deviceContext) {
 			continue
 		}
 		rings = append(rings, d.mapPoints(poly))
+	}
+	if dc.path.widened {
+		// WIDENPATH 生成的各段四边形是并集关系，必须按非零环绕填充，
+		// 与 DC 当前的 ALTERNATE/WINDING 设置无关。
+		d.fillRingsScanMode(rings, true)
+		return
 	}
 	d.fillRingsScan(rings)
 }

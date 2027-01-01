@@ -407,7 +407,8 @@ func (b *RenderBackend) fillPath(dc *deviceContext) {
 		return
 	}
 	b.emitPath(dc)
-	b.dev.Fill(b.evenOdd())
+	// WIDENPATH 的点集是各段加宽四边形的并集，按非零环绕求并。
+	b.dev.Fill(!dc.path.widened && b.evenOdd())
 }
 
 func (b *RenderBackend) strokePath(dc *deviceContext) {

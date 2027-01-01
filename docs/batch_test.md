@@ -1,6 +1,6 @@
 # 批量渲染差异测试报告（D:\emf\emf 语料）
 
-> 阶段定位：本报告先完成取证记录，随后按报告优先级**分阶段修改库源码、补测试并做多轮全量回归**。§1~§8 保留为 s1 基线（只测未改）的历史记录，其中的源码行号、状态数字与“修复方向”均指基线时刻；§9 起为各轮修复、回归结果与残留问题记录。取证与回归使用的批量工具与输出位于仓库外临时目录，收尾已清理（见 §2.4 末尾）；仓库只保留本报告、源码与测试。
+> 阶段定位：本报告先完成取证记录，随后按报告优先级**分阶段修改库源码、补测试并做多轮全量回归**。§1~§8 保留为 s1 基线（只测未改）的历史记录，其中的源码行号、状态数字与“修复方向”均指基线时刻；§9 起为各轮修复、回归结果与残留问题记录。取证与回归使用的批量工具与输出保留在仓库外目录 `D:\emf\_batch_harness\` 与 `D:\emf\_batch_out\`，如实记录于 §2.4，**未纳入本仓库**；仓库只保留本报告、源码与测试。
 >
 > 执行环境：Windows / Go 1.26.5 windows/amd64 / Python 3.15.2（Pillow 13.0.0、numpy 2.5.5）/ 库版本：当前工作区 `github.com/jilieryuyi/go-emf`（基线取证时间见 §2.4）
 
@@ -45,8 +45,8 @@ img := dev.Image()                     // *image.Alpha → 实际为 *image.RGBA
 
 ### 2.4 复现方式与证据位置
 
-- 批量工具（仓库外独立 Go 模块，`replace` 指向本仓库，临时产物已清理）：`D:\emf\_batch_harness\`（`main.go`、`compare.py`、`compare2.py`、`summarize.py`、`errsummary.py`、`detail.py`、`scan_compat.py`、`dump2.py`、`dump_emf.py`、`dump_plus1.py`、`probe\main.go`）。
-- 原始结果（仓库外临时目录，已清理）：`D:\emf\_batch_out\`（各轮 `sN\*.png`、`results_sN.json`、`run_sN.log`、`compare_sN.csv`、`compare2_sN.csv` 等；s1 另有 `summary.txt`、`errsummary.txt`、`detail.txt`、`hang_stack.txt`、`hang_goroutines.txt`、`hatch_rotated_plus.txt`）。§10 的数字均取自这些已删除的原始结果，复核需按上方命令重跑。
+- 批量工具（仓库外独立 Go 模块，`replace` 指向本仓库，**当前仍保留**在 `D:\emf\_batch_harness\`）：`main.go`、`go.mod`、`emfbatch.exe`、`emfbatch_check.exe`、`compare.py`、`compare2.py`、`viz2.py`、`vizstack.py`、`dump\`、`probe\`（子目录）与 `__pycache__\`；同目录还归档了 s13 的 `compare2_s13.csv`、`results_s13.json`、`run_s13.log`。早期取证用的若干一次性脚本（如单文件记录转储、诊断汇总类）在后续整理中未保留，不在磁盘上；最终口径以保留的 `main.go`/`compare.py`/`compare2.py`/`emfbatch.exe` 为准。
+- 原始结果（仓库外目录，**当前仍保留**）：`D:\emf\_batch_out\` 的 `s12\`、`s12b\`、`s13\`（各 855 张 PNG）、`results_s12.json`、`results_s12b.json`、`run_s12.log`、`run_s12b.log`、`compare2_s12.csv`、`compare2_s12b.csv`，以及早期遗留的 `chk\`、`probe\`、`probe.json`、`viz\`、`viz2\`、`canvas_anom.txt`、`ff_dump.txt`、`hatch_view.txt`、`widen_dump.txt`、`dump_gdi__emfrec-path-abort.txt`、`dump_sample-clip-gdi.txt`。s13 的 `results_s13.json`、`run_s13.log`、`compare2_s13.csv` 归档在 `D:\emf\_batch_harness\`（与 `emfbatch.exe` 同目录）。全盘仅存 `compare2_s13.csv`、`_batch_out\compare2_s12.csv`、`_batch_out\compare2_s12b.csv` 三份对比 CSV。s1~s11 的逐轮输出在后续整理中已不在磁盘上，**§10 中 s1~s11 的历史数字保留自当时生成的报告与 CSV，无法再从磁盘逐行复算**；s12/s12b/s13 的每个数字均可由上述仍保留的 CSV 复核。所有仓库外产物均为取证保留，未纳入本仓库，语料目录 `D:\emf\emf` 与参考 PNG 均未改动；复核 s1~s11 需按下方命令重跑。
 - s1 复跑命令（需先重建仓库外的 harness 与输出目录，见本节末尾）：
 
 ```powershell
@@ -55,15 +55,28 @@ cd D:\emf\_batch_harness
 python compare.py D:\emf\_batch_out\results_s1.json D:\emf\_batch_out\s1 D:\emf\_batch_out\compare_s1.csv
 ```
 
-- 单文件取证脚本：`python dump_plus1.py <emf全路径> [limit]`（EMF+ 记录）、`python dump2.py <emf全路径> N`（GDI 记录及 ELLIPSE/BITBLT 参数）。文件名需带上述前缀，例如 `emf-converter-main__src____fixtures____gdi__gpx-rec-hatch-rotated.emf`。
+- 单文件取证：s1 阶段曾用仓库外的 Python 脚本 `dump_plus1.py <emf全路径> [limit]`（EMF+ 记录）、`dump2.py <emf全路径> N`（GDI 记录及 ELLIPSE/BITBLT 参数）逐记录转储（文件名需带上述前缀，例如 `emf-converter-main__src____fixtures____gdi__gpx-rec-hatch-rotated.emf`）；这些脚本当前已不在磁盘上，其结论只保留在 §4 与本报告的历史记录中。
 
 **修复阶段的回归补充（s2 起）**：
 
 - 每轮修复后用同一批量器重跑全部 855 个文件：`.\emfbatch.exe -scale 1 -write -out D:\emf\_batch_out\sN -json D:\emf\_batch_out\results_sN.json -timeout 12 -log D:\emf\_batch_out\run_sN.log`，得到 `sN\*.png`、`results_sN.json`（每条含状态、错误/诊断、像素统计与 `renderMs`）与 `run_sN.log`。
 - s1~s6 另用 `python compare.py D:\emf\_batch_out\results_sN.json D:\emf\_batch_out\sN D:\emf\_batch_out\compare_sN.csv` 生成原口径 CSV（参考图拉伸到输出尺寸）。
 - s5 起新增 `compare2.py`（等比对齐口径）：先按宽度因子 `s = refW / outW` 把参考图 LANCZOS 缩放到 `(outW, round(refH/s))`（不放大输出、不再单独压扁高度），白底左上对齐，画布取两图高度并集（其余补白）后比较；CSV 在 `file,status,meanAbs,maxAbs,pixGt16,pixGt16Pct,pixGt48,pixGt48Pct,renderNonWhite,renderUnique,fgInt,fgUnion,fgIou,renderMs` 等原有列之外增加 `alignScale,refScaledW,refScaledH,canvasW,canvasH,refNonWhiteScaled,refFgBelowOut,refFgBBox,renderFgBBox` 等对齐证据列。命令：`python compare2.py D:\emf\_batch_out\results_sN.json D:\emf\_batch_out\sN D:\emf\_batch_out\compare2_sN.csv`。
-- 因此 s5~s11 同时存在两族 CSV：**§10 的逐轮状态/指标以 s1~s4 的 `compare_sN.csv`、s5~s11 的 `compare2_sN.csv` 为主口径**；需要跨 s4→s5 比较时只用同一族的相邻两轮。两族仅对 4 个 pen 样本的状态分类不同（见 §11.4），其余 851 个状态一致，但同一文件的 `meanAbs` 等数值可因对齐方式不同而有差异，引用数值时必须注明轮次/口径。
-- `D:\emf\_batch_harness\` 与 `D:\emf\_batch_out\` 均为仓库外临时产物，收尾已删除；语料目录 `D:\emf\emf` 等未改动。本报告保留了各轮数据与命令，若需重跑须按上述说明重建独立 harness 模块（`replace` 指向本仓库）。`D:\emf\emf` 参考 PNG 的局限仍见 §2.3。
+- 因此 s5~s13 同时存在两族 CSV：**§10 的逐轮状态/指标以 s1~s4 的 `compare_sN.csv`、s5~s13 的 `compare2_sN.csv` 为主口径**；需要跨 s4→s5 比较时只用同一族的相邻两轮。两族仅对 4 个 pen 样本的状态分类不同（见 §11.4），其余 851 个状态一致，但同一文件的 `meanAbs` 等数值可因对齐方式不同而有差异，引用数值时必须注明轮次/口径。
+- 当前 `compare2.py` 的分类判定先看前景（`min(R,G,B)<250`）：两者皆无前景→`both-blank`；仅渲染无→`render-blank`；仅参考无→`ref-blank`；有错误时依次为 `parse-error`/`play-error`/`panic`；否则 `gt48==0 && gt16==0`→`identical`；`pixGt48Pct < 0.05`→`near`（近似一致，不再落入 `major-diff`）；`pixGt48Pct < 2.0`→`minor-diff`；其余 `major-diff`。注意 `identical` 实际要求最大通道差 ≤16 的像素也为 0（文档 §2.2/§3.1 中“最大通道差≤16”是早期 `compare.py` 的旧措辞，以实际判定为准）。s12/s12b 保存的 CSV 状态只有 `major-diff 767 / render-blank 58 / minor-diff 28 / both-blank 1 / identical 1` 五档、未出现 `near`；s13 首次出现 `near` 1 个（`sample-clip-gdi`，`pixGt48Pct 0.0027`，s12b 时仍为 `major-diff`）。由于 s12/s12b 的 CSV 是历史快照，无法据此断定 `near` 分支是在哪一轮加入 `compare2.py` 的，只能确认当前脚本含该分支。
+- s12/s12b/s13 复跑命令（产物当前保留）。**注意：当前代码即 s13 版本，重跑只能复现 s13；用当前代码重跑 s12/s12b 的命令会覆盖历史快照，且输出与当时的 `compare2_s12*.csv` 不再一致，如需保留取证快照不要对 `s12`/`s12b` 重新执行写入**：
+
+```powershell
+cd D:\emf\_batch_harness
+.\emfbatch.exe -scale 1 -write -out D:\emf\_batch_out\s12  -json D:\emf\_batch_out\results_s12.json  -timeout 12 -log D:\emf\_batch_out\run_s12.log
+.\emfbatch.exe -scale 1 -write -out D:\emf\_batch_out\s12b -json D:\emf\_batch_out\results_s12b.json -timeout 12 -log D:\emf\_batch_out\run_s12b.log
+.\emfbatch.exe -scale 1 -write -out D:\emf\_batch_out\s13  -json D:\emf\_batch_out\results_s13.json  -timeout 12 -log D:\emf\_batch_out\run_s13.log
+python compare2.py D:\emf\_batch_out\results_s12.json  D:\emf\_batch_out\s12  D:\emf\_batch_out\compare2_s12.csv
+python compare2.py D:\emf\_batch_out\results_s12b.json D:\emf\_batch_out\s12b D:\emf\_batch_out\compare2_s12b.csv
+python compare2.py D:\emf\_batch_out\results_s13.json  D:\emf\_batch_out\s13  D:\emf\_batch_harness\compare2_s13.csv
+```
+
+- `D:\emf\_batch_harness\` 与 `D:\emf\_batch_out\` 均为仓库外保留的取证产物（未纳入仓库、未删除）；`D:\emf\emf` 语料与参考 PNG 未改动。若需重跑须保证独立 harness 模块的 `replace` 指向当前仓库。`D:\emf\emf` 参考 PNG 的局限仍见 §2.3。
 
 ## 3. 总览结果
 
@@ -322,7 +335,7 @@ Save(0x4025) → TranslateWorldTransform(0x402D) → RotateWorldTransform(0x402F
 | gpx-rec-tsclip-state.emf | gpx | 159x99 / 480x300 | 75.38% | 102.46 | 0.3729 | 223 | P2-6/7 |
 | rop3-grid-hatch.emf | rop3 | 224x223 / 675x675 | 74.73% | 85.76 | 0.8529 | — | P3 |
 
-完整数据见 §10.4 各表（原始 `compare_s1.csv` 等回归产物位于仓库外临时目录，收尾已清理）。
+完整数据见 §10.4 各表（原始 `compare_s1.csv` 等 s1~s11 回归产物在后续整理中已不在磁盘上，历史数字保留自当时报告；当前保留的是 s12/s12b/s13 的 CSV 与输出，位于仓库外目录，见 §2.4）。
 
 ## 6. 表现最好 / 可作回归基准的样本
 
@@ -355,13 +368,13 @@ Save(0x4025) → TranslateWorldTransform(0x402D) → RotateWorldTransform(0x402F
    - **P2 第二梯队**：负视口范围镜像（72 个 compat）、EMF+ 相对坐标/容器/裁剪（`gpx-rec-relative`/`container`/`tsclip*`）、TS Graphics 压缩记录、Effect 实现与扩边尺寸、半透明合成；
    - **P2 第三梯队**：颜色管理/光照图表（先取证）、EMF_GRADIENTFILL、纹理 clamp、ROP3 图案组合、线帽/虚线几何；
    - **P3**：文本字体（架构性，需先定目标）、旋转/抗锯齿边缘近似（接受或另行增强超采样）。
-3. **下一步（已执行）**：基线报告完成后，后续已按上述优先级分阶段修改库源码、补单元测试并每轮全量回归（s2→s11），详见 §9 修复总览、§10 回归对比与 §11 残留项/取舍。上述 P0/P1 与部分 P2、P3 已完成；EMF+ 渐变/对象/Effect、负视口镜像、调色板实现与文本字体等仍未完成，不应把本报告理解为全部缺陷已解决。基线数字保留在 §1~§8 仅供对照，当前状态以 §10 的 s11 结果为准。
+3. **下一步（已执行）**：基线报告完成后，后续已按上述优先级分阶段修改库源码、补单元测试并每轮全量回归（s2→s13），详见 §9 修复总览、§10 回归对比与 §11 残留项/取舍。上述 P0/P1 与部分 P2、P3 已完成（含 s12~s13 的路径录制、`SELECTCLIPPATH` 路径裁剪、`WIDENPATH` 非零环绕与 `sample-clip-gdi` 近似一致）；EMF+ 渐变/对象/Effect、负视口镜像、调色板设备映射、矢量后端裁剪与文本字体等仍未完成，不应把本报告理解为全部缺陷已解决。基线数字保留在 §1~§8 仅供对照，当前状态以 §10 的 s13 结果为准（s1~s11 历史数值取自当时报告，s12 起可由保留的 CSV 复核）。
 
 ---
 
 ## 9. 修复总览（按阶段）
 
-基线（s1）之后的修改按报告优先级分轮进行（s2→s11）。每轮都：改生产代码 → 在既有测试文件中补定向单测 → `go test ./...` → 用 §2.4 的批量器对 855 个文件全量重渲染并生成 `sN` 输出与 CSV → 与上一轮对比状态、指标与 PNG 哈希。下表“轮次”是回归产物编号，不是提交号（本轮工作统一提交一次）。
+基线（s1）之后的修改按报告优先级分轮进行（s2→s13）。每轮都：改生产代码 → 在既有测试文件中补定向单测 → `go test ./...` → 用 §2.4 的批量器对 855 个文件全量重渲染并生成 `sN` 输出与 CSV → 与上一轮对比状态、指标与 PNG 哈希。下表“轮次”是回归产物编号，不是提交号（本轮工作统一提交一次）。
 
 | 轮次 | 对应缺陷 | 根因与修改要点 | 主要测试证据（文件内真实 `Test*`） |
 |---|---|---|---|
@@ -375,35 +388,47 @@ Save(0x4025) → TranslateWorldTransform(0x402D) → RotateWorldTransform(0x402F
 | s9 | hatch/mono/ExtFloodFill/区域显式画刷（及 PAT 风格化消费） | `hatch.go`：BS_HATCHED 且 Hatch 0..5（HS_HORIZONTAL..HS_DIAGCROSS）按 8×8 掩码逐像素采样（前景/背景/BK_TRANSPARENT/ROP2/brush origin）；`decodeMonoPattern`/`monoPattern` 解码 EMR_CREATEMONOBRUSH 的 1bpp 位图（set 位=背景色，clear 位=文字色/透明跳过）；DIB 图案保留 alpha 并逐像素平铺；`playExtFloodFill` 修正 wire 字段偏移（Start PointL@8、Color@16、Mode@20）并校验 FloodFillMode；`raster.go floodFill` 改用 `resolveColor`/画刷采样/ROP2；区域显式画刷（region_ops_raster.go `regionBrushSampleAt`/`regionBrushHasInk`）与 insideframe 也消费上述采样（records_play.go、hatch.go、types.go、raster.go、region_ops_raster.go、region_ops.go、insideframe.go） | 新增 `hatch_test.go`（12 个，含 `TestHatchMasksAndOrigins`、`TestDecodeMonoPattern`、`TestRasterHatchRectangleOpaqueTransparentAndROP`、`TestRasterMonoBrushRectangleAndPolygon`、`TestRegionExplicitBrushesHatchMonoAndOrigin` 等）；`floodfill_test.go` 扩充到 13 个（含 `TestExtFloodFillWireFieldOrder`、`TestFloodFillMatchesReferenceBFS`、`TestFloodFillPatternTilingAndAlpha` 等）；`region_ops_test.go`（10 个）、`region_ops_wire_test.go` |
 | s10 | ROP3/PatBlt/StretchBlt/StretchDIBits/SETDIB 扫描线 | 新增 `rop3.go`（256 项 ROP3 真值表 `rop3Byte/rop3RGB/rop3NeedsP/rop3NeedsS`）、`rop3_raster.go`：Raster 的 `patBltROP3`（P=画刷不透明采样、S=白、D=目标）、`stretchROP`（S=源快照双线性采样强制不透明、P=画刷、逐像素真值表不透明写回并遵循裁剪；支持 BITBLT/STRETCHBLT/STRETCHDIBITS 的非拷贝 ROP）、`drawDIBScanlines`（逐扫描线写像素、超采样 cell×cell、原样 RGBA 不混合）；新增 `dib_scanlines.go`：`playSetDIBitsToDevice`/`decodeSetDIBRows` 解码 1~32bpp、BI_RGB/BI_BITFIELDS、12~124 字节头、top-down、clrUsed 调色板、GM_COMPATIBLE 行映射与 xSrc 裁剪；`playBitmapRecord`/`playBitBlt`/`playStretchDIBits`/`playPatBlt`/`playPatBltFromRecord` 按记录分派，旧/矢量后端保持原有近似（device_render.go、records_play.go、dib.go、raster.go） | 新增 `rop3_test.go`（20 个，含 `TestRop3ByteTable`、`TestRop3NamedOperations`、`TestRop3PatBltSolidExhaustive`、`TestRop3StretchROPDevice`、`TestRop3StretchDIBitsWire`、`TestRop3LegacyDeviceFallback`、`TestRop3RenderBackendDispatch` 等）；新增 `setdib_test.go`（17 个，含 `TestSetDIBDecodeScanlinePlacement`、`TestSetDIBPaletteClampAndTruncation`、`TestSetDIBPaletteCoreHeader`、`TestSetDIBBitfields*`、`TestSetDIBPlaybackDispatch`、`TestSetDIBRasterDeviceScanlines`、`TestClipRasterDIRECTWireSetsDIBitsToDevice` 等，内置独立解码 oracle） |
 | s11 | 契约测试补齐与复核 | 复核各轮改动的契约边界与既有测试断言（对象表 wire、区域、DIB、状态记录快照等），补齐/校正测试；无新增生产行为改动 | 见 §10.7 `go test -count=1 ./...` 与 `go vet ./...` |
+| s12 / s12b / s13 | `BEGINPATH…ENDPATH` 录制期绘制、`SELECTCLIPPATH` 真路径裁剪、`ROUNDRECT`/弧族入路径、`WIDENPATH` | 三轮是同一批工作区改动（尚未单独提交，按全量回归产物编号区分）。`records_play_geom.go`：`RECTANGLE`/`ELLIPSE`/`ROUNDRECT` 及 `ARC`/`CHORD`/`PIE` 在 `inPath` 时改为 `appendFigure` 写入 pending path 而不立即绘制（`SETPIXELV` 例外仍立即绘制）；`BEGINPATH` 重置路径，`ABORTPATH` 丢弃并清 `widened`，`FILLPATH/STROKEPATH/STROKEANDFILLPATH` 消费后 reset 并退出 `inPath`。`records_play.go`：`selectClipPath` 取代原先的 `clipUnsupported`； `polygons()` 经 `toDevice` 固化为设备空间 `clipPathRegion`（记录当时 `evenOdd = polyFillMode!=WINDING && !widened`），以 `gdiClipPath` 节点经 `combineClipNode` 与旧矩形/表达式按 AND/OR/XOR/DIFF/COPY 组合；无界默认裁剪下 OR/XOR/DIFF 走 `clipUnsupported`；空路径 no-op；不消费路径。新增 `clip_expr.go`：`gdiClipOp`、`clipNode`（rects/path/and/or/xor/diff）、`effectiveClipNode`、`pathClipRegion`、像素中心单采样 `rasterizeClipPath`/`clipMask`、`exprAllows`/`exprBounds`、`offsetClipNode`。`path.go`：`widened` 标记、`clearWidened`、`curveTo`、`appendFigure`、`polygons` 支持曲线展平；`playWidenPath` 写 `widened=true` 并换用 `lineSegments` 逐段生成四边形；`fillPath` 对 widened 按非零环绕。`dc.go`/`raster.go`/`records_play.go`：`clipExpr` 字段、`clone`/`SAVEDC`/`RESTOREDC` 恢复表达式、`INTERSECTCLIPRECT/EXCLUDECLIPRECT/OFFSETCLIPRGN/EXTSELECTCLIPRGN/SETMETARGN` 在表达式下的组合或 no-op、`inClip`/`clipBounds`/`inClipBounds` 接入全部 Raster 绘制入口。`device_render.go`：`fillPath` 对 widened 路径强制非零环绕。**s12 首版使 5~6 个样本指标回退**（见 s12b）。同轮修复首版两个实现缺陷：`clipMask.at` 位索引错误与 `clipExprRects` 缓存未随变换失效 | 新增 `clip_path_mask_test.go` 4 项、`clip_path_widen_test.go` 6 项、`clip_path_expr_test.go` 9 项 |
+| s12b | s12 首版回退修正 | 修正 s12 首版导致的路径录制/加宽与裁剪组合回退：`emfrec-path-abort`、`emfrec-path-widen-outline`、`raster-paths`、`sample-clip-gdi` 的像素指标恢复到 s11 记录值；`emfrec-path-flatten` 停在 33.9525（s11 为 33.8075，s12 首版即为此值）；`emfrec-path-widen` 反而由 s11/s12 的 65.4326 改善到 42.5986。状态计数与诊断构成与 s12 相同 | 定向测试同上 |
+| s13 | （同一工作区的最终代码状态）全量回归 | 相对 s12b 的实测差异：`emfrec-path-flatten` 33.9525→21.2836（IoU 0.7943→0.8984）、`emfrec-path-widen` 42.5986→32.359（IoU 0.8398→0.9172）、`sample-clip-gdi` 22.8709→0.3214（IoU 0.8476→0.9901，gt48 10000→2，major-diff→near）、`emfrec-path-abort` 仅诊断 1→0（像素不变）；`emfrec-path-widen-outline`（20.2253）与 `raster-paths`（14.9378）保持 s12b 的数值（即 s11 记录值）。合计 4 行变化，其余 851 行除 `renderMs` 外所有指标列不变 | 新增 `clip_path_stream_test.go` 5 项、`clip_path_renderer_test.go` 3 项；§10.7 全量实测 |
 
-说明：`docs/protocol-coverage.json` 仅同步记录本轮涉及条目的实现/测试位置与说明，所有条目的结构/语义/测试三状态保持原值（未宣称完成规范审计）。既有契约 `TestExtCreatePenRenderPatternAndHatchStaySolid`、SVG/RenderBackend 回调相关断言未被削弱。
+各轮回归产物对应关系：三轮全量产物（CSV/JSON/PNG）分别保存为 s12、s12b、s13，对应同一批未提交改动在不同修订时刻的快照；中间快照未单独提交，因此本表只按可复核的产物差异描述。s13 之后工作区未再改生产代码，仅整理文档与台账；s13 产物可用当前代码按 §2.4 命令复现，s12/s12b 为历史快照，不能用最终代码重新生成相同数值。
+
+说明：`docs/protocol-coverage.json` 仅同步记录本轮涉及条目的实现/测试位置与说明。台账已同步 `EMR_SELECTCLIPPATH`（记录 67，`structureStatus` 更新为“结构完成”，语义/测试仍“未审计”）与 `EMR_WIDENPATH`/`EMR_FLATTENPATH`（记录 65/66，三状态保持原值）的 `implementationFiles`/`testFiles`/`testNames`/`notes`，登记 `clip_expr.go` 与 5 个新测试文件；其余条目的结构/语义/测试三状态保持原值（未宣称完成规范审计）。既有契约 `TestExtCreatePenRenderPatternAndHatchStaySolid`、SVG/RenderBackend 回调相关断言未被削弱；矢量后端忽略 EMF 裁剪的状态由新测试显式固化，而非悄悄放宽。
 
 ## 10. 回归结果对比
 
 ### 10.1 逐轮状态分布（855 个文件）
 
-两轮 CSV 族口径见 §2.4：s1~s6 取 `compare_sN.csv`，s5~s11 取 `compare2_sN.csv`（等比对齐）。s6 两族状态计数相同但个别 pen 样本归类不同，见 §11.4。
+两轮 CSV 族口径见 §2.4：s1~s6 取 `compare_sN.csv`，s5~s13 取 `compare2_sN.csv`（等比对齐）。s6 两族状态计数相同但个别 pen 样本归类不同，见 §11.4。s12/s12b/s13 为当前保留在磁盘、可逐行复核的三轮（均为 `compare2.py` 口径，s13 新增 `near` 列）。
 
-| 轮次 | 口径 | major-diff | render-blank | minor-diff | parse-error | play-error | both-blank | identical | 输出 PNG 数 |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| s1 基线 | compare | 597 | 44 | 24 | 45 | 143 | 1 | 1 | 667 |
-| s2 | compare | 597 | 44 | 25 | 45 | 142 | 1 | 1 | 668 |
-| s3 | compare | 761 | 58 | 27 | 5 | 2 | 1 | 1 | 848 |
-| s4 | compare | 762 | 58 | 27 | 5 | 1 | 1 | 1 | 849 |
-| s5 | compare | 763 | 58 | 27 | 5 | 0 | 1 | 1 | 850 |
-| s6 | compare | 762 | 58 | 28 | 5 | 0 | 1 | 1 | 850 |
-| s5 | compare2 | 763 | 58 | 27 | 5 | 0 | 1 | 1 | 850 |
-| s6 | compare2 | 762 | 58 | 28 | 5 | 0 | 1 | 1 | 850 |
-| s7 | compare2 | 762 | 58 | 28 | 5 | 0 | 1 | 1 | 850 |
-| s8 | compare2 | 767 | 58 | 28 | 0 | 0 | 1 | 1 | 855 |
-| s9 | compare2 | 767 | 58 | 28 | 0 | 0 | 1 | 1 | 855 |
-| s10 | compare2 | 767 | 58 | 28 | 0 | 0 | 1 | 1 | 855 |
-| s11 | compare2 | 767 | 58 | 28 | 0 | 0 | 1 | 1 | 855 |
+| 轮次 | 口径 | major-diff | render-blank | minor-diff | parse-error | play-error | both-blank | identical | near | 输出 PNG 数 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| s1 基线 | compare | 597 | 44 | 24 | 45 | 143 | 1 | 1 | — | 667 |
+| s2 | compare | 597 | 44 | 25 | 45 | 142 | 1 | 1 | — | 668 |
+| s3 | compare | 761 | 58 | 27 | 5 | 2 | 1 | 1 | — | 848 |
+| s4 | compare | 762 | 58 | 27 | 5 | 1 | 1 | 1 | — | 849 |
+| s5 | compare | 763 | 58 | 27 | 5 | 0 | 1 | 1 | — | 850 |
+| s6 | compare | 762 | 58 | 28 | 5 | 0 | 1 | 1 | — | 850 |
+| s5 | compare2 | 763 | 58 | 27 | 5 | 0 | 1 | 1 | — | 850 |
+| s6 | compare2 | 762 | 58 | 28 | 5 | 0 | 1 | 1 | — | 850 |
+| s7 | compare2 | 762 | 58 | 28 | 5 | 0 | 1 | 1 | — | 850 |
+| s8 | compare2 | 767 | 58 | 28 | 0 | 0 | 1 | 1 | — | 855 |
+| s9 | compare2 | 767 | 58 | 28 | 0 | 0 | 1 | 1 | — | 855 |
+| s10 | compare2 | 767 | 58 | 28 | 0 | 0 | 1 | 1 | — | 855 |
+| s11 | compare2 | 767 | 58 | 28 | 0 | 0 | 1 | 1 | — | 855 |
+| s12 | compare2（首版路径裁剪） | 767 | 58 | 28 | 0 | 0 | 1 | 1 | 0 | 855 |
+| s12b | compare2（回退修正） | 767 | 58 | 28 | 0 | 0 | 1 | 1 | 0 | 855 |
+| s13 | compare2（最终工作区） | 766 | 58 | 28 | 0 | 0 | 1 | 1 | 1 | 855 |
 
-- **错误全部归零**：s1 的 188 个未出图文件（45 parse-error + 143 play-error）到 s8 全部进入渲染阶段并产出 PNG（s8 起输出 855 张）；s8~s11 无 parse-error、无 play-error、无 panic、无超时。
-- 卡死的直接原因（P0）在 s2 解决：`gpx-rec-hatch-rotated` 从 `TIMEOUT: exceeded 12s` 变为约零点几秒出图（s11 全量渲染合计 11420 ms，单文件最大 455 ms `effect-blur-expanded`；s10 合计 11951 ms、最大 478 ms；s1 合计 17574 ms 中仅该超时样本就占 12000 ms）。注意其出图结果仍是 major-diff（见 §10.4），P0 修复只解决卡死/膨胀与 Save/Restore 状态簿记，不等于阴影图案已正确。
-- 状态计数看似“major-diff 增加、minor-diff 略增”：实质是原先无法回放的 188 个文件恢复出图后被重新分类（多数为 major-diff，少数 render-blank/minor-diff），并非原可出图样本大面积退化；原可出图样本中唯一状态变化见 §10.3。
-- 需要强调：**状态码只反映 gt48% 阈值**。s8→s11 状态计数完全不变，但 s9、s10 均实际改变了一批文件的像素与指标（既有大幅改善也有回落），详见 §10.3~§10.5。
+- s1~s11 的 `near` 列以 `—` 表示当时口径没有该档（历史 CSV 已不在磁盘，不能复核当时脚本是否含该分支）；s12/s12b 的保留 CSV 中 `near` 计数为 0，状态集合与 s11 完全相同；s13 的 766+58+28+1+1+1+0+0 = 855，首次出现 `near` 1（`sample-clip-gdi`，由 s12b 的 major-diff 迁移而来）。
+- s12/s12b/s13 三行均来自 `D:\emf\_batch_out\compare2_s12.csv`、`compare2_s12b.csv` 与 `D:\emf\_batch_harness\compare2_s13.csv` 逐行统计；三轮 `parseErr/playErr/panic` 均为 0，`outW/outH` 非空 855 行，输出 PNG 各 855 张。
+
+- **错误全部归零**：s1 的 188 个未出图文件（45 parse-error + 143 play-error）到 s8 全部进入渲染阶段并产出 PNG（s8 起输出 855 张）；s8~s13 无 parse-error、无 play-error、无 panic、无超时（s12/s12b/s13 三份 CSV 的 `parseErr/playErr/panic` 列逐行为空，JSON 中亦无错误条目）。
+- 卡死的直接原因（P0）在 s2 解决：`gpx-rec-hatch-rotated` 从 `TIMEOUT: exceeded 12s` 变为约零点几秒出图（s11 全量渲染合计 11420 ms，单文件最大 455 ms `effect-blur-expanded`；s10 合计 11951 ms、最大 478 ms；s1 合计 17574 ms 中仅该超时样本就占 12000 ms）。注意其出图结果仍是 major-diff（见 §10.4），P0 修复只解决卡死/膨胀与 Save/Restore 状态簿记，不等于阴影图案已正确。s12/s12b/s13 的批次耗时见下。
+- s12/s12b/s13 耗时（保留日志与 CSV 实测）：批次总耗时 s12 26.042s、s12b 24.943s、s13 25.727s（各 855 个文件）；CSV `renderMs` 合计 s12 12242 ms（最大 494 ms `effect-blur-expanded`）、s12b 11794 ms（最大 475 ms 同文件）、s13 12283 ms（最大 474 ms 同文件；其后 `texture-fill-compressed` 194 ms、`gpx-texture-flipy` 100 ms、`pen-axis-scale-3x2-w4` 99 ms、`pen-axis-scale-4x1-w4` 95 ms）。批次耗时含进程启动、解析、写 855 张 PNG 与 JSON，与 CSV 的纯渲染毫秒合计不是同一口径；三轮均无新增超时或性能退化迹象。
+- 状态计数看似“major-diff 增加、minor-diff 略增”：实质是原先无法回放的 188 个文件恢复出图后被重新分类（多数为 major-diff，少数 render-blank/minor-diff），并非原可出图样本大面积退化；原可出图样本中唯一状态变化见 §10.3。s12/s12b→s13 仅 `sample-clip-gdi` 由 major-diff 迁为 near。
+- 需要强调：**状态码只反映前景与 gt48% 阈值**。s8→s11 状态计数完全不变，但 s9、s10 均实际改变了一批文件的像素与指标（既有大幅改善也有回落）；s12/s12b/s13 状态计数几乎不变，但 s12b→s13 有 4 个文件指标实际变化（§10.3、§10.4），详见 §10.3~§10.5。
 
 ### 10.2 错误与诊断归零过程
 
@@ -416,7 +441,7 @@ Save(0x4025) → TranslateWorldTransform(0x402D) → RotateWorldTransform(0x402F
 | s5~s7 | 5（region，待 s8） | 0 |
 | s8~s11 | 0 | 0 |
 
-s11 的 `Diagnostics()` 与 s10 完全相同：**1266 条 / 177 个文件**，全部为 8 类提示性诊断，无残缺消息、无 `error` 字段。s1 为 1261 条/172 文件；新增的 5 条来自 5 个原先在解析/回放阶段就失败、现可进入渲染的文件：`emfrec-palette-index`（+1 `REALIZEPALETTE`，s4 起）、`emfrec-path-abort`/`-flatten`/`-widen`（各 +1 `SELECTCLIPPATH`，s3 起）与 `emfrec-fillrgn-scaled`（+1 Raster 区域缩放，s8 起）；其余诊断集合逐文件不变。逐轮条数/文件数：s1、s2 为 1261/172；s3 1264/175；s4~s7 1265/176；s8~s11 1266/177。其余 678 个文件零诊断（大量差异仍是静默近似）：
+s11 的 `Diagnostics()` 与 s10 完全相同：**1266 条 / 177 个文件**，全部为 8 类提示性诊断，无残缺消息、无 `error` 字段。s1 为 1261 条/172 文件；新增的 5 条来自 5 个原先在解析/回放阶段就失败、现可进入渲染的文件：`emfrec-palette-index`（+1 `REALIZEPALETTE`，s4 起）、`emfrec-path-abort`/`-flatten`/`-widen`（各 +1 `SELECTCLIPPATH`，s3 起）与 `emfrec-fillrgn-scaled`（+1 Raster 区域缩放，s8 起）；其余诊断集合逐文件不变。逐轮条数/文件数：s1、s2 为 1261/172；s3 1264/175；s4~s7 1265/176；s8~s11 1266/177。**s12/s12b 逐条读取 `results_s12.json`/`results_s12b.json` 的 `diags` 与 s11 完全相同（1266 条/177 文件/8 类）；s13 为 1262 条/173 文件/7 类**：`SELECTCLIPPATH requires non-rectangular path region geometry; not implemented` 的 4 条全部消失（`emfrec-path-abort`、`emfrec-path-flatten`、`emfrec-path-widen`、`sample-clip-gdi` 均零诊断），其余 7 类条数与文件数不变（`EmfPlusDrawImagePoints…` 1210、type 3 为 20、type 2 为 14、type 1 为 12、type 5 为 3、`REALIZEPALETTE` 2、Raster 区域 1）。带诊断文件 177→173（减少的 4 个即上述 emfrec×3 与 emf×1）。其余 682 个文件零诊断（大量差异仍是静默近似）。**下表条数与文件数为 s13 实测**：
 
 | 诊断消息 | 条数 | 文件数 | 代表文件 |
 |---|---:|---:|---|
@@ -425,14 +450,13 @@ s11 的 `Diagnostics()` 与 s10 完全相同：**1266 条 / 177 个文件**，�
 | `unable to decode EMF+ object type 2`（Pen/自定义线帽） | 14 | 2 | `gpx-rec-customcap`、`gpx-rec-customcap-aa` |
 | `unable to decode EMF+ object type 1`（PathGradient） | 12 | 12 | `grad-path-focus-{0-50,100-25,25-100,50-0}`（及 `-ellipse-`、`-triangle-` 变体） |
 | `unable to decode EMF+ object type 5`（Image/JPEG） | 3 | 3 | `codec-jpeg-12bit-playback`、`codec-jpeg-arith-prog-420-dri2-playback`、`codec-jpeg-arithmetic-playback` |
-| `SELECTCLIPPATH requires non-rectangular path region geometry; not implemented` | 4 | 4 | `emfrec-path-abort`、`emfrec-path-flatten`、`emfrec-path-widen`、`sample-clip-gdi` |
 | `REALIZEPALETTE device palette mapping is not implemented` | 2 | 2 | `emfrec-palette-dib`、`emfrec-palette-index` |
 | `Raster region playback requires an axis-aligned positive integer scale and integer translation` | 1 | 1 | `emfrec-fillrgn-scaled` |
-| **合计** | **1266** | **177** | — |
+| **合计（s13）** | **1262** | **173** | — |
 
-注：s1 已有 `REALIZEPALETTE` 1 条（`emfrec-palette-dib`）与 `SELECTCLIPPATH` 1 条（`sample-clip-gdi`）；上表 s11 的两项分别为 2 条与 4 条，增量即上述新进入渲染的 4 个文件。
+注：s1 已有 `REALIZEPALETTE` 1 条（`emfrec-palette-dib`）与 `SELECTCLIPPATH` 1 条（`sample-clip-gdi`）；s8~s12b 的 `REALIZEPALETTE` 为 2 条、`SELECTCLIPPATH` 为 4 条（其中 3 条是 s3 起新进入渲染的 `emfrec-path-abort`/`-flatten`/`-widen`）；s13 起 `SELECTCLIPPATH` 已归零，`REALIZEPALETTE` 仍为 2 条。s12/s12b 相对 s11 的诊断集合逐条不变（`results_s12.json`/`results_s12b.json` 中仍是 8 种消息、1266 条、177 个文件）；s12b→s13 仅减少 4 条 `SELECTCLIPPATH`。
 
-有诊断的 177 个文件状态分布：plus×major-diff 147、grad×render-blank 12、emfrec×major-diff 6、gpx×render-blank 3、gpx×major-diff 3、codec×render-blank 2、effect×major-diff 2、emf×major-diff 1、codec×both-blank 1。38 个 compat render-blank 与 grad 的 40 个 major-diff 出图样本等均无诊断。
+s13 有诊断的 173 个文件状态分布：plus×major-diff 147、grad×render-blank 12、gpx×render-blank 3、gpx×major-diff 3、emfrec×major-diff 3、codec×render-blank 2、effect×major-diff 2、codec×both-blank 1（合计 173）。按消息来源看，`EmfPlusDrawImagePoints effect flag…` 的 149 个文件 = effect 2 + plus 147；`unable to decode EMF+ object type 3` 4 个、type 2 2 个、type 5 3 个（其中 2 个 render-blank、1 个 both-blank）、type 1 12 个（全部 render-blank）；带诊断的 emfrec 3 个为 `emfrec-palette-dib`、`emfrec-palette-index`（`REALIZEPALETTE`）与 `emfrec-fillrgn-scaled`（Raster 区域缩放）。s12b 时另有 `emfrec-path-abort`/`-flatten`/`-widen` 与 `sample-clip-gdi` 带 `SELECTCLIPPATH` 诊断，s13 已全部清零。38 个 compat render-blank 与 grad 的 40 个 major-diff 出图样本等均无诊断。
 
 ### 10.3 逐轮真实像素变化（PNG MD5）与状态迁移
 
@@ -450,16 +474,41 @@ s11 的 `Diagnostics()` 与 s10 完全相同：**1266 条 / 177 个文件**，�
 | s8→s9 | 855 | 14 | 0 | 见下（含回落） |
 | s9→s10 | 855 | 14 | 0 | 见下（ROP3/SETDIB 为主） |
 | s10→s11 | 855 | 0 | 0 | 除 `renderMs` 波动外，855 个指标与 PNG 哈希全部不变 |
+| s11→s12 | 855 | 5（按 CSV 指标列对比 s11 记录值） | 0 | 首版路径裁剪/录制批次。注意：s11 当时的 CSV/PNG 已不在磁盘上，此处只能把 s12 的 CSV 指标列（除 `renderMs`）与 §10 中记录的 s11 数值对照，并非对 PNG 重算 MD5。相对 s11 记录值，首版使 5 行变差：`emfrec-path-abort` 15.7433→44.8887、`emfrec-path-flatten` 33.8075→33.9525、`emfrec-path-widen-outline` 20.2253→49.3776、`raster-paths` 14.9378→23.808、`sample-clip-gdi` 22.8709→23.8909；`emfrec-path-widen` 保持 s11 的 65.4326（尚未体现 s12b 的改善）。其余 849 行与 s11 记录值一致；状态计数与 s11 相同 |
+| s12→s12b | 855 | 6（按 CSV 指标列） | 0 | 修正 s12 首版回退：`emfrec-path-abort`、`emfrec-path-widen-outline`、`raster-paths`、`sample-clip-gdi` 恢复到 s11 记录值；`emfrec-path-flatten` 小幅变化后停在 33.9525；`emfrec-path-widen` 由 65.4326 改善到 42.5986。详见下表与 §10.4；`renderMs` 波动不计 |
+| s12b→s13 | 855 | 4（按 CSV 指标列） | 0 | `emfrec-path-abort`（仅 `diagCount` 1→0，所有像素指标不变）、`emfrec-path-flatten`、`emfrec-path-widen`、`sample-clip-gdi`；其余 851 行除 `renderMs` 外所有列逐项相同。全部为改善，无回退、无新增出图 |
 
 - s5→s6 的 68 个变化文件：`compat-playback-*` 宽笔样本 24 个（`id/r107/r21/r32x11/r34/r43` 的 `-wide3/-wide7` 12 个，以及 `{mx,mxy,my}-{id,r107,r32x11,r34}-wide3` 12 个）；`compat-widemirror-*` 26 个（`dot-p3-m/u,p4-m/u` 4、`ellipse-p3-u,p4-u` 2、`hline-p3-m/u,p4-m/u` 4、`vline-p3-m/u,p4-m/u` 4、`line-p3-m/u,p4-m/u` 4、`poly3-p3-m/u,p4-m/u` 4、`poly4-p3-m/u,p4-m/u` 4）；`emf-insideframe-{arc,chord,ellipse,pie,polygon,rect,roundrect,scaled}` 8 个；`emf-roundrect-mode-{adv,compat}-wide` 2 个；`emfrec-{anglearc,palette-index,path-widen,polydraw16,polypolyline16}` 5 个；`raster-wide-extra`、`raster-wide-pens`、`wmf-embedded-emf.recovered` 各 1。合计 24+26+8+2+5+3 = 68 个，与指标变化的 68 行完全对应。
 - s8→s9 的 14 个：`emfrec-{fillrgn,floodfill,framergn,paintrgn,palette-index,path-flatten,path-widen}`、`pattern-fill-rect-mono`、`pattern-fill-roundrect-mono`、`rop3-grid-hatch`、`rop3-grid-pattern-mono`、`rop3-hatch-styles`、`rop3-patblt-hatch`、`wmf-embedded-emf.recovered`。
 - s9→s10 的 14 个：`emfrec-fillrgn`、`emfrec-palette-dib`、`emfrec-palette-index`、`emfrec-setdibits`、`raster-blit-rotated`、`rop3-grid-hatch`、`rop3-grid-pattern-color`、`rop3-grid-pattern-mono`、`rop3-grid-solid`、`rop3-hatch-styles`、`rop3-patblt-hatch`、`rop3-stretch-sampling`、`rop3-stretchblt`、`rop3-stretchdibits`。
-- 状态迁移（同口径）：compare 族 s1→s2 `{play-error→major-diff 1, major-diff→minor-diff 1}`；s2→s3 `{play-error→render-blank 14, play-error→major-diff 124, parse-error→major-diff 40, play-error→minor-diff 2}`；s3→s4、s4→s5 各 `{play-error→major-diff 1}`；s5→s6 `{major-diff→minor-diff 1}`（`compat-widemirror-dot-p4-u`）。s5~s11 中 compare2 族 s5→s6 同一条（`compat-widemirror-dot-p4-u` major→minor）；s6→s7、s8→s9、s9→s10、s10→s11 无状态变化；s7→s8 `{parse-error→major-diff 5}`。
+- s12→s12b 的 6 个变化行（按 CSV 除 `renderMs` 外所有列逐项对比；首版回退被修正，其中 `emfrec-path-widen` 顺带首次改善、`emfrec-path-flatten` 略升 0.145，其余 4 行回到 s11 记录值）：
+
+| 文件 | meanAbs s12→s12b | IoU s12→s12b | gt16 s12→s12b | gt48 s12→s12b | 其他 |
+|---|---|---|---|---|---|
+| `emfrec-path-abort` | 44.8887→15.7433 | 0.9358→0.9421 | 7927→4721 | 6238→2074 | 回到 s11 记录值；`renderNonWhite` 15059→14457（s11 为 14457） |
+| `emfrec-path-flatten` | 33.8075→33.9525 | 0.7943→0.7943 | 15458→15490 | 13251→13284 | s12 与 s11 记录值相同；s12b 反而略升（32 个 gt16 像素、33 个 gt48 像素），并非“恢复”，s11 记录的 33.8075 仍更优；相较 s8（37.7911 / 0.9401）两者都仍是回落（§11.2）。s13 才改善到 21.2836 |
+| `emfrec-path-widen-outline` | 49.3776→20.2253 | 0.9413→0.946 | 12681→8568 | 9067→4007 | maxAbs 255→239；`renderNonWhite` 22003→21436；回到 s11 记录值，s13 保持 |
+| `emfrec-path-widen` | 65.4326→42.5986 | 0.8407→0.8398 | 29841→21455 | 26401→17230 | s12 保持 s11 的 65.4326/0.8407；s12b 实际是首次改善（meanAbs/gt16/gt48 均下降，IoU 0.8407→0.8398 微降，`renderNonWhite` 38782→37853）；相较 s8（65.5582 / 0.9387 / gt48 27336）IoU 仍低（§11.2） |
+| `raster-paths` | 23.808→14.9378 | 0.9526→0.9548 | 9446→7925 | 6205→4102 | maxAbs 240→239；`renderNonWhite` 26653→26375；回到 s11 记录值，s13 保持 |
+| `sample-clip-gdi` | 23.8909→22.8709 | 0.8437→0.8476 | 10799→10500 | 10299→10000 | 回到 s11 记录值（`renderNonWhite` 64099→63800），s13 才大幅改善 |
+
+- s12b→s13 的 4 个变化行（4 行均有改善；`emfrec-path-abort` 仅诊断减少，像素指标不变）：
+
+| 文件 | meanAbs s12b→s13 | IoU s12b→s13 | gt16 s12b→s13 | gt48 s12b→s13 | 诊断 | 状态 |
+|---|---|---|---|---|---|---|
+| `emfrec-path-abort` | 15.7433（不变） | 0.9421（不变） | 4721（不变） | 2074（不变） | 1→0 | major-diff（不变） |
+| `emfrec-path-flatten` | 33.9525→21.2836 | 0.7943→0.8984 | 15490→11930 | 13284→9565 | 1→0 | major-diff（不变）；maxAbs 255→252 |
+| `emfrec-path-widen` | 42.5986→32.359 | 0.8398→0.9172 | 21455→18843 | 17230→14060 | 1→0 | major-diff（不变） |
+| `sample-clip-gdi` | 22.8709→0.3214 | 0.8476→0.9901 | 10500→606 | 10000→2 | 1→0 | major-diff→near；maxAbs 255→53 |
+
+- s12/s12b→s13 的状态迁移仅 1 条：`sample-clip-gdi` major-diff→near；其余 854 个文件状态不变。s12→s12b 状态无变化。
+- 跨全量 s1→s13 的变化行数无法从磁盘重算（s1 原始 CSV 已不在磁盘），只能沿用上文 s1→s11 的 547 行。相对 s11 记录值，s12 有 5 行变差（见上表），s12b 修正后 4 行回到 s11、`emfrec-path-flatten` 停留 33.9525（比 s11 的 33.8075 略差）、`emfrec-path-widen` 改善到 42.5986；到 s13 时相对 s11 仍保持差异的只有 `emfrec-path-flatten`、`emfrec-path-widen`、`sample-clip-gdi`、`emfrec-path-abort`（诊断）4 行，其余 851 行的指标列与 s11 记录值一致。（s11 原始 CSV 不在磁盘，这里的“一致”指与报告 §10.2/§10.4 记录的 s11 值对照；其中 `emfrec-path-flatten` 的 s11 记录值 33.8075 与 s12 的 33.8075 一致，而 `emfrec-path-abort` 等若干 s11 值来自 s11 报告表格。）
+- 状态迁移（同口径）：compare 族 s1→s2 `{play-error→major-diff 1, major-diff→minor-diff 1}`；s2→s3 `{play-error→render-blank 14, play-error→major-diff 124, parse-error→major-diff 40, play-error→minor-diff 2}`；s3→s4、s4→s5 各 `{play-error→major-diff 1}`；s5→s6 `{major-diff→minor-diff 1}`（`compat-widemirror-dot-p4-u`）。s5~s13 中 compare2 族 s5→s6 同一条（`compat-widemirror-dot-p4-u` major→minor）；s6→s7、s8→s9、s9→s10、s10→s11、s11→s12、s12→s12b 无状态变化；s7→s8 `{parse-error→major-diff 5}`；s12b→s13 `{major-diff→near 1}`（`sample-clip-gdi`）。
 - 跨全量 s1→s11（`compare_s1.csv` 对 `compare2_s11.csv`，列 `status,meanAbs,maxAbs,pixGt16,pixGt48,fgIou,renderNonWhite,outW,outH` 至少一项变化）共 **547 行**，其中绝大多数是 s1 未出图的 188 个文件与指标发生变化的文件；跨口径的 s1→s11 状态迁移按列出的全部变化计数（共 191 行），包含 4 个 pen 样本的归类差异（§11.4），不应把它们当作像素变化。同族 s1→compare_s6 的状态迁移为 `play→render-blank 14, play→major-diff 126, parse→major-diff 40, play→minor-diff 3, major→minor-diff 1`（184 行）：3 个 play→minor 为 `compat-widemirror-dot-p3-m`、`-p3-u`、`-p4-u`，major→minor 为 `gpx-rec-save-restore`。
 
 ### 10.4 代表样例指标（基线 vs 最终）
 
-s11 指标取 `compare2_s11.csv`；基线/中间值注明轮次与口径。`非白` = `renderNonWhite`，`gt48` = `pixGt48`，`gt48%` = `pixGt48Pct`，`IoU` = `fgIou`。
+s11 指标取 `compare2_s11.csv`（历史记录值，原始文件已不在磁盘）；s12/s12b/s13 指标取仍保留的 `compare2_s12.csv`、`compare2_s12b.csv`、`compare2_s13.csv` 实测值；基线/中间值注明轮次与口径。`非白` = `renderNonWhite`，`gt48` = `pixGt48`，`gt48%` = `pixGt48Pct`，`IoU` = `fgIou`。
 
 **P0 / P1 与早期修复**
 
@@ -566,60 +615,87 @@ s11 指标取 `compare2_s11.csv`；基线/中间值注明轮次与口径。`非�
 
 这些回落集中在 s9 首次出现（s5~s8 对应值稳定），s10 未使其恢复；属于本轮修复引入/暴露的回归，必须在后续优先排查（见 §11.2）。其中 `emfrec-floodfill` 的参考 PNG 是第三方渲染器输出而非 Windows GDI 实拍（§2.3），判断其“正确外观”需先核对参考与 GDI 行为，但同一参考下 s8→s9 的自身指标恶化是客观事实。
 
+**s12~s13 路径录制 / `SELECTCLIPPATH` / `WIDENPATH` 专项（保留 CSV 实测，s11/s12/s12b/s13）**
+
+| 样例 | s11（记录值） | s12 首版 | s12b | s13 | s13 其他实测 |
+|---|---|---|---|---|---|
+| `sample-clip-gdi`（emf） | major-diff，meanAbs 22.8709 / IoU 0.8476 / gt16 10500 / gt48 10000；带 `SELECTCLIPPATH` 诊断 | major-diff，23.8909 / 0.8437 / 10799 / 10299 | major-diff，22.8709 / 0.8476 / 10500 / 10000 | **near**，meanAbs 0.3214 / IoU 0.9901 / gt16 606 / gt48 2（0.0027%），maxAbs 53，诊断 0 | 299x250，非白 53800，`renderMs` 4；路径裁剪从“拒绝并报告”变为真实像素后，差异从整片前景错位收敛到边缘/采样级残留 |
+| `emfrec-path-abort`（emfrec） | major-diff，15.7433 / 0.9421 / gt16 4721 / gt48 2074；诊断 1 | major-diff，44.8887 / 0.9358 / 7927 / 6238（首版回退） | major-diff，15.7433 / 0.9421 / 4721 / 2074；诊断 1 | major-diff，像素指标与 s12b 相同；诊断 1→0 | 200x79，非白 14457；`ABORTPATH` 丢弃路径后不再报未实现，像素本就未受首版之外的裁剪影响 |
+| `emfrec-path-flatten`（emfrec） | major-diff，33.8075 / 0.7943 / 15458 / 13251；诊断 1 | major-diff，33.8075 / 0.7943 / 15458 / 13251（与 s11 记录值相同）；诊断 1 | major-diff，33.9525 / 0.7943 / 15490 / 13284（比 s12 略升 0.145）；诊断 1 | major-diff，meanAbs 21.2836 / IoU 0.8984 / gt16 11930 / gt48 9565（24.18%），maxAbs 252，诊断 0 | 221x179，非白 28370（s12/s12b）→31965（s13）；较 s8 回落值（37.7911 / 0.9401 / gt48 14514）仍有差距，但 s13 已明显优于 s11 |
+| `emfrec-path-widen`（emfrec） | major-diff，65.4326 / 0.8407 / 29841 / 26401；诊断 1 | major-diff，同 s11（65.4326 / 0.8407 / 29841 / 26401） | major-diff，42.5986 / 0.8398 / 21455 / 17230；诊断 1 | major-diff，meanAbs 32.359 / IoU 0.9172 / gt16 18843 / gt48 14060（29.56%），maxAbs 255，诊断 0 | 239x199，非白 41265；较 s8（65.5582 / 0.9387 / gt48 27336）meanAbs 与 gt48 已优、IoU 仍略低（0.9172 vs 0.9387） |
+| `emfrec-path-widen-outline`（emfrec） | major-diff，20.2253 / 0.946 / gt16 8568 / gt48 4007；无诊断 | major-diff，49.3776 / 0.9413 / 12681 / 9067；maxAbs 255（首版显著恶化） | major-diff，20.2253 / 0.946 / 8568 / 4007；maxAbs 239 | 与 s12b 相同（20.2253 / 0.946 / gt16 8568 / gt48 4007，16.70%） | 200x119，非白 21436；首版回退已完全消除 |
+| `raster-paths`（raster） | major-diff，14.9378 / 0.9548 / 7925 / 4102 | major-diff，23.808 / 0.9526 / 9446 / 6205；maxAbs 240 | major-diff，14.9378 / 0.9548 / 7925 / 4102；maxAbs 239 | 与 s12b 相同（14.9378 / 0.9548 / 7925 / 4102，14.24%） | 240x119，非白 26375；首版回退已完全消除 |
+| `emfrec-fillrgn-scaled`（emfrec） | major-diff，35.9014 / 0.9231 / 16746 / 11386；诊断 1 | 同 s11 | 同 s11 | 同 s11（meanAbs 35.9014 / IoU 0.9231 / gt16 16746 / gt48 11386，35.14%）；仍带 Raster 区域诊断 | 200x162，非白 26400；本轮路径裁剪不影响非轴对齐缩放区域，未处理 |
+| `emfrec-cliprgn-mapped`（emfrec） | — | — | — | major-diff，meanAbs 29.6805 / IoU 0.9424 / gt16 11835 / gt48 10674（30.00%），诊断 0 | 221x159，非白 32115；裁剪区映射变换的既有近似，本轮未变 |
+| `sample-gradient-clip`（emf） | minor-diff（s1 起） | 同 s11 | 同 s11 | minor-diff，meanAbs 2.9648 / maxAbs 177 / gt16 10554 / gt48 367（0.3848%）/ IoU 0.9741，诊断 0 | 319x299，非白 56928；EMF+ 渐变+裁剪，非 GDI `SELECTCLIPPATH`，未受本轮影响 |
+| `emf-roundrect-mode-adv-null`（emf） | minor-diff（s6 起） | 同 s11 | 同 s11 | minor-diff，meanAbs 0.9847 / maxAbs 159 / gt16 3271 / gt48 1503（1.0459%）/ IoU 0.9547，诊断 0 | 479x299，非白 41089；`ROUNDRECT` 入路径后填充/描边仍有个位数边缘差 |
+
+结论：相对 s11 记录值，s12 首版在 5 个路径相关样本上造成回退（`emfrec-path-abort`、`emfrec-path-flatten`、`emfrec-path-widen-outline`、`raster-paths`、`sample-clip-gdi`；`emfrec-path-widen` 保持 s11 的 65.4326）。s12b 修正了其中 4 个（全部回到 s11 记录值），`emfrec-path-widen` 在 s12b 首次改善到 42.5986，`emfrec-path-flatten` 则停在 33.9525（比 s11/s12 的 33.8075 略差 0.145）。s13 在 `emfrec-path-flatten`、`emfrec-path-widen`、`sample-clip-gdi` 上取得实质改善，并使 4 个样本的诊断清零；`emfrec-path-widen-outline` 与 `raster-paths` 最终为 s11 记录值（首版回退已消除），`emfrec-fillrgn-scaled` 不变。路径类剩余差异主要来自描边/加宽的几何近似、曲线展平精度与抗锯齿缺失，而非裁剪逻辑缺失。
+
 **未改善的 hatch 样本（s1→s11 指标未变）**：`gpx-rec-hatch`（159x99，非白 12720，meanAbs 49.0719，maxAbs 255，gt16 11724，gt48 8533，gt48% 54.2088，IoU 0.9062）与 `gpx-rec-hatch-origin`（159x99，非白 12720，meanAbs 49.0768，gt48 8529，gt48% 54.1833，IoU 0.9081）仍 major-diff；`gpx-rec-hatch-rotated` 见 §10.4 首表。这三者主要由 EMF+ 画刷/阴影颜色与旋转相位造成，既有 GDI BS_HATCHED 修复未覆盖，颜色/密度/旋转差异待查。
 
-### 10.5 s11 残留状态清单
+### 10.5 s13 残留状态清单
 
-- **identical 1**：`gpx-lin-preset5-huge`（159x99，非白 15741，meanAbs 0.2569，maxAbs 2，IoU 1.0，gt16 0，gt48 0；与 s1 相同）。
-- **both-blank 1**：`codec-jpeg-12bit-playback`（参考本身无前景）。
-- **render-blank 58**：compat 38 = `compat-ellipses-{mx,mxy,my}-r{12,34,43,107}-{cosmetic,dot,null}` 共 36 + `compat-widemirror-ellipse-p3-m`、`-p4-m` 2（负视口范围镜像问题，P2-2 未根治；比 s1 的 24 个增加是因为原先 114 个 compat 为 play-error，现可出图后其中更多负视口样本被判为全白）；grad 12 = `grad-path-focus-*` 12（EMF+ object type 1 未解码）；gpx 6 = `gpx-fillpath-winding`、`gpx-pen-inset-multiwind-aa`、`gpx-pen-inset-multiwind-aliased`、`gpx-metafile-scaled`、`gpx-rec-fillregion`、`gpx-rec-fillregion-aa`；codec 2 = `codec-jpeg-arith-prog-420-dri2-playback`、`codec-jpeg-arithmetic-playback`。
-- **minor-diff 28**（gt48% < 2%）：compat 9（`compat-playback-{id,r107,r21,r32x11,r34,r43}-null`、`compat-widemirror-dot-p3-m`、`-p3-u`、`-p4-u`）；pen 8（`pen-axis-scale-1x4-w4`、`pen-axis-scale-2x3-w4`、`pen-custom-id`、`pen-id`、`pen-rotate45`、`pen-skew-horizontal`、`pen-translate`、`pen-zero-scale4x1`）；text 5（`text-escapement-playback__text-escpb-{arial,couriernew,segoeui,tahoma,timesnewroman}-12`）；emf 3（`emf-roundrect-mode-adv-null`、`emf-roundrect-mode-compat-null`、`sample-gradient-clip`）；gpx 3（`gpx-clipregion`、`gpx-rec-multiformat-ignored`、`gpx-rec-save-restore`）。其中前 2 个 pen 样本的归类属对齐口径差异（§11.4）；`compat-playback-*-null` 与 12pt text 的 minor 仍是“笔画少导致 gt48 低”，不代表字形或镜像已正确。
-- **major-diff 767** 类别分布：compat 215、plus 149、gpx 106、emfrec 92、textx 62、grad 40、pen 25、raster 19、text 15、emf 13、rop3 9、rotate 6、pattern 5、effect 2、rop2 2、textpb 2、codec 1、image 1、skew 1、texture 1、wmf 1。
+以下清单与数值均由 `D:\emf\_batch_harness\compare2_s13.csv` 逐行统计。各档 `meanAbs` 汇总：major-diff 766 个均值 37.852、中位 28.4704；minor-diff 28 个均值 1.8287、中位 1.4788；render-blank 58 个均值 21.7602、中位 13.097；identical 1 个 0.2569；near 1 个 0.3214；both-blank 1 个 0。
 
-### 10.6 结论对比（s1 → s11）
+- **identical 1**：`gpx-lin-preset5-huge`（159x99，非白 15741，meanAbs 0.2569，maxAbs 2，IoU 1.0，gt16 0，gt48 0，诊断 0；与 s1 相同）。
+- **near 1（s13 新增档）**：`sample-clip-gdi`（299x250，非白 53800，meanAbs 0.3214，maxAbs 53，gt16 606，gt48 2，gt48% 0.0027，IoU 0.9901，诊断 0）。s11/s12b 记录为 major-diff（meanAbs 22.8709，gt48 10000），s13 实现 `SELECTCLIPPATH` 路径裁剪后大幅改善；残留为极少量边缘/采样差异，非结构性缺失。
+- **both-blank 1**：`codec-jpeg-12bit-playback`（279x179，诊断 1：EMF+ object type 5 未解码；参考本身无前景）。
+- **render-blank 58**：compat 38 = `compat-ellipses-{mx,mxy,my}-r{12,34,43,107}-{cosmetic,dot,null}` 共 36 + `compat-widemirror-ellipse-p3-m`、`-p4-m` 2（负视口范围镜像问题，P2-2 未根治；比 s1 的 24 个增加是因为原先 114 个 compat 为 play-error，现可出图后其中更多负视口样本被判为全白）；grad 12 = `grad-path-focus-{0-50,100-25,25-100,50-0}` 及 `-ellipse-`、`-triangle-` 变体（EMF+ object type 1 未解码）；gpx 6 = `gpx-fillpath-winding`、`gpx-pen-inset-multiwind-aa`、`gpx-pen-inset-multiwind-aliased`、`gpx-metafile-scaled`、`gpx-rec-fillregion`、`gpx-rec-fillregion-aa`；codec 2 = `codec-jpeg-arith-prog-420-dri2-playback`、`codec-jpeg-arithmetic-playback`。与 s11 的名单完全相同（s12/s12b/s13 未改变任何文件的黑白状态）。
+- **minor-diff 28**（gt48% < 2%）：compat 9（`compat-playback-{id,r107,r21,r32x11,r34,r43}-null`、`compat-widemirror-dot-p3-m`、`-p3-u`、`-p4-u`）；pen 8（`pen-axis-scale-1x4-w4`、`pen-axis-scale-2x3-w4`、`pen-custom-id`、`pen-id`、`pen-rotate45`、`pen-skew-horizontal`、`pen-translate`、`pen-zero-scale4x1`）；text 5（`text-escapement-playback__text-escpb-{arial,couriernew,segoeui,tahoma,timesnewroman}-12`）；emf 3（`emf-roundrect-mode-adv-null`、`emf-roundrect-mode-compat-null`、`sample-gradient-clip`）；gpx 3（`gpx-clipregion`、`gpx-rec-multiformat-ignored`、`gpx-rec-save-restore`）。名单与 s11 相同。其中前 2 个 pen 样本的归类属对齐口径差异（§11.4）；`compat-playback-*-null` 与 12pt text 的 minor 仍是“笔画少导致 gt48 低”，不代表字形或镜像已正确。
+- **major-diff 766** 类别分布：compat 215、plus 149、gpx 106、emfrec 92、textx 62、grad 40、pen 25、raster 19、text 15、emf 12、rop3 9、rotate 6、pattern 5、effect 2、rop2 2、textpb 2、codec 1、image 1、skew 1、texture 1、wmf 1（合计 766）。相对 s11 仅 `emf` 类由 13 降为 12（`sample-clip-gdi` 升入 near），其余类别数量不变。
 
-| 指标 | s1 基线 | s11 | 说明 |
-|---|---:|---:|---|
-| 成功出图 PNG | 667 | 855 | +188，错误归零 |
-| parse-error + play-error | 45 + 143 | 0 | P0 + P1-1/2/3 + POLYDRAW16 + P2-1 修复 |
-| 卡死/超时 | 1（12s 超时，实际约 6 分钟/9.4 GB） | 0 | s2 起卡死消失；全量渲染合计 s1 17574 ms → s2 5147 ms（最大 445 ms）；s8 因 floodfill 出图升至 7045 ms（最大 1646 ms）；s11 合计 11420 ms（最大 455 ms） |
-| identical | 1 | 1 | 仅 `gpx-lin-preset5-huge` |
-| minor-diff | 24 | 28 | compat 6→9（原 play-error 的 3 个镜像 dot 样本出图后归入 minor）；gpx 2→3（`gpx-rec-save-restore` 由 major 改善）；pen 数量仍为 8，但 s1 口径含 `pen-scale4x1-dash(-aa)`，s11 口径换为 `pen-axis-scale-*-w4` 2 个（§11.4 对齐口径差异，非新增） |
-| major-diff | 597 | 767 | 主要是原 188 个未出图样本现进入渲染后的重分类与大量既有 EMF+ 差异 |
-| render-blank | 44 | 58 | compat 24→38（原 114 个 play-error 中更多负视口样本现可出图并暴露为全白），其余 grad 12/gpx 6/codec 2 不变 |
-| `Diagnostics()` 条数/文件 | 1261 / 172 | 1266 / 177 | 仍全部为功能未实现的提示性诊断，无致命错误 |
+### 10.6 结论对比（s1 → s13）
 
-结论：本轮修复消除了**全部解析/回放错误**与阻断性卡死，使 855 个文件均可跑完并产出图像；对宽笔、INSIDEFRAME（5 类几何）、区域记录、hatch/mono/FloodFill、ROP3/PatBlt/Stretch/SETDIB 扫描线做了实质性实现或修正，部分样本指标大幅改善。但相对参考图，s11 仍仅 1 个 identical、28 个 minor-diff、767 个 major-diff、58 个空白，剩余差异的主体是 EMF+ 渐变色/对象未实现、EMF+ 效果与相对坐标/裁剪、负视口镜像、字体近似等基线已定位但本轮未修的架构性缺口，以及 s9 引入的若干指标回落。不能宣称已达到与参考渲染器像素一致。
+表中 s13 数字为 `compare2_s13.csv` 实测；s1 与 s11 数字为历史记录值（原始文件已不在磁盘）。
 
-### 10.7 单元测试、静态检查与台账校验（收尾复核）
+| 指标 | s1 基线 | s11（记录值） | s13（实测） | 说明 |
+|---|---:|---:|---:|---|
+| 成功出图 PNG | 667 | 855 | 855 | +188，错误归零；s8 起稳定 855 |
+| parse-error + play-error | 45 + 143 | 0 | 0 | P0 + P1-1/2/3 + POLYDRAW16 + P2-1 修复 |
+| 卡死/超时 | 1（12s 超时，实际约 6 分钟/9.4 GB） | 0 | 0 | s2 起卡死消失；全量渲染合计 s1 17574 ms → s2 5147 ms（最大 445 ms）；s8 因 floodfill 出图升至 7045 ms（最大 1646 ms）；s11 合计 11420 ms（最大 455 ms）；s13 合计 12283 ms（最大 474 ms `effect-blur-expanded`），s12b 11794 ms，无退化性变化 |
+| identical | 1 | 1 | 1 | 仅 `gpx-lin-preset5-huge` |
+| near | —（无此档） | —（无此档） | 1 | s13 新增：`sample-clip-gdi` 由 major-diff 迁移而来（meanAbs 22.8709→0.3214，gt48 10000→2） |
+| minor-diff | 24 | 28 | 28 | compat 6→9（原 play-error 的 3 个镜像 dot 样本出图后归入 minor）；gpx 2→3（`gpx-rec-save-restore` 由 major 改善）；pen 数量仍为 8，但 s1 口径含 `pen-scale4x1-dash(-aa)`，s11/s13 口径换为 `pen-axis-scale-*-w4` 2 个（§11.4 对齐口径差异，非新增） |
+| major-diff | 597 | 767 | 766 | 主要是原 188 个未出图样本现进入渲染后的重分类与大量既有 EMF+ 差异；s13 较 s11 仅减少 1（`sample-clip-gdi`） |
+| render-blank | 44 | 58 | 58 | compat 24→38（原 114 个 play-error 中更多负视口样本现可出图并暴露为全白），其余 grad 12/gpx 6/codec 2；s13 名单与 s11 相同 |
+| `Diagnostics()` 条数/文件 | 1261 / 172 | 1266 / 177 | 1262 / 173 | s13 减少 4 条 `SELECTCLIPPATH` 未实现诊断；剩余 7 类全部为功能未实现的提示性诊断，无致命错误 |
 
-在最终工作区（含台账与格式整理后）实际执行：
+结论：s2~s11 消除了**全部解析/回放错误**与阻断性卡死，使 855 个文件均可跑完并产出图像，并对宽笔、INSIDEFRAME（5 类几何）、区域记录、hatch/mono/FloodFill、ROP3/PatBlt/Stretch/SETDIB 扫描线做了实质性实现或修正，部分样本指标大幅改善。s12~s13 在此基础上实现了 `BEGINPATH…ENDPATH` 录制期语义、`SELECTCLIPPATH` 真路径裁剪与 `WIDENPATH` 环绕填充：`sample-clip-gdi` 由 major-diff（meanAbs 22.87、gt48 10000）提升为 near（meanAbs 0.3214、gt48 2、IoU 0.9901），`emfrec-path-flatten`、`emfrec-path-widen` 的 meanAbs/IoU/gt48 显著改善，4 个路径样本的诊断清零；同时修正了 s12 首版引入的回退（s12b）与后续的展平/加宽精度问题（s13），最终 `emfrec-path-widen-outline`、`raster-paths` 回到 s11 记录值且无任何文件指标劣于 s11。但相对参考图，s13 仍仅 1 个 identical、1 个 near、28 个 minor-diff、766 个 major-diff、58 个 render-blank（另有 1 个 both-blank），剩余差异的主体是 EMF+ 渐变色/对象未实现、EMF+ 效果与相对坐标/裁剪、负视口镜像、字体近似等基线已定位但尚未修的架构性缺口，以及 s9 引入的若干指标回落（`emfrec-floodfill`、`pattern-fill-*-mono` 未恢复；`emfrec-path-flatten`/`emfrec-path-widen` 虽已明显改善，IoU 仍略低于 s8）。不能宣称已达到与参考渲染器像素一致。
 
-- `go test -count=1 -run 'TestProtocolCoverage' .` → `ok github.com/jilieryuyi/go-emf 0.682s`。
-- `go test -count=1 ./...` → 全量通过（收尾提交前最终复跑：`ok github.com/jilieryuyi/go-emf 1.843s`；台账与格式整理后曾复跑 `ok ... 1.305s`，两者均为同一工作区代码的全部测试通过，耗时波动属正常）。
-- `go vet ./...` → 无输出、退出码 0（最终复跑同）。
-- 对新增/本轮改动的 Go 文件执行 `gofmt -l`：`hatch.go`、`insideframe.go`、`rop3.go`、`rop3_raster.go`、`dib_scanlines.go`、`types.go`、`object_table_wire_test.go`、`hatch_test.go`、`rop3_test.go`、`setdib_test.go` 均无差异。仓库内既有的 `dib.go`、`device_render.go`、`floodfill_test.go`、`testutil_test.go` 仍出现在 `gofmt -l` 中（CRLF 行尾与既有格式差异，属预先存在，不在本轮整文件改写，避免无关 diff）。
-- `docs/protocol-coverage.json`：修正了新增 HatchStyle 0..5 条目的乱码说明，并同步记录了本轮涉及的 `EMR_CREATEPEN`/`EMR_CREATEBRUSHINDIRECT`/`EMR_EXTCREATEPEN`/`PS_COSMETIC`/`PS_ALTERNATE`、`EMR_BITBLT`/`EMR_STRETCHBLT`/`EMR_SETDIBITSTODEVICE`/`EMR_STRETCHDIBITS`/`EMR_CREATEMONOBRUSH`/`EMR_CREATEDIBPATTERNBRUSHPT` 与 HatchStyle 0..11 的实现/测试位置、行为与限制；所有条目三状态原值不变，未把本地定向测试登记为规范审计完成。
+### 10.7 单元测试、静态检查与台账校验（s13 收尾复核）
+
+在最终工作区（s13 全量渲染之后未再改动生产代码与测试，仅编辑本报告、路线图与台账）实际执行：
+
+- `go test -count=1 -run 'TestProtocolCoverage' -v .` → `--- PASS: TestProtocolCoverageLedger (8.92s)`、`--- PASS: TestProtocolCoverageManifestCompletionState (0.02s)`、`--- PASS: TestProtocolCoverageValidationRejectsBadEvidence`（5 个子用例），`ok github.com/jilieryuyi/go-emf 9.480s`，退出码 0。
+- `go test -count=1 ./...` → `ok github.com/jilieryuyi/go-emf 15.962s`，全部通过（顶层 `func Test*` 共 536 个：此前 509 个 + 本轮新增 27 个；文档与路线图收尾后最终复跑 `ok github.com/jilieryuyi/go-emf 11.463s`，耗时波动属正常）。
+- `go vet ./...` → 无输出、退出码 0；`gofmt -l clip_expr.go clip_path_expr_test.go clip_path_mask_test.go clip_path_stream_test.go clip_path_widen_test.go clip_path_renderer_test.go records_play.go path.go raster.go dc.go records_play_geom.go` → 无输出。仓库内既有的 `dib.go`、`device_render.go`、`floodfill_test.go`、`testutil_test.go` 仍出现在 `gofmt -l` 中（CRLF 行尾与既有格式差异，属预先存在，不在本轮整文件改写）。
+- 新增测试文件与顶层测试：`clip_path_mask_test.go` 4 个（`TestClipPathMaskBitIndexing`、`TestClipPathMaskGeometry`、`TestClipPathMaskDegenerate`、`TestClipPathMaskCache`）；`clip_path_widen_test.go` 6 个（`TestClipPathWidenPointSet`、`TestClipPathInPathAppendsClearWidened`、`TestClipPathEndAndAbortState`、`TestClipPathWidenFillUnion`、`TestClipPathWidenConsumingRecordsResetState`、`TestClipPathWidenSaveRestore`）；`clip_path_expr_test.go` 9 个（`TestClipPathExprEffectiveNode`、`TestClipPathExprCombineNode`、`TestClipPathExprPathClipRegion`、`TestClipPathExprOffsetClipNode`、`TestClipPathExprBoundsAndAllows`、`TestClipPathExprCacheInvalidation`、`TestClipPathExprDeviceClipQueries`、`TestClipPathExprDCCloneAndSaveRestore`、`TestClipPathExprLegacyCompatRecords`）；`clip_path_stream_test.go` 5 个（`TestClipPathStreamRecordingDrawsNothing`、`TestClipPathStreamSelectClipPathRaster`、`TestClipPathStreamClipCombinationAndState`、`TestClipPathStreamWidenClip`、`TestClipPathStreamTransformsAndScale`）；`clip_path_renderer_test.go` 3 个（`TestClipPathRendererBackendFillStroke`、`TestClipPathRendererBackendClipIgnored`、`TestClipPathRendererVectorSVGAndRaster`）。另在既有 `clip_records_test.go`、`records_play2_test.go`、`poly_playback_test.go` 中把原先期望 `SELECTCLIPPATH` 报“未实现/按 UnsupportedPolicy 拒绝”的断言改为新的路径裁剪语义（`TestClipRecordsSelectClipPathPolicy`、`TestClipRecordsFullStream`、`TestPlayRecordClipAndState` 等）。
+- `docs/protocol-coverage.json`：仅同步本轮相关的 3 条记录（`MS-EMF:record:65` `EMR_FLATTENPATH`、`66` `EMR_WIDENPATH`、`67` `EMR_SELECTCLIPPATH`）：补登记 `clip_expr.go` 与 5 个新测试文件及 27 个新测试名，并按现实现重写 notes（旧 notes 中“只登记并按 UnsupportedPolicy 报告/全流测试期望诊断”的描述已不符合现状）；`67` 的 `structureStatus` 由未审计改为结构完成，语义与测试状态仍为未审计，`65`/`66` 三状态保持原值。其余条目未改，既有台账校验规则未被放宽。
 
 ## 11. 未修复项、已知取舍与后续建议
 
-### 11.1 仍未修复的缺陷（按影响）
+### 11.1 仍未修复的缺陷（按影响，s13 现状）
 
-1. **EMF+ 核心对象与渐变（P2-3/P2-4，影响最大）**：`grad-path-focus-*` 12 个仍 render-blank（object type 1 未解码）；type 2（自定义线帽，2 文件）、type 3（Path，4 文件）、type 5（JPEG，3 文件，其中 2 个全白、1 个 both-blank）仍报解码诊断。EMF+ 路径渐变颜色/聚焦/focus、线性渐变 gamma/sigma、颜色混合与翻转角度失真未处理，grad 出图 40 个全部 major-diff；`gpx-lin-sigma`、`gpx-lin-gamma`、`grad-path-rect-blend-clamp` 等仍是 §5 最差样本。
-2. **EMF+ Effect、TS Graphics、相对坐标/容器/裁剪、半透明及合成（P2-5/P2-6/P2-7）**：`EmfPlusDrawImagePoints` 的 1210 条“effect flag set without serialized effect”诊断未消除，模糊/HSL/亮度对比度等效果与扩边尺寸未实现；`gpx-rec-tsgraphics` 的压缩记录/TS 状态几何错误、`gpx-rec-relative`、`gpx-rec-container`、`gpx-rec-tsclip(-state)`、曲线类 gpx 样本、`SetCompositingMode`/半透明 alpha（参考含 alpha 0/128）均未修；EMF+ 文本抗锯齿/网格适配模式仍被忽略。
-3. **P2-2 负视口/镜像范围**：s6 的宽笔/cosmetic 修复只使部分镜像样本缓解（`compat-widemirror-dot-p4-u` 升为 minor，若干 ellipse/line/poly 有改善），未定位根因；38 个 compat 仍 render-blank（36 个 ellipses + 2 个 widemirror-ellipse），大量负范围 compat 仍 major-diff，最差样本（如 `compat-rects-r12o-dot`、`compat-playback-mx-id-null`）指标未实质改变；`compat-playback-*-null` 仍停在 s1 的 minor 档。
-4. **调色板设备映射**：`REALIZEPALETTE` 仍未实现（诊断 2 条：`emfrec-palette-dib`、`emfrec-palette-index`）；PALETTEINDEX 仅按当前逻辑调色板或内置缺省系统调色板解析，未做 GDI 设备调色板匹配/最近色映射；`emfrec-palette-dib`（32bpp DIB 消费）、`emfrec-palette-index` 仍 major-diff。`emfrec-setdibits` 仍 IoU 0.81、meanAbs 94.7，SETDIB 的某些位深/掩码/行映射与参考仍有差距。
-5. **区域能力边界**：`SELECTCLIPPATH` 非矩形路径裁剪（`emfrec-path-abort`、`emfrec-path-flatten`、`emfrec-path-widen`、`sample-clip-gdi` 共 4 条诊断）未实现；`emfrec-fillrgn-scaled` 的非轴对齐正缩放/负缩放 Raster 区域仍被诊断拒绝（仅整块跳过）；区域帧/反色/图案填充仅局部对齐。
-6. **hatch/pattern/笔的纹理**：`gpx-rec-hatch`、`-origin`、`-rotated` 的颜色/密度/旋转差异未查清；EXTCREATEPEN 的 hatch/pattern 纹理笔仍按笔色实色近似（契约 `TestExtCreatePenRenderPatternAndHatchStaySolid` 保留）；BS_HATCHED 的 Hatch 6..11（HS_SOLIDCLR..HS_DITHEREDBKCLR）仍为前景实色近似；pattern-fill 单色样本 s9 后指标回落。
+1. **EMF+ 核心对象与渐变（P2-3/P2-4，影响最大）**：`grad-path-focus-*` 12 个仍 render-blank（object type 1 未解码，12 文件 12 条诊断）；type 2（自定义线帽，2 文件 14 条：`gpx-rec-customcap`、`gpx-rec-customcap-aa`）、type 3（Path，4 文件 20 条：`gpx-clippath-winding`、`gpx-fillpath-winding`、`gpx-pen-inset-multiwind-aa`、`gpx-pen-inset-multiwind-aliased`）、type 5（JPEG，3 文件 3 条：2 个全白 + 1 个 both-blank）仍报解码诊断。EMF+ 路径渐变颜色/聚焦/focus、线性渐变 gamma/sigma、颜色混合与翻转角度失真未处理，grad 出图 40 个全部 major-diff；`gpx-lin-sigma`、`gpx-lin-gamma`、`grad-path-rect-blend-clamp` 等仍是 §5 最差样本。s11→s13 这些诊断的条数、文件与状态均未变化。
+2. **EMF+ Effect、TS Graphics、相对坐标/容器/裁剪、半透明及合成（P2-5/P2-6/P2-7）**：`EmfPlusDrawImagePoints` 的 1210 条“effect flag set without serialized effect”诊断（149 文件：effect 2 个 + plus 147 个）未消除，模糊/HSL/亮度对比度等效果与扩边尺寸未实现；`gpx-rec-tsgraphics` 的压缩记录/TS 状态几何错误、`gpx-rec-relative`、`gpx-rec-container`、`gpx-rec-tsclip(-state)`、曲线类 gpx 样本、`SetCompositingMode`/半透明 alpha（参考含 alpha 0/128）均未修；EMF+ 文本抗锯齿/网格适配模式仍被忽略。s11→s13 未变化（effect 2 仍为 major-diff）。
+3. **P2-2 负视口/镜像范围**：s6 的宽笔/cosmetic 修复只使部分镜像样本缓解（`compat-widemirror-dot-p4-u` 升为 minor，若干 ellipse/line/poly 有改善），未定位根因；38 个 compat 仍 render-blank（36 个 ellipses + 2 个 widemirror-ellipse），大量负范围 compat 仍 major-diff，最差样本（如 `compat-rects-r12o-dot`、`compat-playback-mx-id-null`）指标未实质改变；`compat-playback-*-null` 仍停在 s1 的 minor 档。s12~s13 未触及，清单与 s11 相同。
+4. **调色板设备映射**：`REALIZEPALETTE` 仍未实现（s13 诊断 2 条：`emfrec-palette-dib`、`emfrec-palette-index`）；PALETTEINDEX 仅按当前逻辑调色板或内置缺省系统调色板解析，未做 GDI 设备调色板匹配/最近色映射；`emfrec-palette-dib`（32bpp DIB 消费）、`emfrec-palette-index` 仍 major-diff。`emfrec-setdibits` 仍与参考有差距，SETDIB 的某些位深/掩码/行映射仍需核对。
+5. **区域与路径裁剪的残余**：`SELECTCLIPPATH` 已在 s12~s13 由“未实现诊断”改为设备空间路径裁剪（§9、§10.4），4 条 `SELECTCLIPPATH` 诊断清零，`sample-clip-gdi` 由 major-diff 升为 near（meanAbs 0.3214、gt48 2、IoU 0.9901、maxAbs 53）；但仍有残余：
+   - `emfrec-path-flatten`、`emfrec-path-widen`、`emfrec-path-widen-outline`、`emfrec-path-abort`、`raster-paths` 仍为 major-diff（s13 meanAbs 分别为 21.2836、32.359、20.2253、15.7433、14.9378），差异来自描边/加宽几何近似、曲线展平精度与抗锯齿缺失（§10.4）；`emfrec-path-flatten`、`emfrec-path-widen` 的 IoU 仍略低于 s8（§11.2）。
+   - `emfrec-fillrgn-scaled` 的非轴对齐/负缩放 Raster 区域仍被诊断拒绝（仅整块跳过；s13 仍 meanAbs 35.9014、IoU 0.9231、1 条 Raster 区域诊断）；`emfrec-cliprgn-mapped`（29.6805/0.9424）、`emfrec-fillrgn` 等区域帧/映射/图案填充仍近似；`sample-gradient-clip`、`emf-roundrect-mode-adv-null` 仍 minor-diff。
+   - 路径裁剪实现本身的近似与矢量后端不消费裁剪，见 §11.3。
+6. **hatch/pattern/笔的纹理**：`gpx-rec-hatch`、`-origin`、`-rotated` 的颜色/密度/旋转差异未查清；EXTCREATEPEN 的 hatch/pattern 纹理笔仍按笔色实色近似（契约 `TestExtCreatePenRenderPatternAndHatchStaySolid` 保留）；BS_HATCHED 的 Hatch 6..11（HS_SOLIDCLR..HS_DITHEREDBKCLR）仍为前景实色近似；pattern-fill 单色样本（`pattern-fill-rect-mono`、`pattern-fill-roundrect-mono`）s9 后指标回落未恢复。
 7. **INSIDEFRAME 未完整**：仅椭圆、圆角矩形、弧/弦/扇形按内描边语义绘制；`emf-insideframe-rect`、`-polygon` 仍居中描边，`emf-insideframe-scaled` 仍差（IoU 约 0.31、meanAbs 约 84），需核对缩放/负尺寸/变换组合。
 8. **其它 P2/P3**：`emfrec-ca-*` 颜色管理/光照图表（仍无诊断、静默近似，根因未取证）；`emfrec-gradient-tri` 的 EMR_GRADIENTFILL、`emfrec-alphablend-sweep` 的 EMR_ALPHABLEND、`gpx-texture-clamp` 纹理 clamp、`gpx-metafile-scaled`/`gpx-rec-fillregion(-aa)` 空白未修；PS_ALTERNATE 与内置虚线/cap/join/miter 的精确几何、pen line caps（`pen-anchor-*`、`pen-scale3-dash`）等仍为近似；字体/文字（text/textx/textpb）是架构性近似，需先确定目标是否为 GDI 字形一致；`wmf-embedded-emf.recovered` 不属 MS-EMF 范围。
 9. **恢复出图不等于正确**：188 个原错误文件进入渲染后多被归为 major-diff（加 58 render-blank 等），说明 P1 修复只是解除误拒，它们暴露的真实渲染差异需按上述条目继续处理。
 
 ### 11.2 s9 引入或暴露的指标回落（待优先排查）
 
-- `emfrec-floodfill`：非白 6,445,281→15,158、IoU 0.4544→0.0（s9 起，s10/s11 未恢复），但 gt48 仍约 591 万。建议单文件对比 s8 与 s9 的像素差，并逐步二分 s9 改动（floodFill 消费 `resolveColor`/`brushSampleAt`/ROP2、调色板解析、hatch/mono 采样、区域显式画刷），确认是填充语义变化还是调色板/背景色解析变化；同时核对参考图（第三方渲染，非 GDI 实拍）对填充色与范围的预期。
-- `emfrec-path-flatten`、`emfrec-path-widen`：IoU 从约 0.94 降至约 0.79/0.84；两文件都带 `SELECTCLIPPATH` 未实现诊断，且 s9 对 hatch/DIB 图案/alpha 采样与 insideframe 路径的改动可能改变了路径描边/填充外观，需比对 s8/s9 PNG 并隔离具体改动。
-- `pattern-fill-rect-mono`、`pattern-fill-roundrect-mono`：非白减少约 2 千、IoU 0.965/0.966→0.846/0.834、meanAbs 上升；与 s9 `sampleBrushAt` 的 mono/DIB 图案优先级或透明/背景色处理改动直接相关，应优先复核 1bpp 图案的 set/clear 位颜色映射与 BK_TRANSPARENT 语义是否与参考一致。
+- `emfrec-floodfill`：非白 6,445,281→15,158、IoU 0.4544→0.0（s9 起；s12/s12b/s13 三轮指标与 s11 相同，未恢复），但 gt48 仍约 591 万。建议单文件对比 s8 与 s9 的像素差，并逐步二分 s9 改动（floodFill 消费 `resolveColor`/`brushSampleAt`/ROP2、调色板解析、hatch/mono 采样、区域显式画刷），确认是填充语义变化还是调色板/背景色解析变化；同时核对参考图（第三方渲染，非 GDI 实拍）对填充色与范围的预期。
+- `pattern-fill-rect-mono`、`pattern-fill-roundrect-mono`：非白减少约 2 千、IoU 0.965/0.966→0.846/0.834、meanAbs 上升（s9 起，s12~s13 未恢复）；与 s9 `sampleBrushAt` 的 mono/DIB 图案优先级或透明/背景色处理改动直接相关，应优先复核 1bpp 图案的 set/clear 位颜色映射与 BK_TRANSPARENT 语义是否与参考一致。
+- `emfrec-path-flatten`、`emfrec-path-widen`：s9 起从 s8 的 IoU 0.9401/0.9387 降至约 0.79/0.84；s12~s13 实现了 `BEGINPATH…ENDPATH` 录制期语义、`SELECTCLIPPATH` 真路径裁剪与 `WIDENPATH` 环绕填充后已明显改善（s13 实测：`emfrec-path-flatten` meanAbs 21.2836、IoU 0.8984、gt48 9565、非白 31965；`emfrec-path-widen` meanAbs 32.359、IoU 0.9172、gt48 14060、非白 41265；均仍 major-diff），但 IoU 仍低于 s8（0.9401/0.9387），且两者 s13 的非白像素数（31965/41265）也低于 s8 记录值（34670/44156），不能视为回落已根除。s9 的根因（hatch/DIB 图案/alpha 采样与 insideframe 路径改动可能改变了路径描边/填充外观）仍需隔离；剩余差异来自描边/加宽几何近似（无端帽/连接/斜接/虚线，逐段四边形加宽）、曲线展平精度（8 段三次贝塞尔）与抗锯齿缺失。
+- `emfrec-path-abort`、`emfrec-path-widen-outline`、`raster-paths`、`sample-clip-gdi`：s12 首版曾回退（`emfrec-path-abort` meanAbs 44.8887、`emfrec-path-widen-outline` 49.3776、`raster-paths` 23.808、`sample-clip-gdi` 23.8909），s12b/s13 已修正：前三者回到 s11 记录值（15.7433/20.2253/14.9378），`sample-clip-gdi` 在 s13 进一步升为 near（0.3214）；`emfrec-path-abort` 仅诊断由 1 清零，像素与 s12b 相同。这些不属 s9 回落，但同属路径样本，保留在此供追踪。
 - `wmf-embedded-emf.recovered`：非范围样本，仅记录；`emfrec-palette-dib` 轻微 mixed。
 - s8→s9 曾一度变差但 s10 已明显改善的 `rop3-grid-hatch`、`rop3-patblt-hatch` 不需单独回滚，保留 s10 ROP3 实现即可。
 
@@ -628,27 +704,34 @@ s11 指标取 `compare2_s11.csv`；基线/中间值注明轮次与口径。`非�
 - **SETDIB 扫描线调色板的约定不完全一致**：`dib_scanlines.go decodeSetDIBRows` 对 bpp≤8 按 `min(1<<bpp, clrUsed)` 分配调色板，只读入头内实际存在的条目；缺失项保留零值 `color.RGBA{}`（A=0），`drawDIBScanlines` 原样写 RGBA、不混合 alpha、不跳过 A=0；而像素索引 ≥ `len(palette)` 时回退不透明纯黑 `color.RGBA{A:255}`。这与 `dib.go` 整图 `decodeBMPUncompressed` 的缺项/回退颜色约定并不完全一致，是本地刻意保留并显式测试的取舍（`setdib_test.go` 的 `TestSetDIBPaletteClampAndTruncation`，含“truncated palette stays raw zero RGBA end to end”断言）；若后续统一约定，需同步修改两处与测试。
 - **Raster 的 GM_COMPATIBLE 行映射**：`SETDIBITSTODEVICE` 的 `delta=cys-hh+ys` 与 `rclBounds.Left<0 && !topDown` 下移一行等行为是依据本地核对到的 GDI 参考渲染器观测得出，并非逐句规范推导；`xDest/yDest/rclBounds.Right/Bottom` 当前不参与行落点。这些由 `setdib_test.go` 的独立 oracle 锁定，后续如发现与真实 GDI 不符需成组调整。
 - **后端差异**：上述 hatch/mono/DIB 图案、ROP3、扫描线 SETDIB、INSIDEFRAME 语义只在纯 Go `RasterDevice` 上实现；矢量/RenderBackend/记录型后端（`device_render.go`、`testutil_test.go` 的 recDevice）保留近似：`drawDIBScanlines` 为记录/空操作，`patBltROP3` 仅识别 0x00 黑/0xFF 白/0x55 反色/0xAA no-op、其余按当前画刷实色填充，`stretchROP` 直接 `drawDIB`（忽略 ROP/画刷），hatch/mono/图案笔不绘制，`SVG` 对 EXTCREATEPEN 的纹理笔仍按笔色实色描边。`dcBrushColors` 仅区分 BK_OPAQUE/BK_TRANSPARENT（零值 bkMode 按 OPAQUE）。这些是既有契约与本地取舍，不应被理解为全后端已实现。
+- **路径录制、裁剪与加宽（s12~s13）的本地取舍与限制**：
+  - 矢量/RenderBackend 后端完全不消费 EMF 裁剪：`device_render.go` 的 `fillPath` 仅按 `dc.path.widened` 选择非零环绕，不读取矩形/表达式/路径裁剪；`RenderBackend`/SVG 输出不携带任何 clip 区域（新增测试 `TestClipPathRendererBackendClipIgnored`、`TestClipPathRendererVectorSVGAndRaster` 固化了既有契约）。路径裁剪语义只在纯 Go `RasterDevice` 上生效。
+  - Raster 路径裁剪掩码对每个像素仅在像素中心（`x+0.5, y+0.5`）单点采样，无抗锯齿/覆盖率；`clipMask` 中任一顶点为 NaN/Inf 时退化为空掩码；旋转/剪切变换下裁剪表达式中的 rect 节点以轴对齐包围盒（AABB）近似，裁剪路径快照在 `SELECTCLIPPATH` 时固化为浮点设备坐标、不随之后的变换移动，而 rect 节点随变换重算；`fillPath` 的路径环经 `mapPoints` 向零截断取整，与裁剪路径的浮点设备坐标精度不一致。
+  - `WIDENPATH`：`playWidenPath` 用向零截断、每段独立四边形近似（无端帽/连接/斜接，不处理虚线笔样式），NULL 笔仍按宽度 1 加宽；曲线展平为 8 段后逐段生成四边形；忽略 world/window 旋转或非均匀缩放对法向的影响；`widened` 状态由后续绘图记录清除，`fillPath` 对 widened 强制非零环绕。Raster `strokePath` 仍为逐段方帽折线近似；`fillEllipse`/`fillRoundRect` 走 `fillPolygon`/`fillRingsScanMode`，读 `polyFillMode` 而不读 widened。
+  - 入路径的录制：`ROUNDRECT`/`ELLIPSE`/`ARC`/`CHORD`/`PIE` 已支持 `inPath` 写入 pending path；`SETPIXELV` 在 `inPath` 时例外地仍立即绘制；开放的 `ARC`/`POLYLINE` 入路径时按闭合区域参与裁剪；`ABORTPATH` 丢弃并清 `widened`，`FILLPATH`/`STROKEPATH`/`STROKEANDFILLPATH` 消费后复位路径状态；`SELECTCLIPPATH` 不消费当前路径。`EXTSELECTCLIPRGN` 的空 RgnCopy 会清 `clipExpr`/`clip` 但保留旧 `metaSet`/`metaClip`；`SETMETARGN` 在表达式裁剪生效时为 no-op；无界裁剪下 `SELECTCLIPPATH` 的 OR/XOR/DIFF 组合仍走 `clipUnsupported`。
+  - 以上均为本地实现取舍与已知精度上限，不应理解为与 GDI 路径裁剪/加宽逐像素等价。
 - **1x 直出 vs 参考超采样**：本轮回归仍走 `NewRasterDevice + Parse + Play`（scale=1），参考为第三方 3x/4.5x 缩小图；ROP3/hatch/pattern 的图案周期与相位差异、抗锯齿边缘差在 1x 路径下不可能完全消除，gt48/meanAbs 只作相对信号。
 
 ### 11.4 回归口径差异：4 个 pen 样本
 
-s5 起 `compare2.py` 用等比宽度缩放替代 `compare.py` 的双轴独立拉伸，两族 CSV 对以下 4 个 pen 样本的 `status` 分类不同（其余 851 个一致）；这 4 个文件的 PNG 哈希从首次出图到 s11 完全不变（`pen-scale4x1-dash(-aa)` 自 s1 起 MD5 前缀 `5547d6a6f0`；`pen-scale4x1(-aa)` `814d2b3d`；`pen-scale4x1-diagonal` `d30b93a6`；`pen-axis-scale-1x4-w4` 自 s3 起 `b67c7210b7`、`pen-axis-scale-2x3-w4` 自 s3 起 `a90bb4eb26`），即**分类差异仅由对齐口径与样本尺寸小造成，不是渲染回归**：
+s5 起 `compare2.py` 用等比宽度缩放替代 `compare.py` 的双轴独立拉伸，两族 CSV 对以下 4 个 pen 样本的 `status` 分类不同（其余 851 个一致）；这 4 个文件的 PNG 哈希从首次出图到 s11 完全不变（`pen-scale4x1-dash(-aa)` 自 s1 起 MD5 前缀 `5547d6a6f0`；`pen-scale4x1(-aa)` `814d2b3d`；`pen-scale4x1-diagonal` `d30b93a6`；`pen-axis-scale-1x4-w4` 自 s3 起 `b67c7210b7`、`pen-axis-scale-2x3-w4` 自 s3 起 `a90bb4eb26`），且 `compare2_s12.csv`、`compare2_s12b.csv`、`compare2_s13.csv` 中这 4 个文件的 `status`、alignScale、meanAbs、pixGt48、fgIou、renderNonWhite 与 s11 记录值逐项一致（`pen-scale4x1-diagonal` 在三份 CSV 中三轮亦完全相同），即**分类差异仅由对齐口径与样本尺寸小造成，不是渲染回归**：
 
-| 样本 | compare 族（s4~s6） | compare2 族（s5~s11） | 指标对照 |
+| 样本 | compare 族（s4~s6） | compare2 族（s5~s13） | 指标对照 |
 |---|---|---|---|
-| `pen-axis-scale-1x4-w4` | major-diff | **minor-diff** | compare（s6）：输出 863x916、非白 8109、meanAbs 7.66、gt48 25240、IoU 0.086；compare2（s11）：alignScale 3.007、meanAbs 3.5691、gt48 12224、IoU 0.3757 |
-| `pen-axis-scale-2x3-w4` | major-diff | **minor-diff** | compare（s6）：863x873、非白 21420、meanAbs 6.1809、gt48 19833、IoU 0.4656；compare2（s11）：alignScale 3.007、meanAbs 2.695、gt48 9914、IoU 0.6672 |
-| `pen-scale4x1-dash-aa` | **minor-diff** | major-diff | compare（s6）：115x99、非白 202、meanAbs 2.1032、gt48 87、IoU 0.4306；compare2（s11）：alignScale 2.6087、meanAbs 8.0047、gt48 480、IoU 0.0 |
-| `pen-scale4x1-dash` | **minor-diff** | major-diff | compare（s6）：115x99、非白 202、meanAbs 2.2604、gt48 82、IoU 0.419；compare2（s11）：alignScale 2.6087、meanAbs 8.4971、gt48 564、IoU 0.0 |
+| `pen-axis-scale-1x4-w4` | major-diff | **minor-diff** | compare（s6）：输出 863x916、非白 8109、meanAbs 7.66、gt48 25240、IoU 0.086；compare2（s11，s12~s13 实测同值）：alignScale 3.007、meanAbs 3.5691、gt48 12224、IoU 0.3757 |
+| `pen-axis-scale-2x3-w4` | major-diff | **minor-diff** | compare（s6）：863x873、非白 21420、meanAbs 6.1809、gt48 19833、IoU 0.4656；compare2（s11，s12~s13 实测同值）：alignScale 3.007、meanAbs 2.695、gt48 9914、IoU 0.6672 |
+| `pen-scale4x1-dash-aa` | **minor-diff** | major-diff | compare（s6）：115x99、非白 202、meanAbs 2.1032、gt48 87、IoU 0.4306；compare2（s11，s12~s13 实测同值）：alignScale 2.6087、meanAbs 8.0047、gt48 480、IoU 0.0 |
+| `pen-scale4x1-dash` | **minor-diff** | major-diff | compare（s6）：115x99、非白 202、meanAbs 2.2604、gt48 82、IoU 0.419；compare2（s11，s12~s13 实测同值）：alignScale 2.6087、meanAbs 8.4971、gt48 564、IoU 0.0 |
 
 因此：报告 §10 的 s1→s11 状态迁移中 `parse-error→minor-diff` 的 2 个（`pen-axis-scale-*`）与 `minor-diff→major-diff` 的 2 个（`pen-scale4x1-dash*`）是跨口径假变化，应剔除；`compare_s6` 的 minor 名单含 `pen-scale4x1-dash(-aa)` 而不含 `pen-axis-scale-*`，`compare2_s11` 相反。后续回归应固定使用 compare2 口径并保留同一套参考缩放。
 
-### 11.5 后续建议（优先级）
+### 11.5 后续建议（优先级，s13 之后）
 
-1. **先处理 §11.2 回落**：`emfrec-floodfill` 是最严重且原因明确集中在一轮改动内的回归；`pattern-fill-*-mono` 与 s9 mono/DIB 图案采样直接相关。对 s8/s9 输出做逐像素 diff 或对 s9 改动做二分，确认后修正并重跑 s9→s12 全量回归，目标至少恢复到 s8 指标。
+1. **先处理 §11.2 回落**：`emfrec-floodfill` 是最严重且原因明确集中在一轮改动内的回归；`pattern-fill-*-mono` 与 s9 mono/DIB 图案采样直接相关。对 s8/s9 输出做逐像素 diff 或对 s9 改动做二分，确认后修正并重跑全量回归，目标至少恢复到 s8 指标；`emfrec-path-flatten`/`emfrec-path-widen` 在 s13 已改善但 IoU 仍低于 s8，需结合 s9 根因与剩余几何近似一起收尾。
 2. **EMF+ 渐变与对象解码**（type 1/2/3/5、路径渐变裁剪与 focus、gamma/sigma、渐变翻转、Effect 与扩边）：影响 plus 149、grad 52、effect 2 等约 200 个 major-diff/render-blank，是剩余差异最大来源；可先用 `gpx-lin-gamma`（IoU=1.0 的纯颜色问题）与 `grad-path-focus-*`（全白）作为最小复现。
 3. **P2-2 负视口镜像**：以 38 个 compat render-blank（尤其 `compat-ellipses-*-cosmetic/dot/null` 的镜像椭圆）与 `compat-widemirror-line-*`、`compat-rects-r12o-dot` 为回归集，定位窗口/视口负扩展与反向包围盒在椭圆/路径/宽笔描边中的裁剪与镜像符号。
 4. **EMF+ 相对坐标/容器/TS Graphics/裁剪/合成、文本抗锯齿模式**：继续按 P2-6/P2-7 的复现样本推进；半透明输出需先决定是否保留 alpha。
-5. **调色板与区域能力**：实现 `REALIZEPALETTE` 或明确其诊断语义；补非矩形 `SELECTCLIPPATH` 与 Raster 区域负缩放/旋转支持；继续核对 `emfrec-setdibits`、`emfrec-palette-dib`。
-6. **hatch 阴影与 INSIDEFRAME 收尾**：查清 `gpx-rec-hatch*` 的颜色/密度/旋转差异属于参考相位还是实现偏差；补 RECTANGLE/POLYGON16 与 scaled 的 INSIDEFRAME；明确 EXTCREATEPEN 纹理笔是否要实现真实图案描边（需改既有契约测试），并同步更新 `docs/protocol-coverage.json` 的语义/测试状态。
-7. **P3 文本/旋转/抗锯齿**：字体与真实 GDI 字形一致的成本高，先与需求方确认目标；旋转/图像/纹理/ROP2 类剩余多为超采样与边缘差异，可不在本轮继续追。
+5. **调色板与区域能力**：实现 `REALIZEPALETTE` 或明确其诊断语义；补 Raster 区域负缩放/旋转支持（`emfrec-fillrgn-scaled` 仍被诊断拒绝）；继续核对 `emfrec-setdibits`、`emfrec-palette-dib`。
+6. **路径裁剪与加宽的精度收尾**：如需更高一致性，可优先补 Raster 裁剪掩码的抗锯齿/覆盖率采样、曲线展平精度与 GDI 差分、`WIDENPATH` 的端帽/连接/斜接/虚线与旋转剪切下的法向；Raster `strokePath` 的方帽折线近似与 `fillEllipse`/`fillRoundRect` 忽略 widened 也需对齐；若矢量/RenderBackend 也需要裁剪，须另立契约（当前 `TestClipPathRendererBackendClipIgnored` 固化“忽略”行为）。
+7. **hatch 阴影与 INSIDEFRAME 收尾**：查清 `gpx-rec-hatch*` 的颜色/密度/旋转差异属于参考相位还是实现偏差；补 RECTANGLE/POLYGON16 与 scaled 的 INSIDEFRAME；明确 EXTCREATEPEN 纹理笔是否要实现真实图案描边（需改既有契约测试），并同步更新 `docs/protocol-coverage.json` 的语义/测试状态。注意台账中 `65/66/67` 仅 `structureStatus` 为结构完成，语义与测试仍未审计，后续修改需同步维护 notes 与测试链接。
+8. **P3 文本/旋转/抗锯齿**：字体与真实 GDI 字形一致的成本高，先与需求方确认目标；旋转/图像/纹理/ROP2 类剩余多为超采样与边缘差异，可不在本轮继续追。

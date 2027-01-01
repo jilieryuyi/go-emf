@@ -399,6 +399,14 @@ func TestPolyPlaybackMalformedHasNoSideEffects(t *testing.T) {
 }
 
 func TestPolyEmitPolyPolygonsDefensive(t *testing.T) {
+	// emitPolygon/emitPolyPolygons 的即时绘制语义只在非路径模式生效；
+	// 路径录制期间它们只写 DC 路径（见 TestPolyInPathAppendsFiguresWithoutDrawing）。
+	newImmediate := func() (*EMF, *recDevice, deviceContext, []Diagnostic) {
+		e, dev, wantDC, diags := polyTSeedHarness(true)
+		e.dc.inPath = false
+		wantDC.inPath = false
+		return e, dev, wantDC, diags
+	}
 	all := []PointL{{10, 10}, {20, 10}, {30, 20}, {40, 30}, {50, 40}}
 	maxInt := int(^uint(0) >> 1)
 	badCounts := []struct {
@@ -420,7 +428,7 @@ func TestPolyEmitPolyPolygonsDefensive(t *testing.T) {
 	}
 	for _, fill := range []bool{false, true} {
 		for _, tc := range badCounts {
-			e, dev, wantDC, wantDiags := polyTSeedHarness(true)
+			e, dev, wantDC, wantDiags := newImmediate()
 			e.emitPolyPolygons(tc.counts, all[:tc.total], fill)
 			if !reflect.DeepEqual(dev, &recDevice{}) {
 				t.Fatalf("fill=%v %s emitted partial output: fills=%v strokes=%v beziers=%v", fill, tc.name, dev.fills, dev.strokes, dev.beziers)
@@ -431,7 +439,7 @@ func TestPolyEmitPolyPolygonsDefensive(t *testing.T) {
 		}
 		// No groups is a valid no-op regardless of unreferenced points.
 		for _, counts := range [][]int{nil, {}, {3}} {
-			e, dev, wantDC, wantDiags := polyTSeedHarness(true)
+			e, dev, wantDC, wantDiags := newImmediate()
 			pts := all
 			if counts == nil {
 				pts = nil
@@ -457,12 +465,12 @@ func TestPolyEmitPolyPolygonsDefensive(t *testing.T) {
 		}
 	}
 
-	e, dev, _, _ := polyTSeedHarness(true)
+	e, dev, _, _ := newImmediate()
 	e.emitPolyPolygons([]int{2, 3}, all, false)
 	if len(dev.strokes) != 2 || len(dev.fills) != 0 || !reflect.DeepEqual(dev.strokes[0], all[:2]) || !reflect.DeepEqual(dev.strokes[1], all[2:]) {
 		t.Fatalf("line groups strokes=%v fills=%v", dev.strokes, dev.fills)
 	}
-	e, dev, _, _ = polyTSeedHarness(true)
+	e, dev, _, _ = newImmediate()
 	e.emitPolyPolygons([]int{2, 3}, all, true)
 	if len(dev.fills) != 2 || len(dev.strokes) != 2 ||
 		!reflect.DeepEqual(dev.fills[0], all[:2]) || !reflect.DeepEqual(dev.fills[1], all[2:]) ||
@@ -568,8 +576,9 @@ func TestPolyPolygonPolylineGeometryAndNegative16(t *testing.T) {
 		})
 	}
 
-	// POLYGON/POLYLINE draw immediately even while a path is being recorded;
-	// they neither append path points nor change CurrentPosition.
+	// POLYGON/POLYLINE recorded while a path is open only append figures to the
+	// DC path: a closed polygon figure and an open polyline figure. They do not
+	// draw on the device and do not change CurrentPosition.
 	tri := []PointL{{1, 2}, {30, 2}, {15, 20}}
 	line := []PointL{{4, 5}, {6, 7}}
 	e, dev := polyTPlayStrict(t,
@@ -579,15 +588,97 @@ func TestPolyPolygonPolylineGeometryAndNegative16(t *testing.T) {
 		polyRec(EMR_POLYLINE, line...),
 		rawRec(EMR_ENDPATH, nil),
 	)
-	if len(dev.fills) != 1 || len(dev.strokes) != 2 || len(dev.beziers) != 0 || dev.paths != 0 {
+	if len(dev.fills) != 0 || len(dev.strokes) != 0 || len(dev.beziers) != 0 || dev.paths != 0 {
 		t.Fatalf("in-path draws fills=%d strokes=%d beziers=%d paths=%d", len(dev.fills), len(dev.strokes), len(dev.beziers), dev.paths)
 	}
-	wantPath := []pathPoint{{P: PointL{9, -11}, Move: true}}
+	wantPath := []pathPoint{
+		{P: PointL{9, -11}, Move: true},
+		{P: PointL{1, 2}, Move: true},
+		{P: PointL{30, 2}},
+		{P: PointL{15, 20}},
+		{Close: true},
+		{P: PointL{4, 5}, Move: true},
+		{P: PointL{6, 7}},
+	}
 	if !reflect.DeepEqual(e.dc.path.pts, wantPath) {
-		t.Fatalf("POLYGON/POLYLINE modified recording path: %+v", e.dc.path.pts)
+		t.Fatalf("in-path POLYGON/POLYLINE path=%+v, want %+v", e.dc.path.pts, wantPath)
 	}
 	if e.dc.current != (PointL{9, -11}) || e.dc.inPath {
 		t.Fatalf("in-path state current=%v inPath=%v", e.dc.current, e.dc.inPath)
+	}
+}
+
+func TestPolyInPathAppendsFiguresWithoutDrawing(t *testing.T) {
+	// Every polygon/polyline family appends to the DC path while recording.
+	tri := []PointL{{1, 2}, {30, 2}, {15, 20}}
+	line := []PointL{{4, 5}, {6, 7}}
+	// All four families append figures while recording and draw nothing.
+	e, dev := polyTPlayStrict(t,
+		rawRec(EMR_BEGINPATH, nil),
+		polyRec(EMR_POLYGON, tri...),
+		polyRec(EMR_POLYLINE, line...),
+		rawRec(EMR_ENDPATH, nil),
+	)
+	if len(dev.fills) != 0 || len(dev.strokes) != 0 || len(dev.beziers) != 0 || dev.paths != 0 {
+		t.Fatalf("in-path polygons drew: fills=%d strokes=%d beziers=%d paths=%d", len(dev.fills), len(dev.strokes), len(dev.beziers), dev.paths)
+	}
+	want := []pathPoint{
+		{P: tri[0], Move: true}, {P: tri[1]}, {P: tri[2]}, {Close: true},
+		{P: line[0], Move: true}, {P: line[1]},
+	}
+	if !reflect.DeepEqual(e.dc.path.pts, want) {
+		t.Fatalf("in-path polygon/polyline path=%+v, want %+v", e.dc.path.pts, want)
+	}
+	if e.dc.inPath {
+		t.Fatal("ENDPATH left inPath set")
+	}
+
+	// The 16-bit variants produce the same figures.
+	e, dev = polyTPlayStrict(t,
+		rawRec(EMR_BEGINPATH, nil),
+		polyRec16(EMR_POLYGON16, tri...),
+		polyRec16(EMR_POLYLINE16, line...),
+		rawRec(EMR_ENDPATH, nil),
+	)
+	if len(dev.fills) != 0 || len(dev.strokes) != 0 || len(dev.beziers) != 0 || dev.paths != 0 {
+		t.Fatalf("in-path polygon16 drew: fills=%d strokes=%d beziers=%d paths=%d", len(dev.fills), len(dev.strokes), len(dev.beziers), dev.paths)
+	}
+	if !reflect.DeepEqual(e.dc.path.pts, want) {
+		t.Fatalf("in-path polygon16/polyline16 path=%+v, want %+v", e.dc.path.pts, want)
+	}
+
+	// Multi-group records produce one figure per group: open for POLYPOLYLINE.
+	e, dev = polyTPlayStrict(t,
+		rawRec(EMR_BEGINPATH, nil),
+		polyPolyRec(EMR_POLYPOLYLINE, []int{2, 3}, false, append(append([]PointL(nil), line...), tri...)...),
+		rawRec(EMR_ENDPATH, nil),
+	)
+	if len(dev.fills) != 0 || len(dev.strokes) != 0 || dev.paths != 0 {
+		t.Fatalf("in-path polypolyline drew: fills=%d strokes=%d paths=%d", len(dev.fills), len(dev.strokes), dev.paths)
+	}
+	wantPP := []pathPoint{
+		{P: line[0], Move: true}, {P: line[1]},
+		{P: tri[0], Move: true}, {P: tri[1]}, {P: tri[2]},
+	}
+	if !reflect.DeepEqual(e.dc.path.pts, wantPP) {
+		t.Fatalf("in-path polypolyline path=%+v, want %+v", e.dc.path.pts, wantPP)
+	}
+
+	// ENDPATH + STROKEPATH consumes the recorded path.
+	e, dev = polyTPlayStrict(t,
+		rawRec(EMR_BEGINPATH, nil),
+		polyRec16(EMR_POLYGON16, tri...),
+		rawRec(EMR_ENDPATH, nil),
+		rawRec(EMR_STROKEPATH, make([]byte, 16)),
+	)
+	if len(dev.fills) != 0 || len(dev.beziers) != 0 || dev.paths != 1 {
+		t.Fatalf("STROKEPATH after in-path POLYGON16: fills=%d paths=%d beziers=%d", len(dev.fills), dev.paths, len(dev.beziers))
+	}
+	if len(dev.pathData) != 1 || len(dev.pathData[0]) < 4 {
+		t.Fatalf("STROKEPATH pathData=%+v", dev.pathData)
+	}
+	if len(e.dc.path.pts) != 0 || e.dc.inPath {
+		t.Fatalf("STROKEPATH did not consume path: pts=%d inPath=%v", len(e.dc.path.pts), e.dc.inPath)
 	}
 }
 

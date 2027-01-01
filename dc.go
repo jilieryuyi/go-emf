@@ -57,6 +57,9 @@ type deviceContext struct {
 	clip     *regionObj // nil means unbounded clip
 	metaSet  bool
 	metaClip *regionObj // nil while unset; when set, nil means unbounded
+	// clipExpr 非 nil 时是完整有效裁剪的表达式表示（含任意路径裁剪）。
+	// 此时 clip/metaClip 均为 nil 且 metaSet 为 false，避免两套状态并存。
+	clipExpr *clipNode
 
 	// pixelScale：栅格超采样倍率（>1 时放大设备坐标与笔宽）。
 	pixelScale float64
@@ -139,6 +142,7 @@ func (dc *deviceContext) clone() deviceContext {
 	if dc.metaClip != nil {
 		cp.metaClip = dc.metaClip.clone()
 	}
+	cp.clipExpr = dc.clipExpr.clone()
 	cp.path.pts = append([]pathPoint(nil), dc.path.pts...)
 	cp.textDx = append([]int32(nil), dc.textDx...)
 	cp.stack = nil

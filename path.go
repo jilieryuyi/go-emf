@@ -13,17 +13,27 @@ type pathBuffer struct {
 	pts []pathPoint
 	// limit 为最大点数（0 表示不限制）。超出后追加操作会被忽略。
 	limit int
+	// widened 标记当前点集由 EMR_WIDENPATH 生成：每段是独立重叠的闭合四边形，
+	// 它们并集的填充必须按非零环绕规则求并，不能按 ALTERNATE 的全局奇偶配对。
+	widened bool
 }
 
 func (p *pathBuffer) reset() {
 	p.pts = p.pts[:0]
+	p.widened = false
 }
 
 func (p *pathBuffer) full() bool {
 	return p.limit > 0 && len(p.pts) >= p.limit
 }
 
+// clearWidened 在向路径追加新的绘制操作时撤销加宽点集标记。
+func (p *pathBuffer) clearWidened() {
+	p.widened = false
+}
+
 func (p *pathBuffer) moveTo(pt PointL) {
+	p.widened = false
 	if p.full() {
 		return
 	}
@@ -31,6 +41,7 @@ func (p *pathBuffer) moveTo(pt PointL) {
 }
 
 func (p *pathBuffer) lineTo(pt PointL) {
+	p.widened = false
 	if p.full() {
 		return
 	}
@@ -38,6 +49,7 @@ func (p *pathBuffer) lineTo(pt PointL) {
 }
 
 func (p *pathBuffer) curveTo(c1, c2, end PointL) {
+	p.widened = false
 	if p.full() {
 		return
 	}
@@ -45,10 +57,34 @@ func (p *pathBuffer) curveTo(c1, c2, end PointL) {
 }
 
 func (p *pathBuffer) closeFigure() {
-	if len(p.pts) == 0 || p.full() {
+	if len(p.pts) == 0 {
+		return
+	}
+	p.widened = false
+	if p.full() {
 		return
 	}
 	p.pts = append(p.pts, pathPoint{Close: true})
+}
+
+// appendFigure 追加一个由点列组成的 GDI 路径 figure：首个点开启新子路径，
+// 其余点依次连线，closed 为真时闭合。首尾重复的末点会被去重。
+func (p *pathBuffer) appendFigure(pts []PointL, closed bool) {
+	if len(pts) == 0 {
+		return
+	}
+	if closed {
+		for len(pts) > 1 && pts[len(pts)-1] == pts[0] {
+			pts = pts[:len(pts)-1]
+		}
+	}
+	p.moveTo(pts[0])
+	for _, q := range pts[1:] {
+		p.lineTo(q)
+	}
+	if closed {
+		p.closeFigure()
+	}
 }
 
 func (p *pathBuffer) polygons() [][]PointL {
